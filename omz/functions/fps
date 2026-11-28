@@ -2,7 +2,8 @@
 # fps - Stop running podman containers
 #
 # Interactive selection of running containers with fzf (supports multiselect),
-# then stops the selected containers.
+# then stops the selected containers. The picker always appears, even when only
+# one container matches, so a container in use is never stopped unprompted.
 #
 # Arguments:
 #   query                 Optional fzf search query
@@ -21,4 +22,4 @@ _require podman || return 1
 
 local query="$1"
 
-_fp_pick --source ps --binds reload,logs,inspect,stats,rm --multi --select-1 --query "$query" | xargs -r podman stop
+_fp_pick --source ps --binds reload,logs,inspect,stats,rm --multi --query "$query" | xargs -r podman stop

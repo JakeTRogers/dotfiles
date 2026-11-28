@@ -58,6 +58,8 @@ case "$1" in
       'Usage: fps [query]' \
       '' \
       'Stop running podman containers selected with fzf.' \
+      'The picker always opens, even for a single match, so nothing is stopped' \
+      'until you press Enter.' \
       '' \
       'Options:' \
       '  -h, --help            Show this help message'

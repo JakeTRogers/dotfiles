@@ -58,8 +58,9 @@ elif (( ${#targets} == 0 )); then
 fi
 
 # These ignore their arguments and act immediately, so "$fn --help" RUNS them.
-# gundo is `git reset --soft HEAD~1`; grias, gresign and _gresign_fixup_target
-# start a rebase. Never invoke them.
+# gundo is `git reset --soft HEAD~1` (`git update-ref -d HEAD` on a first
+# commit); grias, gresign and _gresign_fixup_target start a rebase. Never invoke
+# them.
 local -a never_invoke=(gundo czbnt gciaf gcif gdu gdus grias gresign _gresign_fixup_target)
 
 integer failures=0
@@ -178,7 +179,7 @@ done
 # shwordsplit) from changing how a function behaves. The one-line passthroughs
 # have no shell logic to protect and are exempt; keep this list in step with
 # the one in omz/README.md.
-local -a passthroughs=(gdu gdus gciaf gcif gundo)
+local -a passthroughs=(gdu gdus gciaf gcif)
 for fn in "${targets[@]}"; do
   name="${fn:t}"
   [[ " ${passthroughs[*]} " == *" $name "* ]] && continue
@@ -603,6 +604,92 @@ expect "ghist succeeds when origin cannot be reached" 0 "$ghist_rc"
 expect "ghist says the counts are as of the last fetch when origin cannot be reached" \
   "🔵 No commits ahead of origin/main (couldn't reach origin; as of fetch 2 hours ago)" \
   "${ghist_out##*$'\n'}"
+rm -rf "$sandbox" "$setup_log"
+
+# ghist COMMIT and gundo on a repository's root commit, which has no parent for
+# `COMMIT^` or `HEAD~1` to name. Each repo below is a fresh chain of commits
+# R1..Rn, since gundo rewrites the one it runs in.
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+_root_repo() {  # _root_repo <dir> <commits>
+  local dir="$1" n
+  _fixture_git init -q -b main "$dir"
+  _fixture_git -C "$dir" config user.email t@t
+  _fixture_git -C "$dir" config user.name t
+  _fixture_git -C "$dir" config commit.gpgsign false
+  for n in {1..$2}; do
+    print -r -- "$n" > "$dir/f$n"
+    _fixture_git -C "$dir" add -- "f$n"
+    _fixture_git -C "$dir" commit -qm "R$n"
+  done
+}
+_root_ghist() {  # ghist output in a repo, each commit reduced to graph, subject and refs
+  TESTCWD="$1" _isolated "ghist ${(@q)argv[2,-1]}" 2>&1 |
+    sed -E 's/[0-9a-f]{7,} [A-Z] t [0-9]+ [a-z]+ ago //; s/[[:space:]]+$//'
+}
+_root_repo "$sandbox/three" 3
+local root_c1 root_c2 root_out
+root_c1="$(git -C "$sandbox/three" rev-parse HEAD~2)"
+root_c2="$(git -C "$sandbox/three" rev-parse HEAD~1)"
+expect "ghist from the root commit shows the whole history, root included" \
+  "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" "$root_c1")"
+expect "ghist from a ref naming the root commit shows the whole history" \
+  "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" HEAD~2)"
+expect "ghist from a commit with a parent still starts at that commit" \
+  "* R3  (HEAD -> main)"$'\n'"* R2" "$(_root_ghist "$sandbox/three" "$root_c2")"
+root_out="$(_root_ghist "$sandbox/three" no-such-ref)"
+expect "ghist does not take an unknown ref for a root commit" 0 \
+  "$(print -r -- "$root_out" | grep -c R1)"
+expect "ghist from the root commit leaves no globals behind" '' \
+  "$(TESTCWD="$sandbox/three" _leak_diff "ghist $root_c1")"
+
+# gundo on the first commit: git reset --soft HEAD~1 has no HEAD~1 to reset to,
+# so HEAD is deleted instead, which leaves the index staged
+_root_repo "$sandbox/one" 1
+root_out="$(TESTCWD="$sandbox/one" _isolated 'gundo' 2>&1)"
+expect "gundo on the root commit says it undid the first commit" \
+  "🔵 Undid the first commit; its changes are staged" "$root_out"
+expect "gundo on the root commit leaves the changes staged" "A  f1" \
+  "$(git -C "$sandbox/one" status --porcelain)"
+expect "gundo on the root commit leaves the branch unborn" \
+  "refs/heads/main 1" \
+  "$(git -C "$sandbox/one" symbolic-ref HEAD) $(git -C "$sandbox/one" rev-parse --verify -q HEAD >/dev/null; print $?)"
+
+# anywhere else gundo is the soft reset it always was
+_root_repo "$sandbox/two" 2
+root_out="$(TESTCWD="$sandbox/two" _isolated 'gundo' 2>&1)"
+expect "gundo on a later commit prints nothing" '' "$root_out"
+expect "gundo on a later commit keeps the changes staged" "A  f2" \
+  "$(git -C "$sandbox/two" status --porcelain)"
+expect "gundo on a later commit moves HEAD back one commit" "R1" \
+  "$(git -C "$sandbox/two" log -1 --format=%s)"
+root_out="$(TESTCWD="$scratch" _isolated 'gundo' >/dev/null 2>&1; print $?)"
+expect "gundo outside a repository still fails with git's 128" 128 "$root_out"
+
+# a detached HEAD has no branch to delete: update-ref -d HEAD would remove the
+# HEAD file itself and leave no repository
+_root_repo "$sandbox/detached" 1
+_fixture_git -C "$sandbox/detached" checkout -q --detach
+TESTCWD="$sandbox/detached" _isolated 'gundo' >/dev/null 2>&1
+expect "gundo on a detached root commit leaves the repository intact" \
+  "R1" "$(git -C "$sandbox/detached" log -1 --format=%s 2>&1)"
+
+# at a shallow clone's boundary HEAD^ fails as on a first commit, but the
+# commit has a parent that was only not fetched: the branch must stay
+_root_repo "$sandbox/deep" 2
+_fixture_git clone -q --depth 1 "file://$sandbox/deep" "$sandbox/shallow"
+TESTCWD="$sandbox/shallow" _isolated 'gundo' >/dev/null 2>&1
+expect "gundo at a shallow clone's boundary fails rather than undo a first commit" 128 "$?"
+expect "gundo at a shallow clone's boundary keeps the branch" \
+  "R2" "$(git -C "$sandbox/shallow" log -1 --format=%s 2>&1)"
+expect "gundo at a shallow clone's boundary stages nothing" '' \
+  "$(git -C "$sandbox/shallow" status --porcelain)"
+
+_root_repo "$sandbox/leak1" 1
+_root_repo "$sandbox/leak2" 2
+expect "gundo on the root commit leaves no globals behind" '' \
+  "$(TESTCWD="$sandbox/leak1" _leak_diff 'gundo')"
+expect "gundo on a later commit leaves no globals behind" '' \
+  "$(TESTCWD="$sandbox/leak2" _leak_diff 'gundo')"
 rm -rf "$sandbox" "$setup_log"
 
 # gresign: sign the commits after the branch base for real, with a throwaway

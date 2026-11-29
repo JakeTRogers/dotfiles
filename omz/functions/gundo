@@ -3,8 +3,28 @@
 # Arguments:
 #   None
 # Outputs:
-#   Resets the last commit but keeps changes staged
+#   Resets the last commit but keeps changes staged. On the first commit of a
+#   branch, which has no parent to reset to, deletes the branch instead and
+#   says so; the changes stay staged
 # Returns:
 #   0 on success, 128 if not in a git repository
 ################################
+
+emulate -L zsh
+
+# The first commit has no HEAD~1, so `git reset --soft` fails on it. Deleting
+# the branch ref leaves the index untouched, which is the same staged state. A
+# detached HEAD has no branch to delete: update-ref -d would remove HEAD itself
+# and with it the repository, so that case falls through to the reset and its
+# own error. The first commit is told by its raw object having no parent line:
+# at a shallow clone's boundary HEAD^ fails too, but the commit has a parent
+# that is only not fetched, so that case also falls through to the reset.
+if git rev-parse --verify --quiet HEAD >/dev/null 2>&1 &&
+   ! git cat-file commit HEAD 2>/dev/null | grep -q '^parent ' &&
+   git symbolic-ref --quiet HEAD >/dev/null 2>&1; then
+  git update-ref -d HEAD || return
+  pprint "🔵 Undid the first commit; its changes are staged" "$fgBlue"
+  return 0
+fi
+
 git reset --soft HEAD~1

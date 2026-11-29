@@ -56,7 +56,14 @@ fi
 
 # Handle commit/ref argument
 if [[ -n $1 ]]; then
-  git log --decorate --pretty=format:"$log_format" --graph --date-order "$1^..HEAD"
+  # A root commit has no parent for COMMIT^ to name; excluding nothing shows
+  # the history from the root itself.
+  local history_range="$1^..HEAD"
+  if git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1 &&
+     ! git rev-parse --verify --quiet "$1^" >/dev/null 2>&1; then
+    history_range=HEAD
+  fi
+  git log --decorate --pretty=format:"$log_format" --graph --date-order "$history_range"
   return 0
 fi
 

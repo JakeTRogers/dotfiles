@@ -9,5 +9,58 @@
 [delta]
   # the theme bat/config/config sets; delta reads bat's theme cache
   syntax-theme = tokyonight_night
+  dark = true
+  # the sections below, one per kind of output; colors are Tokyo Night's
+  features = tn-night hdr-bars conflict-bars blame-shades grep-grouped
+  # n and N jump between commits, files and change blocks. bin/smoke_verify
+  # looks for the file marker this adds
   navigate = true
-  line-numbers = true
+  # delta_toggle l turns them on for one shell
+  line-numbers = false
+  # VS Code's terminal opens these as is. Konsole needs "Allow escape sequences
+  # for links" in the profile, with vscode:// among the allowed link formats
+  hyperlinks = true
+  hyperlinks-file-link-format = "vscode://file/{path}:{line}"
+# Diff colors, from folke/tokyonight.nvim extras/delta
+[delta "tn-night"]
+  minus-style = syntax "#4a272f"
+  minus-non-emph-style = syntax "#4a272f"
+  minus-emph-style = syntax "#713137"
+  minus-empty-line-marker-style = syntax "#4a272f"
+  plus-style = syntax "#243e4a"
+  plus-non-emph-style = syntax "#243e4a"
+  plus-emph-style = syntax "#2c5a66"
+  plus-empty-line-marker-style = syntax "#243e4a"
+  line-numbers-minus-style = "#914c54"
+  line-numbers-plus-style = "#449dab"
+  line-numbers-zero-style = "#3b4261"
+  # git's diff.colorMoved styles: purple where lines left, amber where they landed
+  map-styles = "bold purple => syntax #3a3450, bold blue => syntax #4a4168, bold cyan => syntax #3f372c, bold yellow => syntax #524634"
+# File, change-block and commit headers as solid Tokyo Night bars
+[delta "hdr-bars"]
+  file-style = bold "#1a1b26" "#7aa2f7"
+  file-decoration-style = none
+  hunk-header-style = line-number syntax "#292e42"
+  hunk-header-decoration-style = none
+  hunk-header-line-number-style = "#7dcfff"
+  commit-style = bold "#1a1b26" "#e0af68"
+  commit-decoration-style = none
+# Merge conflict headers to match: cyan for HEAD's side, purple for the other
+[delta "conflict-bars"]
+  merge-conflict-ours-diff-header-style = bold "#1a1b26" "#7dcfff"
+  merge-conflict-ours-diff-header-decoration-style = none
+  merge-conflict-theirs-diff-header-style = bold "#1a1b26" "#bb9af7"
+  merge-conflict-theirs-diff-header-decoration-style = none
+# git blame: commits told apart by shades of the background
+[delta "blame-shades"]
+  blame-palette = "#1a1b26 #24283b #2f334d"
+# git grep and rgd results: each file name once, as a header bar over its
+# matches, with an orange block on each match
+[delta "grep-grouped"]
+  grep-output-type = ripgrep
+  grep-file-style = bold "#1a1b26" "#7aa2f7"
+  grep-line-number-style = "#565f89"
+  grep-match-line-style = syntax
+  grep-match-word-style = bold "#1a1b26" "#ff9e64"
+  grep-context-line-style = syntax
+  grep-header-decoration-style = none

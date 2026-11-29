@@ -323,6 +323,11 @@ local fixup_completion fixup_out expected_candidates
 _fixture_git() {  # git as in a fixture's setup: no ambient config, output to its log
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git "$@" >>"$setup_log" 2>&1
 }
+_fixture_identity() {  # _fixture_identity <repo>: commit there as t, unsigned
+  _fixture_git -C "$1" config user.email t@t
+  _fixture_git -C "$1" config user.name t
+  _fixture_git -C "$1" config commit.gpgsign false
+}
 _fixture_git -C "$sandbox/w" commit -q --allow-empty -m "fixup! C3"
 expected_candidates="$(git -C "$sandbox/w" rev-parse --short HEAD~1):add blame.txt"$'\n'
 expected_candidates+="$(git -C "$sandbox/w" rev-parse --short HEAD~2):C3"
@@ -711,9 +716,7 @@ sandbox="$(mktemp -d)" setup_log="$(mktemp)"
 _root_repo() {  # _root_repo <dir> <commits>
   local dir="$1" n
   _fixture_git init -q -b main "$dir"
-  _fixture_git -C "$dir" config user.email t@t
-  _fixture_git -C "$dir" config user.name t
-  _fixture_git -C "$dir" config commit.gpgsign false
+  _fixture_identity "$dir"
   for n in {1..$2}; do
     print -r -- "$n" > "$dir/f$n"
     _fixture_git -C "$dir" add -- "f$n"
@@ -814,11 +817,11 @@ _rba_fixture() {  # _rba_fixture <default>: a fresh fixture, left in $rba
   _fixture_git init -q --bare -b "$def" "$rba/up.git"
   _fixture_git init -q -b "$def" "$rba/gh"
   _rba gh remote add origin "$rba/up.git"
-  _rba gh config user.email t@t; _rba gh config user.name t; _rba gh config commit.gpgsign false
+  _fixture_identity "$rba/gh"
   _rba_commit gh C1
   _rba gh push -q -u origin "$def"
   _fixture_git clone -q "$rba/up.git" "$rba/w"
-  _rba w config user.email t@t; _rba w config user.name t; _rba w config commit.gpgsign false
+  _fixture_identity "$rba/w"
   _rba w checkout -q -b feat
   _rba_commit w F1
   _rba w push -q -u origin feat
@@ -925,7 +928,7 @@ rba="$sandbox/nodefault"
 mkdir -p "$rba"
 _fixture_git init -q --bare -b main "$rba/up.git"
 _fixture_git init -q -b main "$rba/w"
-_rba w config user.email t@t; _rba w config user.name t; _rba w config commit.gpgsign false
+_fixture_identity "$rba/w"
 _rba w remote add origin "$rba/up.git"
 _rba_commit w C1
 _rba w checkout -q -b feat
@@ -1313,7 +1316,7 @@ sandbox="$(mktemp -d)" setup_log="$(mktemp)"
   git init -q --bare -b main "$sandbox/up.git"
   git clone -q "$sandbox/up.git" "$sandbox/w"
   cd "$sandbox/w" || exit 1
-  git config user.email t@t; git config user.name t; git config commit.gpgsign false
+  _fixture_identity "$sandbox/w"
   git checkout -q -b main
   print 1 > f; git add -A; git commit -qm C1
   git tag v1
@@ -1440,7 +1443,7 @@ _gps_fixture() {  # _gps_fixture <name>: a fresh copy of that stack in $sandbox/
     git init -q --bare -b main "$pushup"
     git clone -q "$pushup" "$pushw"
     cd "$pushw" || exit 1
-    git config user.email t@t; git config user.name t; git config commit.gpgsign false
+    _fixture_identity "$pushw"
     git checkout -q -b main
     print 1 > f; git add -A; git commit -qm C1
     git push -q -u origin main
@@ -1565,9 +1568,9 @@ rm -rf "$sandbox/main"
 _gps_fixture lease
 push_before="$(_pushed stack-a stack-b stack-c)"
 _fixture_git clone -q "$pushup" "$sandbox/lease/colleague"
+_fixture_identity "$sandbox/lease/colleague"
 _fixture_git -C "$sandbox/lease/colleague" checkout -q stack-a
-_fixture_git -C "$sandbox/lease/colleague" -c user.name=t -c user.email=t@t -c commit.gpgsign=false \
-  commit -q --allow-empty -m "colleague's commit"
+_fixture_git -C "$sandbox/lease/colleague" commit -q --allow-empty -m "colleague's commit"
 _fixture_git -C "$sandbox/lease/colleague" push -q origin stack-a
 push_other="$(_pushed stack-a)"
 push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
@@ -1620,6 +1623,7 @@ expect "gpushstack creates a branch that is not on origin" \
 expect "gpushstack never pushes over the local branch that was a branch's upstream" \
   "${push_before%% *}" "$(_pushed main)"
 push_use_includes=0
+
 rm -rf "$sandbox/targets"
 
 # Only the branches that differ are pushed: with the top of the stack already
@@ -1644,8 +1648,7 @@ rm -rf "$sandbox/partial"
 # rebased onto it
 _gps_fixture trunk
 _fixture_git -C "$pushw" checkout -q main
-_fixture_git -C "$pushw" -c user.name=t -c user.email=t@t -c commit.gpgsign=false \
-  commit -q --allow-empty -m M3
+_fixture_git -C "$pushw" commit -q --allow-empty -m M3
 _fixture_git -C "$pushw" checkout -q stack-c
 _fixture_git -C "$pushw" rebase -q --update-refs main
 push_out="$(_gps 'gpushstack --dry-run')"

@@ -30,7 +30,7 @@ git_xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
 for setting in rerere.enabled=true merge.conflictStyle=zdiff3 rebase.updateRefs=true \
   diff.algorithm=histogram diff.colorMoved=zebra push.autoSetupRemote=true \
   push.useForceIfIncludes=true fetch.prune=true branch.sort=-committerdate \
-  tag.sort=version:refname; do
+  tag.sort=version:refname grep.lineNumber=true; do
   key="${setting%%=*}"
   want="$(printf 'file:%s\t%s' "$git_xdg_config" "${setting#*=}")"
   got="$(git config --show-origin --get "$key" || true)"

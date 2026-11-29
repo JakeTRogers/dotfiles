@@ -1,0 +1,33 @@
+#######################################
+# _is_trunk_branch - tell whether a branch name is one of the trunk names
+#
+# The one list of trunk names. git_find_branch_base falls back on them when
+# origin/HEAD does not say which branch is the default, and gitrebaseall and
+# gpushstack never rebase or push them, whatever the default branch is called.
+#
+# Usage:
+#   _is_trunk_branch "$branch" && continue
+#   _is_trunk_branch "$branch" "$def_branch" && continue   # the default branch too
+#   candidates=("${(@f)$(_is_trunk_branch --list)}")
+#   candidates=("${(@)candidates:#}")
+#
+# Arguments:
+#   --list  Print the trunk names, one per line, in the order git_find_branch_base
+#           tries them
+#   $1      Branch name
+#   $2      The detected default branch (optional), which counts as a trunk even
+#           when its name is not on the list
+# Returns:
+#   0 if $1 is a trunk name or is $2, 1 otherwise, so an empty name never matches
+#######################################
+
+emulate -L zsh
+local -a trunks=(main master develop development production)
+
+if [[ $1 == --list ]]; then
+  print -rl -- "${trunks[@]}"
+  return 0
+fi
+
+[[ -n $1 ]] || return 1
+[[ $1 == "$2" ]] || (( ${trunks[(Ie)$1]} ))

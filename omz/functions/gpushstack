@@ -22,11 +22,11 @@ Push every local branch in the current stack, for use after grias, gresign or a 
 
 The stack is the local branches whose tips lie between the Branch base and HEAD, plus the current branch. The default branch and the other trunk branches (main, master, development, production, develop) are never part of it.
 
-⚠ Each branch is pushed with --force-with-lease --force-if-includes, to its upstream, or to the same-named branch on origin when it has none (a local branch as upstream does not count). Git refuses a push when origin holds a commit you have not fetched, or one you fetched but never integrated, so a colleague's work is not overwritten silently. --force-if-includes cannot check a branch pushed to a differently named branch; only --force-with-lease protects that push.
+⚠ Each branch is pushed with --force-with-lease --force-if-includes, to its upstream, or to the same-named branch on origin when it has none (a local branch or a trunk branch as upstream does not count, so a branch created from origin/main is never pushed to main). Git refuses a push when origin holds a commit you have not fetched, or one you fetched but never integrated, so a colleague's work is not overwritten silently. --force-if-includes cannot check a branch pushed to a differently named branch; only --force-with-lease protects that push.
 
 The branches are listed, bottom first, with what each push would do, and you are asked before anything is pushed. The counts come from your last fetch; gpushstack does not fetch. A push that git refuses stops the run, so the branches above it are not pushed. Pull requests are not retargeted: GitHub retargets a dependent pull request when the branch under it is merged and deleted.
 
-Refuses on the default branch, with a detached HEAD, and in the middle of a rebase.
+Refuses on the default branch or another trunk branch, with a detached HEAD, and in the middle of a rebase.
 
 Options:
   -n, --dry-run  List the branches and what each push would do, then stop
@@ -42,11 +42,13 @@ EOF
   return 0
 fi
 
-local arg response branch current def_branch base remote rname tracking counts action
-local -a candidates tagged stack stack_remote stack_rname stack_action pending push_flags
-integer ahead behind i width_branch=0 width_remote=0
+local arg response branch current def_branch base remote remote_branch tracking_tip counts action
+local -a candidates tagged stack target stack_remote stack_remote_branch stack_action pending push_flags
+integer ahead behind commits i width_branch=0 width_remote=0
 local dry_run=0
 local assume_yes=0
+# The action for a branch already at its target: listed, but never pushed
+local up_to_date="up to date"
 
 for arg in "$@"; do
   case "$arg" in
@@ -90,6 +92,12 @@ if [[ $current == "$def_branch" ]]; then
   pprint "🔴 gpushstack: $current is the default branch, which is not part of a stack." "$fgRed" >&2
   return 1
 fi
+# The current branch is always in the stack, so it must pass the trunk check
+# the other branches get below
+if _is_trunk_branch "$current"; then
+  pprint "🔴 gpushstack: $current is a trunk branch, which is not part of a stack." "$fgRed" >&2
+  return 1
+fi
 
 # The stack is every local branch whose tip lies between the Branch base and
 # HEAD, plus the current branch. The trunk branches never qualify: a local main
@@ -99,44 +107,35 @@ candidates=("${(@f)$(git for-each-ref --format='%(refname:short)' refs/heads/)}"
 candidates=("${(@)candidates:#}")
 for branch in "${candidates[@]}"; do
   if [[ $branch != "$current" ]]; then
-    [[ $branch == (main|master|development|production|develop|"$def_branch") ]] && continue
+    _is_trunk_branch "$branch" "$def_branch" && continue
     git merge-base --is-ancestor "$branch" HEAD || continue
   fi
   # Commits since the Branch base order the stack, bottom first, and leave out
   # a branch that is no further on than the base itself
-  i=$(git rev-list --count "$base..$branch")
-  (( i == 0 )) && [[ $branch != "$current" ]] && continue
-  tagged+=("$i $branch")
+  commits=$(git rev-list --count "$base..$branch")
+  (( commits == 0 )) && [[ $branch != "$current" ]] && continue
+  tagged+=("$commits $branch")
 done
 tagged=(${(on)tagged})
 stack=("${(@)tagged#* }")
 
 for branch in "${stack[@]}"; do
-  # The upstream when there is one, but never a local branch (remote "."),
-  # which a push would overwrite with this one
-  remote=$(git config --get "branch.$branch.remote")
-  rname=$(git config --get "branch.$branch.merge")
-  if [[ -n $remote && $remote != . && $rname == refs/heads/* ]]; then
-    rname=${rname#refs/heads/}
-    tracking=$(git rev-parse --verify --quiet "${branch}@{upstream}")
-  else
-    remote=origin
-    rname=$branch
-    if ! git remote get-url origin &>/dev/null; then
-      pprint "🔴 gpushstack: $branch has no upstream and there is no remote named origin to push it to." "$fgRed" >&2
-      return 1
-    fi
-    tracking=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch")
+  if ! target=(${(z)"$(_push_target "$branch")"}); then
+    pprint "🔴 gpushstack: $branch has no upstream and there is no remote named origin to push it to." "$fgRed" >&2
+    return 1
   fi
+  remote=$target[1]
+  remote_branch=$target[2]
+  tracking_tip=$(git rev-parse --verify --quiet "$target[3]")
 
-  if [[ -z $tracking ]]; then
+  if [[ -z $tracking_tip ]]; then
     action="new branch"
   else
-    counts=$(git rev-list --left-right --count "$branch...$tracking")
+    counts=$(git rev-list --left-right --count "$branch...$tracking_tip")
     ahead=${counts%%[[:space:]]*}
     behind=${counts##*[[:space:]]}
     if (( ahead == 0 && behind == 0 )); then
-      action="up to date"
+      action=$up_to_date
     elif (( behind == 0 )); then
       action="fast-forward ($ahead ahead)"
     elif (( ahead == 0 )); then
@@ -146,26 +145,26 @@ for branch in "${stack[@]}"; do
     fi
   fi
   stack_remote+=("$remote")
-  stack_rname+=("$rname")
+  stack_remote_branch+=("$remote_branch")
   stack_action+=("$action")
   (( ${#branch} > width_branch )) && width_branch=${#branch}
-  (( ${#remote} + ${#rname} + 1 > width_remote )) && width_remote=$(( ${#remote} + ${#rname} + 1 ))
+  (( ${#remote} + ${#remote_branch} + 1 > width_remote )) && width_remote=$(( ${#remote} + ${#remote_branch} + 1 ))
 done
 
 pprint "These branches will be pushed with --force-with-lease --force-if-includes:" "$fgCyan" "$txBold"
 echo
 for (( i = 1; i <= ${#stack}; i++ )); do
-  printf "  %-${width_branch}s -> %-${width_remote}s  %s\n" "${stack[i]}" "${stack_remote[i]}/${stack_rname[i]}" "${stack_action[i]}"
+  printf "  %-${width_branch}s -> %-${width_remote}s  %s\n" "${stack[i]}" "${stack_remote[i]}/${stack_remote_branch[i]}" "${stack_action[i]}"
 done
 echo
 for (( i = 1; i <= ${#stack}; i++ )); do
-  [[ ${stack_action[i]} == "up to date" || ${stack[i]} == "${stack_rname[i]}" ]] && continue
+  [[ ${stack_action[i]} == "$up_to_date" || ${stack[i]} == "${stack_remote_branch[i]}" ]] && continue
   pprint "⚠ ${stack[i]} goes to a differently named branch, which --force-if-includes cannot check; only --force-with-lease protects it." "$fgYellow"
 done
 pprint "⚠ Counts are as of your last fetch. A push is refused if origin has moved on since." "$fgYellow"
 echo
 
-pending=("${(@)stack_action:#up to date}")
+pending=("${(@)stack_action:#$up_to_date}")
 if (( ${#pending} == 0 )); then
   pprint "🔵 Every branch in the stack is already up to date." "$fgBlue"
   return 0
@@ -188,15 +187,15 @@ fi
 
 # A failed push stops the run: the branches above it were built on it
 for (( i = 1; i <= ${#stack}; i++ )); do
-  [[ ${stack_action[i]} == "up to date" ]] && continue
+  [[ ${stack_action[i]} == "$up_to_date" ]] && continue
   branch=${stack[i]}
   pprint "🔄 Pushing ${branch}..." "$fgBlue"
   # --force-if-includes looks for the remote branch's name among the local
   # branches, so it refuses every push to a branch named differently, and
   # push.useForceIfIncludes would turn it on for those pushes too
   push_flags=(--force-with-lease --force-if-includes)
-  [[ $branch == "${stack_rname[i]}" ]] || push_flags[2]=--no-force-if-includes
-  if git push "${push_flags[@]}" "${stack_remote[i]}" "refs/heads/${branch}:refs/heads/${stack_rname[i]}"; then
+  [[ $branch == "${stack_remote_branch[i]}" ]] || push_flags[2]=--no-force-if-includes
+  if git push "${push_flags[@]}" "${stack_remote[i]}" "refs/heads/${branch}:refs/heads/${stack_remote_branch[i]}"; then
     pprint "  ✅ ${branch}" "$fgGreen"
   else
     pprint "  🔴 Failed on ${branch}; the branches after it were not pushed" "$fgRed" >&2

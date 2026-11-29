@@ -27,11 +27,11 @@
 #######################################
 
 emulate -L zsh
-local target base range oldest_rewrite fixup_target onto rebase_merge remote push branch
-local ref sha name old_tip push_remote merge refspec
+local target base range oldest_rewrite fixup_target onto rebase_merge push branch
+local ref sha name old_tip push_remote push_branch tracking_ref refspec
 local -A old_tips
-local -a rebase_args moved stacked
-integer squash=1 merges total rewritten signed kept folded unpushed stale
+local -a rebase_args moved stacked push_target
+integer squash=1 merges total rewritten signed kept folded old_commits old_unpushed
 
 if [[ $1 == --no-squash ]]; then
   squash=0
@@ -122,9 +122,8 @@ folded=$(( rewritten - signed ))
 pprint "✅ Signed $signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) after ${target:-the root}$( (( folded )) && print -n " ($folded fixup$( (( folded == 1 )) || print -n s) folded)")" "$fgGreen"
 
 # Any of the rewritten commits on a moved branch's remote means that remote
-# still has their old versions, signed or not. That remote branch is the
-# upstream, or the same-named branch on origin when none is set. A local
-# upstream (a stacked branch tracking the one below it) is not a remote.
+# still has their old versions, signed or not. That remote branch is where
+# gpushstack would push the branch (_push_target).
 branch=$(git symbolic-ref --quiet --short HEAD)
 while read -r ref sha; do
   name=${ref#refs/heads/}
@@ -138,26 +137,22 @@ if (( ${#stacked} )); then
 fi
 for name in "${moved[@]}"; do
   old_tip=${old_tips[$name]}
+  push_target=(${(z)"$(_push_target "$name")"}) || continue
+  push_remote=$push_target[1]
+  push_branch=$push_target[2]
+  tracking_ref=$push_target[3]
+  # The branch is on no remote, so there is nothing there to replace
+  git rev-parse --verify --quiet "$tracking_ref" >/dev/null || continue
   push='git push --force-with-lease'
-  push_remote=$(git config --get "branch.$name.remote")
-  if [[ -n $push_remote && $push_remote != . ]] &&
-    remote=$(git rev-parse --abbrev-ref --symbolic-full-name "$name@{upstream}" 2>/dev/null); then
-    # A bare push goes to the current branch's upstream only
-    if [[ $name != "$branch" ]]; then
-      refspec=$name
-      merge=$(git config --get "branch.$name.merge")
-      merge=${merge#refs/heads/}
-      [[ -z $merge || $merge == "$name" ]] || refspec+=":$merge"
-      push+=" $push_remote $refspec"
-    fi
-  elif git rev-parse --verify --quiet "refs/remotes/origin/$name" >/dev/null; then
-    remote=origin/$name push+=" origin $name"
-  else
-    continue
+  # A bare push goes to the current branch's upstream only
+  if [[ $name != "$branch" || $push_target[4] != upstream ]]; then
+    refspec=$name
+    [[ $push_branch == "$name" ]] || refspec+=":$push_branch"
+    push+=" $push_remote $refspec"
   fi
-  stale=$(git rev-list --count "${onto:+$onto..}$old_tip")
-  unpushed=$(git rev-list --count "$remote..$old_tip")
-  if (( unpushed < stale )); then
-    pprint "⚠️ $remote has the old commits: force-push with $push" "$fgYellow"
+  old_commits=$(git rev-list --count "${onto:+$onto..}$old_tip")
+  old_unpushed=$(git rev-list --count "$tracking_ref..$old_tip")
+  if (( old_unpushed < old_commits )); then
+    pprint "⚠️ $push_remote/$push_branch has the old commits: force-push with $push" "$fgYellow"
   fi
 done

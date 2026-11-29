@@ -1,0 +1,48 @@
+#######################################
+# _push_target - find where a local branch is pushed: its upstream, else the same-named branch on origin
+#
+# gpushstack pushes there and gresign names it in its force-push warnings, so
+# both follow this one rule. A branch's upstream is its target, except that two
+# kinds of upstream do not count, since pushing there would overwrite that
+# branch with this one: a local branch (remote "."), as when a stacked branch
+# tracks the one below it, and a trunk branch, as when a branch created from
+# origin/main tracks it. A trunk is one of the trunk names or the default
+# branch the remote's HEAD names. Such a branch, like one with no upstream,
+# goes to the same-named branch on origin.
+#
+# Usage:
+#   target=(${(z)"$(_push_target "$branch")"}) || return 1
+#   remote=$target[1] remote_branch=$target[2] tracking_ref=$target[3]
+#
+# Arguments:
+#   $1  Local branch name
+# Outputs:
+#   Four words: the remote, the branch on it, the full name of its remote-tracking
+#   ref, and which part of the rule applied: upstream or origin. The ref need not
+#   exist: the branch may never have been pushed, or its upstream may be gone.
+# Returns:
+#   0 normally, 1 with no output when the branch has no upstream to use and there
+#   is no remote named origin
+#######################################
+
+emulate -L zsh
+local branch=$1 remote merge remote_branch tracking_ref remote_default
+
+remote=$(git config --get "branch.$branch.remote")
+merge=$(git config --get "branch.$branch.merge")
+remote_branch=${merge#refs/heads/}
+if [[ -n $remote && $remote != . ]]; then
+  remote_default=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+  remote_default=${remote_default#"$remote"/}
+fi
+if [[ -n $remote && $remote != . && $merge == refs/heads/* ]] &&
+   ! _is_trunk_branch "$remote_branch" "$remote_default"; then
+  # The tracking ref is whatever the remote's fetch refspec maps the upstream to,
+  # which the standard mapping only stands in for when the upstream is gone
+  tracking_ref=$(git rev-parse --symbolic-full-name "$branch@{upstream}" 2>/dev/null) ||
+    tracking_ref=refs/remotes/$remote/$remote_branch
+  print -r -- "$remote $remote_branch $tracking_ref upstream"
+else
+  git remote get-url origin &>/dev/null || return 1
+  print -r -- "origin $branch refs/remotes/origin/$branch origin"
+fi

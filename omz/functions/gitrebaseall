@@ -24,7 +24,9 @@ Fetch origin, rebase every local branch onto the repository's default branch, th
 
 origin is fetched first, with no prompts and a limit of 30 seconds, even for --dry-run. If the fetch fails, the run stops before anything is rebased rather than rebasing onto stale refs. Each branch is rebased onto origin/<default> when origin has that branch, and onto the local default branch otherwise.
 
-The default branch comes from origin/HEAD when the remote advertises one, and otherwise from the first of main, master, development, production, or develop that exists locally. It is never rebased or pushed, and neither are the other trunk branches: main, master, development, production, and develop.
+A branch that was on origin and has been deleted there, as when its pull request is merged, is skipped and named, not rebased: pushing it would recreate it. That is a branch whose copy on origin the fetch removed, or whose upstream is the same-named branch on origin and is gone.
+
+The default branch comes from origin/HEAD when the remote advertises one, and otherwise from the first of main, master, develop, development, or production that exists locally. It is never rebased or pushed, and neither are the other trunk branches: main, master, development, production, and develop.
 
 Branches are listed for confirmation before anything is rebased. If a rebase fails, the rebase is aborted, the starting branch is checked out, and the run stops so nothing further is pushed.
 
@@ -47,7 +49,8 @@ git rev-parse --git-dir &>/dev/null || {
   return 1
 }
 
-local arg branch response def_branch start_branch onto ssh_command fetch_out
+local arg branch response def_branch start_branch onto ssh_command fetch_out name
+local -A had_remote
 local dry_run=0
 local assume_yes=0
 
@@ -97,6 +100,14 @@ start_branch=$(git symbolic-ref --short HEAD 2>/dev/null)
 # hard timeout: TERM at 30s, then KILL a second later for a fetch or helper that
 # ignores it. Unlike ghist, a failure stops the run: rebasing onto refs that
 # may be stale is what this guards against.
+# The branches origin had as of the last fetch, so that one this fetch prunes
+# (fetch.prune) is still known to have been deleted there
+local -a remote_names
+remote_names=("${(@f)$(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin/)}")
+remote_names=("${(@)remote_names:#}")
+for name in "${remote_names[@]}"; do
+  had_remote[$name]=1
+done
 ssh_command=${GIT_SSH_COMMAND:-$(git config core.sshCommand 2>/dev/null)}
 if ! fetch_out=$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false \
        GIT_SSH_COMMAND="${ssh_command:-ssh} -o BatchMode=yes -o ConnectTimeout=3" \
@@ -120,14 +131,39 @@ fi
 # naming "trunk"): rebasing it onto itself would push a possibly stale local copy
 # over origin's. Excluding the trunk names as well keeps a repo that holds both
 # main and production from rebasing one onto the other.
-local -a branches
-branches=("${(@f)$(git for-each-ref --format='%(refname:short)' refs/heads/)}")
-branches=("${(@)branches:#}")
-branches=("${(@)branches:#(main|master|development|production|develop)}")
-branches=("${(@)branches:#$def_branch}")
+# A branch deleted on origin is left out too: the lease on a ref origin no
+# longer has, with no remote-tracking ref left, only asks that it still be
+# missing, so the push would recreate it.
+local -a local_branches branches deleted
+local_branches=("${(@f)$(git for-each-ref --format='%(refname:short)' refs/heads/)}")
+local_branches=("${(@)local_branches:#}")
+for branch in "${local_branches[@]}"; do
+  _is_trunk_branch "$branch" "$def_branch" && continue
+  if ! git show-ref --verify --quiet "refs/remotes/origin/$branch" &&
+     { (( ${+had_remote[$branch]} )) ||
+       [[ $(git config --get "branch.$branch.remote") == origin &&
+          $(git config --get "branch.$branch.merge") == "refs/heads/$branch" ]]; }; then
+    deleted+=("$branch")
+  else
+    branches+=("$branch")
+  fi
+done
+
+if (( ${#deleted} )); then
+  pprint "⚠️ Skipping branches deleted on origin, which a push would recreate:" "$fgYellow"
+  for branch in "${deleted[@]}"; do
+    print -r -- "  $branch"
+  done
+  pprint "  Delete them with git branch -D, or push one yourself to restore it." "$fgYellow"
+  echo
+fi
 
 if (( ${#branches} == 0 )); then
-  pprint "🔵 No branches to rebase; only trunk branches exist." "$fgBlue"
+  if (( ${#deleted} )); then
+    pprint "🔵 No branches to rebase." "$fgBlue"
+  else
+    pprint "🔵 No branches to rebase; only trunk branches exist." "$fgBlue"
+  fi
   return 0
 fi
 

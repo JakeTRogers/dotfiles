@@ -338,6 +338,39 @@ for fixup_completion in _gciaf _gcif; do
 done
 rm -rf "$sandbox" "$setup_log"
 
+# _is_trunk_branch: the one list of trunk names. gitrebaseall and gpushstack
+# leave these branches alone, and git_find_branch_base falls back on them.
+local trunk_name
+for trunk_name in main master develop development production; do
+  _isolated "_is_trunk_branch ${(q)trunk_name}"
+  expect "_is_trunk_branch accepts $trunk_name" 0 "$?"
+done
+_isolated '_is_trunk_branch feature'
+expect "_is_trunk_branch rejects a branch that is not a trunk name" 1 "$?"
+_isolated '_is_trunk_branch trunk'
+expect "_is_trunk_branch rejects the default branch when it is not given" 1 "$?"
+_isolated '_is_trunk_branch trunk trunk'
+expect "_is_trunk_branch accepts the default branch it is given" 0 "$?"
+_isolated '_is_trunk_branch feature trunk'
+expect "_is_trunk_branch rejects a branch that is not the default branch it is given" 1 "$?"
+_isolated '_is_trunk_branch "" ""'
+expect "_is_trunk_branch rejects an empty name, even against an empty default branch" 1 "$?"
+expect "_is_trunk_branch --list names the trunks in the order git_find_branch_base tries them" \
+  $'main\nmaster\ndevelop\ndevelopment\nproduction' "$(_isolated '_is_trunk_branch --list')"
+expect "_is_trunk_branch leaves no globals behind" '' "$(_leak_diff '_is_trunk_branch feature trunk')"
+expect "_is_trunk_branch --list leaves no globals behind" '' "$(_leak_diff '_is_trunk_branch --list')"
+
+# git_find_branch_base with no origin/HEAD to ask tries each trunk name in turn
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+_fixture_git init -q -b production "$sandbox/w"
+_fixture_identity "$sandbox/w"
+_fixture_git -C "$sandbox/w" commit -q --allow-empty -m C1
+_fixture_git -C "$sandbox/w" checkout -q -b feat
+_fixture_git -C "$sandbox/w" commit -q --allow-empty -m C2
+expect "git_find_branch_base falls back to a trunk name when origin does not say" production \
+  "$(TESTCWD="$sandbox/w" _isolated 'git_find_branch_base -n')"
+rm -rf "$sandbox" "$setup_log"
+
 # The default branch itself: the merge base is HEAD, so the scope falls back to
 # the whole history until the first tag, then to everything after the newest tag
 sandbox="$(mktemp -d)" setup_log="$(mktemp)"
@@ -923,6 +956,31 @@ expect "gitrebaseall does not rebase when origin cannot be fetched" "$rba_before
 expect "gitrebaseall says it could not fetch" 1 \
   "$(print -r -- "$rba_out" | grep -c 'gitrebaseall: could not fetch origin')"
 
+# a branch deleted on origin, as when its pull request is merged, is skipped,
+# not recreated: whether this fetch prunes it or an earlier one already has
+_rba_fixture main
+_rba w config fetch.prune true
+_rba gh push -q origin --delete feat
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall succeeds when a branch was deleted on origin" 0 "$rba_rc"
+expect "gitrebaseall does not recreate a branch the fetch pruned" '' \
+  "$(git -C "$rba/up.git" rev-parse --verify -q feat)"
+expect "gitrebaseall names a branch deleted on origin as skipped" 1 \
+  "$(print -r -- "$rba_out" | grep -cx '  feat')"
+expect "gitrebaseall does not rebase a branch deleted on origin" 0 \
+  "$(print -r -- "$rba_out" | grep -c 'Rebasing feat ')"
+expect "gitrebaseall still pushes the other branches" \
+  "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat2~1)"
+_rba_fixture main
+_rba gh push -q origin --delete feat
+_rba w fetch -q --prune origin
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+expect "gitrebaseall does not recreate a branch whose upstream an earlier fetch pruned" '' \
+  "$(git -C "$rba/up.git" rev-parse --verify -q feat)"
+expect "gitrebaseall --dry-run lists a branch deleted on origin only as skipped" 0 \
+  "$(_rba_run 'gitrebaseall --dry-run' | grep -c '^  feat  ')"
+
 # origin without the default branch: the local one is the rebase target
 rba="$sandbox/nodefault"
 mkdir -p "$rba"
@@ -1505,7 +1563,14 @@ push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
 expect "gpushstack refuses on the default branch" 1 "$push_rc"
 expect "gpushstack says why it refuses on the default branch" 1 \
   "$(print -r -- "$push_out" | grep -c "gpushstack: main is the default branch")"
+_fixture_git -C "$pushw" checkout -q -b production stack-c
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack refuses on a trunk branch that is not the default" 1 "$push_rc"
+expect "gpushstack says why it refuses on a trunk branch" 1 \
+  "$(print -r -- "$push_out" | grep -c "gpushstack: production is a trunk branch")"
+expect "gpushstack does not push a trunk branch it is run on" missing "$(_pushed production)"
 _fixture_git -C "$pushw" checkout -q --detach stack-c
+_fixture_git -C "$pushw" branch -q -D production
 push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
 expect "gpushstack refuses with a detached HEAD" 1 "$push_rc"
 expect "gpushstack says why it refuses with a detached HEAD" 1 \
@@ -1610,6 +1675,14 @@ expect "gpushstack plans a branch for its upstream when that is named differentl
   "$(print -r -- "$push_out" | grep -c '^  stack-b  *-> origin/stack-b-pr  *force-push (3 ahead, 2 behind)$')"
 expect "gpushstack plans a branch that is not on origin as a new branch" 1 \
   "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *new branch$')"
+# _push_target is that rule: remote, branch on the remote, its remote-tracking
+# ref (which need not exist) and which part of the rule applied
+expect "_push_target sends a branch with a local upstream to the same-named branch on origin" \
+  'origin stack-a refs/remotes/origin/stack-a origin' "$(_gps '_push_target stack-a')"
+expect "_push_target sends a branch to its upstream when that is on a remote" \
+  'origin stack-b-pr refs/remotes/origin/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
+expect "_push_target sends a branch with no upstream to the same-named branch on origin" \
+  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
 push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
 expect "gpushstack --yes pushes without asking" 0 "$push_rc"
 expect "gpushstack pushes a branch with a local upstream to the same-named branch on origin" \
@@ -1624,6 +1697,51 @@ expect "gpushstack never pushes over the local branch that was a branch's upstre
   "${push_before%% *}" "$(_pushed main)"
 push_use_includes=0
 
+# The remote-tracking ref is the one the fetch refspec maps the upstream to,
+# and the standard one when that upstream is gone
+_fixture_git -C "$pushw" config remote.origin.fetch '+refs/heads/*:refs/remotes/mirror/*'
+_fixture_git -C "$pushw" fetch -q origin
+expect "_push_target names the remote-tracking ref a fetch refspec maps the upstream to" \
+  'origin stack-b-pr refs/remotes/mirror/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
+_fixture_git -C "$pushw" update-ref -d refs/remotes/mirror/stack-b-pr
+expect "_push_target names the standard remote-tracking ref of an upstream that is gone" \
+  'origin stack-b-pr refs/remotes/origin/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
+
+# A trunk branch as upstream does not count either, as for a branch created
+# from origin/main: that branch goes to its same-named branch on origin, and
+# main is left alone. So is the default branch the remote's HEAD names, even
+# when that is not a trunk name.
+_fixture_git -C "$pushw" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+_fixture_git -C "$pushw" fetch -q origin
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/main stack-c
+expect "_push_target sends a branch whose upstream is a trunk branch to the same-named branch on origin" \
+  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
+_fixture_git -C "$pushw" remote set-head origin other
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/other stack-c
+expect "_push_target sends a branch whose upstream is the remote's default branch to the same-named branch on origin" \
+  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
+_fixture_git -C "$pushw" remote set-head origin main
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/main stack-c
+_fixture_git -C "$pushw" commit -q --allow-empty -m D2
+push_before="$(_pushed main)"
+push_use_includes=1
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+push_use_includes=0
+expect "gpushstack pushes a branch whose upstream is a trunk branch" 0 "$push_rc"
+expect "gpushstack pushes a branch whose upstream is a trunk branch to its same-named branch" \
+  "$(_local_tips stack-c)" "$(_pushed stack-c)"
+expect "gpushstack never pushes over a trunk branch that was a branch's upstream" \
+  "$push_before" "$(_pushed main)"
+
+# With no origin either, a branch has nowhere to go
+_fixture_git -C "$pushw" remote remove origin
+_gps '_push_target stack-c' >/dev/null
+expect "_push_target has no target for a branch with no upstream when there is no origin" 1 "$?"
+expect "_push_target prints nothing when it has no target" '' "$(_gps '_push_target stack-c')"
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack fails when a branch has no upstream and there is no origin" 1 "$push_rc"
+expect "gpushstack says a branch has nowhere to go" 1 \
+  "$(print -r -- "$push_out" | grep -c 'gpushstack: stack-a has no upstream and there is no remote named origin')"
 rm -rf "$sandbox/targets"
 
 # Only the branches that differ are pushed: with the top of the stack already

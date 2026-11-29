@@ -1055,6 +1055,8 @@ expect "gresign reports how many commits it signed" 1 \
   "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main$')"
 expect "gresign says a pushed branch needs a force-push" 1 \
   "$(print -r -- "$resign_out" | grep -c 'force-push')"
+expect "gresign does not mention gpushstack when only the current branch needs a force-push" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'gpushstack')"
 
 # gresign <ref>: only the commits after ref are rewritten. Strip the
 # signatures from the whole branch first, so both sides of ref start unsigned.
@@ -1337,11 +1339,13 @@ expect "gresign names every other branch the rebase moved" 1 \
 expect "gresign gives the force-push for the current branch's upstream" 1 \
   "$(print -r -- "$resign_out" | grep -c 'origin/stack-b has the old commits: force-push with git push --force-with-lease$')"
 expect "gresign names a stacked branch's differently named upstream in its force-push" 1 \
-  "$(print -r -- "$resign_out" | grep -c 'origin/stack-a-remote has the old commits: force-push with git push --force-with-lease origin stack-a:stack-a-remote$')"
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-a-remote has the old commits: force-push with git push --force-with-lease --no-force-if-includes origin stack-a:stack-a-remote$')"
 expect "gresign gives the force-push for a stacked branch that tracks a local branch" 1 \
   "$(print -r -- "$resign_out" | grep -c 'origin/stack-track has the old commits: force-push with git push --force-with-lease origin stack-track$')"
 expect "gresign gives no force-push for a branch whose remote has none of its commits" 0 \
   "$(print -r -- "$resign_out" | grep 'has the old commits' | grep -c 'stack-local')"
+expect "gresign points to gpushstack when the force-pushes cover stacked branches" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔵 .*gpushstack')"
 expect "gresign leaves the branches outside the rewritten range alone" "$head_before" \
   "$(git -C "$sandbox/w" rev-parse feat main origin/main)"
 
@@ -1355,6 +1359,24 @@ expect "gresign lists no other branches when none moved" 0 \
   "$(print -r -- "$resign_out" | grep -c 'rebase.updateRefs')"
 expect "gresign gives no force-push when the commits it rewrote were never pushed" 0 \
   "$(print -r -- "$resign_out" | grep -c 'has the old commits')"
+expect "gresign does not mention gpushstack when it gives no force-push" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'gpushstack')"
+
+# The current branch's upstream named differently: push.default=simple refuses
+# a bare push there, so the force-push names it, and it works as given with the push
+# settings of git/gitconfig
+local resign_push
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B2b
+_fixture_git -C "$sandbox/w" push -q origin stack-b:stack-b-remote
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to origin/stack-b-remote stack-b
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign names the current branch's differently named upstream in its force-push" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-b-remote has the old commits: force-push with git push --force-with-lease --no-force-if-includes origin stack-b:stack-b-remote$')"
+resign_push="$(print -r -- "$resign_out" | sed -n 's/.*force-push with git //p')"
+_fixture_git -C "$sandbox/w" -c push.default=simple -c push.useForceIfIncludes=true ${=resign_push}
+expect "gresign's force-push to a differently named upstream works with git/gitconfig's push settings" \
+  "$(git -C "$sandbox/w" rev-parse stack-b)" "$(git -C "$sandbox/w" ls-remote origin refs/heads/stack-b-remote | cut -f1)"
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to origin/stack-b stack-b
 
 # stack-mid sits inside the next rewrite, so the stacked-branch path runs
 _fixture_git -C "$sandbox/w" branch stack-mid

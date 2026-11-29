@@ -23,15 +23,17 @@
 #   git push --force-with-lease command that replaces them. With
 #   rebase.updateRefs the rebase also moves every local branch stacked inside
 #   the rewritten range: those branches are listed, and each one whose remote
-#   still has its old commits gets its own force-push command.
+#   still has its old commits gets its own force-push command. When any of
+#   those commands is for a stacked branch, it also points to gpushstack, which
+#   pushes the whole stack in one go.
 #######################################
 
 emulate -L zsh
 local target base range oldest_rewrite fixup_target onto rebase_merge push branch
-local ref sha name old_tip push_remote push_branch tracking_ref refspec
+local ref sha name old_tip push_remote push_branch tracking_ref
 local -A old_tips
 local -a rebase_args moved stacked push_target
-integer squash=1 merges total rewritten signed kept folded old_commits old_unpushed
+integer squash=1 merges total rewritten signed kept folded old_commits old_unpushed warned_stacked=0
 
 if [[ $1 == --no-squash ]]; then
   squash=0
@@ -144,15 +146,23 @@ for name in "${moved[@]}"; do
   # The branch is on no remote, so there is nothing there to replace
   git rev-parse --verify --quiet "$tracking_ref" >/dev/null || continue
   push='git push --force-with-lease'
-  # A bare push goes to the current branch's upstream only
-  if [[ $name != "$branch" || $push_target[4] != upstream ]]; then
-    refspec=$name
-    [[ $push_branch == "$name" ]] || refspec+=":$push_branch"
-    push+=" $push_remote $refspec"
+  # A bare push goes to the current branch's upstream only, and only when that
+  # has the branch's own name: push.default=simple refuses one named otherwise.
+  # A push to a differently named branch also turns --force-if-includes off,
+  # as gpushstack does: it refuses every such push, and push.useForceIfIncludes
+  # would turn it on.
+  if [[ $push_branch != "$name" ]]; then
+    push+=" --no-force-if-includes $push_remote $name:$push_branch"
+  elif [[ $name != "$branch" || $push_target[4] != upstream ]]; then
+    push+=" $push_remote $name"
   fi
   old_commits=$(git rev-list --count "${onto:+$onto..}$old_tip")
   old_unpushed=$(git rev-list --count "$tracking_ref..$old_tip")
   if (( old_unpushed < old_commits )); then
     pprint "⚠️ $push_remote/$push_branch has the old commits: force-push with $push" "$fgYellow"
+    [[ $name == "$branch" ]] || warned_stacked=1
   fi
 done
+if (( warned_stacked )); then
+  pprint "🔵 To force-push the whole stack at once, run gpushstack: it lists every branch and asks first" "$fgBlue"
+fi

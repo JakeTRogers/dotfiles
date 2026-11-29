@@ -388,6 +388,104 @@ expect "gcfuh -a leaves no globals behind" '' \
 expect "gcfuh commit-first mode leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/w" _leak_diff "$gcfuh_stubs; gcfuh")"
 
+# Diff previews go through delta when it is installed. fzf runs a preview in
+# its own shell, so the stub keeps each --preview gcfuh hands it, answers the
+# single-select pickers with their top line and cancels the file picker; the
+# test then runs the kept previews the way fzf would, with {} filled in.
+local preview_dir="$scratch/previews"
+mkdir -p "$preview_dir"
+local preview_stub='
+  preview_dir="$1"
+  _fzf_git_fzf() {
+    local prev a
+    for a in "$@"; do
+      [[ $prev == --preview ]] && print -r -- "$a" > "$(mktemp "$preview_dir/p.XXXXXX")"
+      prev=$a
+    done
+    if (( ${argv[(Ie)--no-multi]} )); then head -n 1; else cat >/dev/null; fi
+  }'
+# a PATH with only what the previews need, so a delta installed here is absent,
+# and one that adds a stub delta marking the output that passed through it
+local bare_bin="$scratch/bare-bin" delta_bin="$scratch/delta-bin"
+mkdir -p "$bare_bin" "$delta_bin"
+local tool
+for tool in git cut head cat sed grep xargs less; do ln -sf "${commands[$tool]}" "$bare_bin/$tool"; done
+printf '#!/bin/sh\necho DELTA\ncat\n' > "$delta_bin/delta"
+chmod +x "$delta_bin/delta"
+local bare_path="$bare_bin" delta_path="$delta_bin:$bare_bin"
+_run_preview() {  # _run_preview <preview file> <value for {}> <PATH> [HOME]
+  local cmd
+  cmd="$(<"$1")"
+  cmd="${cmd//\{\}/${(q)2}}"
+  ( cd -- "$sandbox/w" &&
+    env -i PATH="$3" HOME="${4:-$scratch/no-home}" GIT_CONFIG_NOSYSTEM=1 "${commands[zsh]}" -f -c "$cmd" )
+}
+_kept_preview() {  # _kept_preview <pattern>: the file holding the kept preview that has it
+  grep -l -- "$1" "$preview_dir"/p.* 2>/dev/null | head -n 1
+}
+local file_diff diff_preview commit_line
+file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" diff --no-ext-diff --color=always -- a.txt)"
+
+rm -f "$preview_dir"/p.*
+TESTCWD="$sandbox/w" _isolated "$gcfuh_stubs; $preview_stub; gcfuh" "$preview_dir" >/dev/null 2>&1
+diff_preview="$(_kept_preview 'git diff')"
+expect "gcfuh's file picker previews a file's diff plainly without delta" \
+  "$file_diff" "$(_run_preview "$diff_preview" '  a.txt' "$bare_path")"
+expect "gcfuh's file picker previews a file's diff through delta when it is installed" \
+  "DELTA"$'\n'"$file_diff" "$(_run_preview "$diff_preview" '  a.txt' "$delta_path")"
+
+commit_line="$(git -C "$sandbox/w" log -1 --format='%h %s' HEAD)"
+rm -f "$preview_dir"/p.*
+TESTCWD="$sandbox/w" _isolated "$gcfuh_stubs; $preview_stub; gcfuh a.txt" "$preview_dir" >/dev/null 2>&1
+diff_preview="$(_kept_preview 'git show')"
+file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" show --color=always "${commit_line%% *}" -- a.txt)"
+expect "gcfuh's commit picker previews the commit's change to the file plainly without delta" \
+  "$file_diff" "$(_run_preview "$diff_preview" "$commit_line" "$bare_path")"
+expect "gcfuh's commit picker previews the commit's change to the file through delta when it is installed" \
+  "DELTA"$'\n'"$file_diff" "$(_run_preview "$diff_preview" "$commit_line" "$delta_path")"
+
+# fzf-git.sh pipes each preview through the pager Git is configured with, so its
+# previews follow the delta Tool's Configure step with no change of their own: a
+# home that ran the git and delta Configure steps pages through delta, one that
+# ran only git's keeps its plain pager
+local min_home="$scratch/min-home" full_home="$scratch/full-home"
+local home
+for home in "$min_home" "$full_home"; do
+  mkdir -p "$home"
+  env -i PATH="$PATH" HOME="$home" DOTFILES_LOCATION="$repo" bash "$repo/git/configure.sh" >/dev/null 2>&1
+done
+env -i PATH="$PATH" HOME="$full_home" DOTFILES_LOCATION="$repo" bash "$repo/delta/configure.sh" >/dev/null 2>&1
+_fzf_git_previews() {  # _fzf_git_previews <home> <picker>: keep the previews the picker builds
+  rm -f "$preview_dir"/p.*
+  ( export HOME="$1" XDG_CONFIG_HOME="$1/.config" GIT_CONFIG_NOSYSTEM=1 FZF_GIT_CAT=cat
+    TESTCWD="$sandbox/w" _isolated '
+      source "${fdir:h:h}/fzf/fzf-git.sh" --run
+      '"$preview_stub; $2" "$preview_dir" >/dev/null 2>&1 )
+}
+local hash_line="$(git -C "$sandbox/w" log -1 --format='%h %s' HEAD)"
+local shown picker
+shown="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" show --color=always "${hash_line%% *}")"
+_fzf_git_previews "$min_home" _fzf_git_hashes
+expect "fzf-git previews a commit plainly where delta is not set up" \
+  "$shown" "$(_run_preview "$(_kept_preview 'git show')" "$hash_line" "$delta_path" "$min_home")"
+_fzf_git_previews "$full_home" _fzf_git_hashes
+expect "fzf-git previews a commit through delta where the delta Tool is configured" \
+  "DELTA"$'\n'"$shown" "$(_run_preview "$(_kept_preview 'git show')" "$hash_line" "$delta_path" "$full_home")"
+
+file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" -c core.quotePath=false diff --no-ext-diff --color=always -- a.txt)"
+_fzf_git_previews "$min_home" _fzf_git_files
+expect "fzf-git previews a file's diff plainly where delta is not set up" \
+  "$file_diff"$'\n'"$(<"$sandbox/w/a.txt")" \
+  "$(_run_preview "$(_kept_preview 'git -c core.quotePath=false')" ' M a.txt' "$delta_path" "$min_home")"
+_fzf_git_previews "$full_home" _fzf_git_files
+expect "fzf-git previews a file's diff through delta where the delta Tool is configured" \
+  "DELTA"$'\n'"$file_diff"$'\n'"$(<"$sandbox/w/a.txt")" \
+  "$(_run_preview "$(_kept_preview 'git -c core.quotePath=false')" ' M a.txt' "$delta_path" "$full_home")"
+
 local picker_probe='
   _fzf_git_fzf() {
     cat >/dev/null

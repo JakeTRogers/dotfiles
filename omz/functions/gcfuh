@@ -97,6 +97,8 @@ Once it confirms there are commits to fixup, the function unstages all files to 
 
 After creating one or more fixups, it offers to run an autosquash rebase (grias) so you can squash them into their targets immediately. It warns first when a target is already pushed, because the rebase then needs a force push.
 
+Diffs in the fzf previews render through delta where it is installed (Full mode).
+
 Keybindings in fzf:
   No-args mode, file selection:
     TAB       Toggle selection
@@ -138,6 +140,11 @@ local RESET=$'\033[0m'
 local YELLOW=$'\033[33m'
 local GREEN=$'\033[32m'
 local BLUE=$'\033[34m'
+
+# Previews that show a diff pipe it through this, which fzf's shell runs when
+# the preview does: delta where it is installed (Full mode), else the diff as git
+# prints it
+local diff_filter='if command -v delta >/dev/null 2>&1; then delta --paging=never; else cat; fi'
 
 # Find the Rewrite boundary: the Branch base on a feature branch, the newest
 # tag on the default branch, or empty when there is none and the whole history
@@ -311,7 +318,7 @@ if (( files_mode )); then
         done | _fzf_git_fzf --no-multi --no-sort --ansi \
           --border-label "🔧 Select Fixup Target for ${file}" \
           --header $'Select which commit to fixup for this file (top = suggested)\nCTRL-/ (toggle preview)\n' \
-          --preview "hash=\$(echo {} | cut -d' ' -f1); git show --color=always \$hash -- ${escaped_file} 2>/dev/null | head -120"
+          --preview "hash=\$(echo {} | cut -d' ' -f1); git show --color=always \$hash -- ${escaped_file} 2>/dev/null | ${diff_filter} | head -120"
       )
 
       if [[ -z "$selected" ]]; then
@@ -542,7 +549,7 @@ while (( ! files_mode )); do
       --border-label "📁 Select Files for ${target_hash} ${target_subject}" \
       --header $'Select files to include in fixup\nTAB (toggle) ╱ CTRL-A (all) ╱ CTRL-D (none)\n' \
       --bind 'ctrl-a:select-all,ctrl-d:deselect-all' \
-      --preview "line={}; if [[ \$line == *${SEP}* ]]; then echo 'Section header'; else f=\${line##  }; git diff --no-ext-diff --color=always -- \"\$f\" 2>/dev/null | head -100; fi"
+      --preview "line={}; if [[ \$line == *${SEP}* ]]; then echo 'Section header'; else f=\${line##  }; git diff --no-ext-diff --color=always -- \"\$f\" 2>/dev/null | ${diff_filter} | head -100; fi"
   )
 
   # Stop the loop if user cancelled

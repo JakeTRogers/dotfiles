@@ -60,3 +60,7 @@
 [tag]
   # v1.10 after v1.9
   sort = version:refname
+# Last, so the pager it sets wins. Git skips a missing file, so a machine
+# without the delta Tool keeps the pager above.
+[include]
+  path = delta.gitconfig

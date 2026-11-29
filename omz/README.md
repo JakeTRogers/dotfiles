@@ -85,6 +85,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`git_pr_check`** - Check subdirectories for GitHub pull requests
 - **`git_tag_semver`** - Semantically tag a git repository with major/minor/patch versions
 - **`gitrebaseall`** - ⚠ Fetch origin (no prompts, 30-second limit; a failed fetch stops the run), rebase every local branch onto `origin/<default>`, and push each with `--force-with-lease --force-if-includes`; the default branch and the trunk names are never rebased (`--dry-run` supported)
+- **`gpushstack`** - ⚠ Push every local branch in the current stack (the branches between the Branch base and `HEAD`, as `rebase.updateRefs` moves them after `grias`, `gresign` or a plain rebase) with `--force-with-lease --force-if-includes`, to its upstream or the same-named branch on origin; lists the branches and what each push would do, then asks (`--dry-run` and `--yes` supported); refuses on the default branch, with a detached `HEAD`, or mid-rebase
 - **`gresign`** - Sign the commits after the Rewrite boundary, the same one `gcfuh` and `grias` use, or after a given ref, folding `fixup!`/`squash!`/`amend!` commits into their targets in the same pass (`--no-squash` signs only); the rewrite starts at the oldest unsigned commit or fixup target, so signed commits before it keep their SHAs, and a fully signed branch is left alone; refuses a range with merge commits; warns with the `git push --force-with-lease` command for every branch whose remote still has the old commits, including the stacked branches `rebase.updateRefs` moves along with the current one
 - **`grias`** - `git rebase --interactive --autosquash` from the Rewrite boundary (the Branch base on a feature branch, the newest tag on the default branch, or the root commit before the first tag)
 - **`gswt`** - Fuzzy-select a linked worktree and `cd` into it
@@ -109,7 +110,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the third argument of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -144,11 +145,12 @@ Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` put
 A few commands are deliberately powerful — know what they do before running them:
 
 - **`gitrebaseall`** - fetches origin, rebases every local branch onto `origin/<default>` and **force-pushes each one** with `--force-with-lease --force-if-includes`: a branch whose origin copy holds commits you have not integrated is refused, and the run stops, instead of being overwritten. History others have built on is still rewritten
+- **`gpushstack`** - **force-pushes every branch in the current stack** to its upstream or to origin; each push is `--force-with-lease --force-if-includes`, so it fails rather than overwrite a commit you have not integrated, except for a branch pushed to a differently named branch, which only `--force-with-lease` guards
 - **`update_git_mirrors_in_subdirs`** - runs `git push --mirror` in every subdirectory repo, which **deletes remote refs that don't exist locally**
 - **`sssh` / `sscp`** (aliases) - ssh/scp with host-key checking disabled (`StrictHostKeyChecking=no`, throwaway known_hosts); convenient for ephemeral hosts, but offers no MITM protection
 - **`ccm` / `copipe`** - send staged diffs / arbitrary input to GitHub Copilot, i.e. off the machine
 
-The first two list what they are about to do and ask before touching a remote; `--dry-run`
+The first three list what they are about to do and ask before touching a remote; `--dry-run`
 shows the plan and stops, `--yes` skips the prompt for scripted use.
 
 ## Adding New Functions

@@ -1,9 +1,9 @@
 #######################################
 # grias - git rebase interactive autosquash
 # Arguments:
-#   Commit ref to rebase from (optional, defaults to the gcfuh scope boundary:
-#   the branch base on a feature branch, the newest tag on the default branch,
-#   or the root commit before the first tag)
+#   Commit ref to rebase from (optional, defaults to the Rewrite boundary: the
+#   Branch base on a feature branch, the newest tag on the default branch, or
+#   none before the first tag, when the rebase starts at the root commit)
 # Outputs:
 #   Interactive rebase (uncommitted changes are autostashed around it)
 #######################################
@@ -11,7 +11,7 @@
 emulate -L zsh
 local target=$1
 
-# Same boundary gcfuh offers fixup targets from, so every fixup it made is squashed
+# Same Rewrite boundary gcfuh offers fixup targets from, so every fixup it made is squashed
 if [[ -z $target ]]; then
   target=$(_gcfuh_base -n) || return 1
 fi

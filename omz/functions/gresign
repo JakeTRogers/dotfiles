@@ -1,17 +1,18 @@
 #######################################
-# gresign - sign the commits after the branch base that need it, folding fixups into their targets
+# gresign - sign the commits after the Rewrite boundary that need it, folding fixups into their targets
 # Arguments:
 #   --no-squash  Sign only: keep fixup!, squash! and amend! commits as they are,
 #                for when unfolded fixups are pushed on purpose for reviewers
-#   Commit ref to sign after (optional, defaults to the gcfuh scope boundary,
-#   the same one grias uses: the branch base on a feature branch, the newest
-#   tag on the default branch, or the root commit before the first tag)
+#   Commit ref to sign after (optional, defaults to the Rewrite boundary, the
+#   same one gcfuh and grias use: the Branch base on a feature branch, the
+#   newest tag on the default branch, or none before the first tag, when the
+#   whole history is signed)
 # Outputs:
-#   Rewrites the commits after the boundary with your signature, keeping each
-#   tree and message (uncommitted changes are autostashed around it). The
-#   rewrite starts at the oldest commit without a good signature or, unless
-#   --no-squash is given, the oldest fixup target if that is older: signed
-#   commits before it keep their SHAs, and a fully signed branch with no
+#   Rewrites the commits after the Rewrite boundary with your signature,
+#   keeping each tree and message (uncommitted changes are autostashed around
+#   it). The rewrite starts at the oldest commit without a good signature or,
+#   unless --no-squash is given, the oldest fixup target if that is older:
+#   signed commits before it keep their SHAs, and a fully signed branch with no
 #   fixups is left alone. Without --no-squash, it folds each fixup! commit
 #   into its target as an autosquash rebase does: fixup! keeps the target's
 #   message, amend! replaces it, and squash! combines the two, which opens
@@ -31,10 +32,10 @@ if [[ $1 == --no-squash ]]; then
 fi
 target=$1
 
-# Rebase onto the boundary commit, not the ref that names it: on a feature
-# branch that ref is the default branch, and once it has moved on, a rebase
-# onto it would replay the commits onto its new tip and change their trees.
-# The ref name is kept for the messages.
+# Rebase onto the Rewrite boundary commit, not the ref that names it: on a
+# feature branch that ref is the default branch, and once it has moved on, a
+# rebase onto it would replay the commits onto its new tip and change their
+# trees. The ref name is kept for the messages.
 if [[ -n $target ]]; then
   # Validates the ref: a commit HEAD descends from
   base=$(_gcfuh_base "$target") || return 1

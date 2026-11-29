@@ -14,8 +14,8 @@
 #
 # Arguments:
 #   $1  File path (must exist in HEAD)
-#   $2  Scope boundary commit (output of _gcfuh_base); empty means the whole
-#       history is in scope, root commit included
+#   $2  Rewrite boundary commit (output of _gcfuh_base); empty means there is
+#       none and the whole history is in scope, root commit included
 # Returns:
 #   One "<short-hash> <subject>" line per commit the changed lines blame to,
 #   newest first, or nothing

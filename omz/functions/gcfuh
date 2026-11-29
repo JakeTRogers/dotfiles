@@ -60,16 +60,18 @@ Modes:
 
 Options:
   -a, --auto      Automatic assignment, see "Auto mode" below
-  -b, --base REF  Use REF as the scope boundary instead of detecting it
+  -b, --base REF  Use REF as the Rewrite boundary instead of detecting it
   -h, --help      Show this help
 
 This function helps you organize uncommitted changes into fixup commits for previous commits in scope.
 
-Scope (only commits after the boundary can be fixup targets):
-  - On a feature branch: every commit since it left the default branch
-  - On the default branch: every commit after the newest tag reachable from
-    HEAD, or the whole history (root commit included) before the first tag
-  - With --base REF: every commit after REF
+Scope (only commits after the Rewrite boundary can be fixup targets):
+  - On a feature branch: the Rewrite boundary is the Branch base, where it
+    left the default branch
+  - On the default branch: the Rewrite boundary is the newest tag reachable
+    from HEAD; before the first tag there is none, and the whole history (root
+    commit included) is in scope
+  - With --base REF: the Rewrite boundary is REF
 
 Without arguments it provides a two-stage interactive selection:
   1. Select a target commit to fixup
@@ -89,7 +91,7 @@ Auto mode (-a) places each file without prompting, only when the answer is unamb
   - Otherwise, if its changed lines blame to exactly one in-scope commit, that one
   Files it cannot place stay in the working tree and are listed after the plan:
   - Split: the changed lines blame to several commits (use git add -p, or gcfuh FILE)
-  - Unassigned: new files, pure additions, or files untouched since the boundary
+  - Unassigned: new files, pure additions, or files untouched since the Rewrite boundary
 
 Once it confirms there are commits to fixup, the function unstages all files to prevent accidental inclusion (your index is left untouched if there is nothing to do). Staged renames are re-paired so both the old and new path land in the same fixup. In no-args mode, it loops back if there are remaining changes.
 
@@ -137,8 +139,9 @@ local YELLOW=$'\033[33m'
 local GREEN=$'\033[32m'
 local BLUE=$'\033[34m'
 
-# Find the scope boundary: the merge base on a feature branch, the newest tag
-# on the default branch, or empty when the whole history is in scope
+# Find the Rewrite boundary: the Branch base on a feature branch, the newest
+# tag on the default branch, or empty when there is none and the whole history
+# is in scope
 local merge_boundary scope_name range=HEAD
 merge_boundary=$(_gcfuh_base "$base_ref") || return 1
 scope_name=$(_gcfuh_base -n "$base_ref")
@@ -445,7 +448,7 @@ while (( ! files_mode )); do
       # New file - no commit history
       new_files+=("$file")
     elif [[ -z "$merge_boundary" ]] || { [[ "$file_last_commit" != "$merge_boundary" ]] && git merge-base --is-ancestor "$merge_boundary" "$file_last_commit" 2>/dev/null; }; then
-      # File's last commit is after the boundary (or there is none) - in scope.
+      # File's last commit is after the Rewrite boundary (or there is none) - in scope.
       # Prefer the commit that last touched the changed lines (blame-based);
       # fall back to the file's last commit. Skip blame for renames, whose
       # working-tree changes live under a different path than their history.
@@ -457,7 +460,7 @@ while (( ! files_mode )); do
       file_commits[$file]="$commit_info"
       on_branch_files+=("$file")
     else
-      # File's last commit is before/at the boundary
+      # File's last commit is before/at the Rewrite boundary
       pre_merge_files+=("$file")
     fi
   done <<< "$changes"
@@ -516,7 +519,7 @@ while (( ! files_mode )); do
     done
   fi
 
-  # Out-of-scope files (last touched at or before the boundary)
+  # Out-of-scope files (last touched at or before the Rewrite boundary)
   if [[ ${#pre_merge_files[@]} -gt 0 ]]; then
     file_list+="${DIM}${ITALIC}${SEP} ${BLUE}Out of scope${RESET}${DIM}${ITALIC} (before ${scope_name}) ${SEP}${RESET}"$'\n'
     for file in "${pre_merge_files[@]}"; do

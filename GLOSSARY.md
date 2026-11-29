@@ -73,3 +73,11 @@ _Avoid_: global config, gitconfig
 **Git identity**:
 A machine's own Git user name, email and signing key, kept outside this repo.
 _Avoid_: user config, personal config
+
+**Branch base**:
+The commit where a feature branch left the default branch.
+_Avoid_: merge base, base commit
+
+**Rewrite boundary**:
+The newest commit that history rewriting leaves alone: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history may be rewritten.
+_Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag is meant)

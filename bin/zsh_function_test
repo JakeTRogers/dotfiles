@@ -991,6 +991,67 @@ expect "_gresign_fixup_target leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/w" _leak_diff '_gresign_fixup_target HEAD~2')"
 expect "_gresign_fixup_target finds nothing when there is no fixup" '' \
   "$(_gresign_bare '_gresign_fixup_target HEAD~2')"
+
+# With rebase.updateRefs, the rebase moves every local branch stacked inside
+# the rewritten range along with the current one, so each of them can need a
+# force-push, not only the branch gresign ran on. The stack is four unsigned
+# commits on origin/main, one branch per commit, and stack-b, the top, is the
+# current branch with an upstream:
+#   stack-a      upstream origin/stack-a-remote, named differently from itself
+#   stack-track  upstream is the local stack-a, which is no remote, but
+#                origin/stack-track holds its commit
+#   stack-local  origin/stack-local exists but holds none of its commits
+_fixture_git -C "$sandbox/w" config rebase.updateRefs true
+_fixture_git -C "$sandbox/w" checkout -q -b stack-a origin/main
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m A1
+_fixture_git -C "$sandbox/w" push -q origin stack-a:stack-a-remote
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to origin/stack-a-remote stack-a
+_fixture_git -C "$sandbox/w" checkout -q -b stack-track
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to stack-a stack-track
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m N1
+_fixture_git -C "$sandbox/w" push -q origin stack-track
+_fixture_git -C "$sandbox/w" checkout -q -b stack-local
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m L1
+_fixture_git -C "$sandbox/w" push -q origin origin/main:refs/heads/stack-local
+_fixture_git -C "$sandbox/w" checkout -q -b stack-b
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B1
+_fixture_git -C "$sandbox/w" push -q -u origin stack-b
+head_before="$(git -C "$sandbox/w" rev-parse feat main origin/main)"
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign succeeds on a stack of branches" 0 "$?"
+expect "gresign signs the whole stack" 'G G G G' \
+  "$(_gresign_sigs origin/main..stack-b)"
+expect "rebase.updateRefs signs the commits of a stacked branch too" 'G' \
+  "$(_gresign_sigs origin/main..stack-a)"
+expect "gresign names every other branch the rebase moved" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔵 rebase.updateRefs also moved 3 stacked branches: stack-a, stack-local, stack-track$')"
+expect "gresign gives the force-push for the current branch's upstream" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-b has the old commits: force-push with git push --force-with-lease$')"
+expect "gresign names a stacked branch's differently named upstream in its force-push" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-a-remote has the old commits: force-push with git push --force-with-lease origin stack-a:stack-a-remote$')"
+expect "gresign gives the force-push for a stacked branch that tracks a local branch" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-track has the old commits: force-push with git push --force-with-lease origin stack-track$')"
+expect "gresign gives no force-push for a branch whose remote has none of its commits" 0 \
+  "$(print -r -- "$resign_out" | grep 'has the old commits' | grep -c 'stack-local')"
+expect "gresign leaves the branches outside the rewritten range alone" "$head_before" \
+  "$(git -C "$sandbox/w" rev-parse feat main origin/main)"
+
+# Only the top commit is unsigned now, so only stack-b moves: the output is
+# the plain current-branch one, with no list of other branches
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B2
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign signs only the stack's unsigned top commit" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'Signed 1 of the 5 commits after origin/main$')"
+expect "gresign lists no other branches when none moved" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'rebase.updateRefs')"
+expect "gresign gives no force-push when the commits it rewrote were never pushed" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'has the old commits')"
+
+# stack-mid sits inside the next rewrite, so the stacked-branch path runs
+_fixture_git -C "$sandbox/w" branch stack-mid
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B3
+expect "gresign leaves no globals behind when it moves a stacked branch" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" _leak_diff 'gresign')"
 rm -rf "$sandbox" "$setup_log"
 
 # gcof: a ref picked with fzf lands on a branch, not a detached HEAD, whenever

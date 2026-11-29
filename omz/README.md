@@ -75,7 +75,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`gcfuh`** - Interactively create fixup commits targeting the commits that last touched the changed lines (`-a` assigns every change at once; only commits after the Rewrite boundary are targets: the Branch base on a feature branch, the newest tag on the default branch)
 - **`gciaf`** - `git commit -a --fixup` for a commit
 - **`gcif`** - `git commit --fixup` for a commit
-- **`gcof`** - Fuzzy-select a ref and `git checkout` it
+- **`gcof`** - Fuzzy-select a ref and `git switch` to it: a local branch is switched to, and a remote branch (`origin/feature`) switches to the local branch `feature`, created to track it when it does not exist and never reset when it does (a notice says when it differs from the remote branch); a tag or commit detaches `HEAD` with a notice saying so
 - **`gdu`** - `git diff` with 0 lines of context
 - **`gdus`** - `git diff --cached` with 0 lines of context
 - **`get_k8s_images`** - Extract container images from Kubernetes pods with filtering and parsing options

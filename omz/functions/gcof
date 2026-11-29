@@ -1,9 +1,15 @@
 #######################################
-# gcof - Check out a git ref picked with fzf
+# gcof - Switch to a git ref picked with fzf; a remote branch lands on a local branch that tracks it
+#
+# A local branch is switched to with git switch. A remote branch
+# (<remote>/<name>) switches to local <name>, creating it to track the remote
+# branch when it does not exist; an existing <name> is switched to as it is,
+# never reset, with a notice when it differs from the remote branch. A tag or
+# commit detaches HEAD (git switch --detach), with a notice saying so.
 # Arguments:
 #   None
 # Outputs:
-#   Interactive fzf selection of refs, then git checkout
+#   Interactive fzf selection of refs, then git switch
 # Returns:
 #   0 on success, 1 if fzf-git is unavailable or no selection made
 #######################################
@@ -18,4 +24,46 @@ local ref
 ref=$(_fzf_git_each_ref --no-multi) || return 1
 [[ -n "$ref" ]] || return 1
 
-git checkout "$ref"
+# Classify the ref by its full name: the short name the picker returns can be a
+# branch, a remote-tracking branch, a tag or a commit, and a tag and a branch
+# may share one.
+local full remote_ref remote candidate name
+local -a remotes
+full=$(git rev-parse --symbolic-full-name "$ref" 2>/dev/null)
+
+if [[ "$full" == refs/remotes/* ]]; then
+  # <remote>/<name>, where a remote name may hold slashes itself: find the
+  # remote by name rather than splitting at the first slash. The longest name
+  # that fits wins: git remote add refuses remotes my and my/fork side by side,
+  # but git remote rename does not, and my/fork/topic is then topic on my/fork.
+  remote_ref="${full#refs/remotes/}"
+  remotes=("${(@f)$(git remote)}")
+  remotes=("${(@)remotes:#}")
+  for candidate in "${remotes[@]}"; do
+    [[ "$remote_ref" == "$candidate"/* ]] && (( ${#candidate} > ${#remote} )) &&
+      remote="$candidate"
+  done
+  # a leftover ref of a removed remote has no branch to track
+  [[ -n "$remote" ]] || full=
+fi
+
+case "$full" in
+  refs/heads/*)
+    git switch "${full#refs/heads/}"
+    ;;
+  refs/remotes/*)
+    name="${remote_ref#"$remote"/}"
+    if git show-ref --verify --quiet "refs/heads/$name"; then
+      git switch "$name" || return
+      if [[ "$(git rev-parse "refs/heads/$name")" != "$(git rev-parse "$full")" ]]; then
+        pprint "🔵 gcof: $name differs from $remote_ref; switched to it without resetting" "$fgBlue"
+      fi
+    else
+      git switch --create "$name" --track "$remote_ref"
+    fi
+    ;;
+  *)
+    git switch --detach "$ref" || return
+    pprint "🔵 gcof: $ref is not a branch; detached HEAD there" "$fgBlue"
+    ;;
+esac

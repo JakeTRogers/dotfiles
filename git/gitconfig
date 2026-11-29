@@ -17,6 +17,8 @@
   hooksPath = ~/.git-template/hooks
   pager = less -F -X
   commentChar = ";"
+[help]
+  autocorrect = prompt
 [push]
   default = simple
   # The first push sets the upstream that gresign and gcfuh read
@@ -25,6 +27,10 @@
   useForceIfIncludes = true
 [commit]
   gpgsign = true
+  # The commitizen commit-msg hook strips only "#" comments, so with commentChar
+  # ";" it reads the template and the diff that -v appends as message body. That
+  # changes no accept/reject outcome, and git drops both before storing the message.
+  verbose = true
 [init]
   defaultBranch = main
   templateDir = ~/.git-template

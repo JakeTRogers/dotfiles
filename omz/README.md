@@ -84,7 +84,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`git_find_branch_base`** - Find the base branch name or merge-base commit (main/master/develop/...)
 - **`git_pr_check`** - Check subdirectories for GitHub pull requests
 - **`git_tag_semver`** - Semantically tag a git repository with major/minor/patch versions
-- **`gitrebaseall`** - ⚠ Rebase every local branch onto the default branch and force-push each (`--dry-run` supported)
+- **`gitrebaseall`** - ⚠ Fetch origin (no prompts, 30-second limit; a failed fetch stops the run), rebase every local branch onto `origin/<default>`, and push each with `--force-with-lease --force-if-includes`; the default branch and the trunk names are never rebased (`--dry-run` supported)
 - **`gresign`** - Sign the commits after the Rewrite boundary, the same one `gcfuh` and `grias` use, or after a given ref, folding `fixup!`/`squash!`/`amend!` commits into their targets in the same pass (`--no-squash` signs only); the rewrite starts at the oldest unsigned commit or fixup target, so signed commits before it keep their SHAs, and a fully signed branch is left alone; refuses a range with merge commits; warns with the `git push --force-with-lease` command for every branch whose remote still has the old commits, including the stacked branches `rebase.updateRefs` moves along with the current one
 - **`grias`** - `git rebase --interactive --autosquash` from the Rewrite boundary (the Branch base on a feature branch, the newest tag on the default branch, or the root commit before the first tag)
 - **`gswt`** - Fuzzy-select a linked worktree and `cd` into it
@@ -143,7 +143,7 @@ Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` put
 
 A few commands are deliberately powerful — know what they do before running them:
 
-- **`gitrebaseall`** - rebases every local branch onto the default branch and **force-pushes each one** to origin
+- **`gitrebaseall`** - fetches origin, rebases every local branch onto `origin/<default>` and **force-pushes each one** with `--force-with-lease --force-if-includes`: a branch whose origin copy holds commits you have not integrated is refused, and the run stops, instead of being overwritten. History others have built on is still rewritten
 - **`update_git_mirrors_in_subdirs`** - runs `git push --mirror` in every subdirectory repo, which **deletes remote refs that don't exist locally**
 - **`sssh` / `sscp`** (aliases) - ssh/scp with host-key checking disabled (`StrictHostKeyChecking=no`, throwaway known_hosts); convenient for ephemeral hosts, but offers no MITM protection
 - **`ccm` / `copipe`** - send staged diffs / arbitrary input to GitHub Copilot, i.e. off the machine

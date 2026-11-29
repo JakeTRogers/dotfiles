@@ -1,5 +1,5 @@
 #######################################
-# gitrebaseall - ⚠ Rebase every local branch onto the default branch and force-push each
+# gitrebaseall - ⚠ Fetch origin, rebase every local branch onto the default branch, and push each with a force lease
 # Arguments:
 #   -n, --dry-run  List the branches that would be rebased, then stop
 #   -y, --yes      Skip the confirmation prompt
@@ -18,23 +18,25 @@ local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   fold -w "$(tput cols)" -s <<'EOF'
 Usage: gitrebaseall [--dry-run] [--yes]
-Rebase every local branch onto the repository's default branch, then force-push each one to origin.
+Fetch origin, rebase every local branch onto the repository's default branch, then push each one to origin with a force lease.
 
-⚠ Every branch is pushed with --force. Anything a colleague pushed to one of these branches and you have not fetched is overwritten. Intended for branches only you work on.
+⚠ Every branch is pushed with --force-with-lease --force-if-includes. That rewrites the branch on origin, but origin refuses when it holds commits of that branch that this clone has not fetched or has not integrated, so a colleague's push is not overwritten. A refused push stops the run. Still intended for branches only you work on: history others have built on is rewritten all the same.
 
-The default branch comes from origin/HEAD when the remote advertises one, and otherwise from the first of main, master, development, production, or develop that exists locally. Those trunk branches are never themselves rebased.
+origin is fetched first, with no prompts and a limit of 30 seconds, even for --dry-run. If the fetch fails, the run stops before anything is rebased rather than rebasing onto stale refs. Each branch is rebased onto origin/<default> when origin has that branch, and onto the local default branch otherwise.
 
-Branches are listed for confirmation before anything is rebased. If a rebase fails, the rebase is aborted, the default branch is checked out, and the run stops so nothing further is pushed.
+The default branch comes from origin/HEAD when the remote advertises one, and otherwise from the first of main, master, development, production, or develop that exists locally. It is never rebased or pushed, and neither are the other trunk branches: main, master, development, production, and develop.
+
+Branches are listed for confirmation before anything is rebased. If a rebase fails, the rebase is aborted, the starting branch is checked out, and the run stops so nothing further is pushed.
 
 Options:
-  -n, --dry-run  List the branches that would be rebased and force-pushed, then stop
+  -n, --dry-run  List the branches that would be rebased and pushed, then stop
   -y, --yes      Skip the confirmation prompt
   -h, --help     Show this help
 
 Examples:
   See which branches would be rewritten
     gitrebaseall --dry-run
-  Rebase and force-push everything without being asked
+  Rebase and push everything without being asked
     gitrebaseall --yes
 EOF
   return 0
@@ -45,7 +47,7 @@ git rev-parse --git-dir &>/dev/null || {
   return 1
 }
 
-local arg branch response def_branch start_branch
+local arg branch response def_branch start_branch onto ssh_command fetch_out
 local dry_run=0
 local assume_yes=0
 
@@ -88,26 +90,54 @@ fi
 
 start_branch=$(git symbolic-ref --short HEAD 2>/dev/null)
 
+# Refresh origin before anything is rebased, so the rebase target and the lease
+# on each push both reflect what origin holds now. Nothing may prompt: no
+# terminal credential prompts, an askpass that fails at once in place of any GUI
+# one (such as an editor's), SSH in batch mode, and the whole fetch bounded by a
+# hard timeout: TERM at 30s, then KILL a second later for a fetch or helper that
+# ignores it. Unlike ghist, a failure stops the run: rebasing onto refs that
+# may be stale is what this guards against.
+ssh_command=${GIT_SSH_COMMAND:-$(git config core.sshCommand 2>/dev/null)}
+if ! fetch_out=$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false \
+       GIT_SSH_COMMAND="${ssh_command:-ssh} -o BatchMode=yes -o ConnectTimeout=3" \
+       timeout -k 1 30 git fetch --quiet origin 2>&1); then
+  pprint "🔴 gitrebaseall: could not fetch origin; not rebasing onto stale refs." "$fgRed" >&2
+  [[ -n "$fetch_out" ]] && print -r -- "$fetch_out" >&2
+  return 1
+fi
+
+# Rebase onto origin's copy of the default branch when it has one: the local
+# copy may be behind. git_find_branch_base already prefers origin/<branch>, and
+# the fetch above may have just created it.
+if git show-ref --verify --quiet "refs/remotes/origin/$def_branch"; then
+  onto="origin/$def_branch"
+else
+  onto="$def_branch"
+fi
+
 # Every local branch except the trunks. The trunk names are excluded by name,
-# not just $def_branch, so a repo that keeps both main and production does not
-# rebase one onto the other.
+# and so is $def_branch, which may be a name that is not one of them (origin/HEAD
+# naming "trunk"): rebasing it onto itself would push a possibly stale local copy
+# over origin's. Excluding the trunk names as well keeps a repo that holds both
+# main and production from rebasing one onto the other.
 local -a branches
 branches=("${(@f)$(git for-each-ref --format='%(refname:short)' refs/heads/)}")
 branches=("${(@)branches:#}")
 branches=("${(@)branches:#(main|master|development|production|develop)}")
+branches=("${(@)branches:#$def_branch}")
 
 if (( ${#branches} == 0 )); then
   pprint "🔵 No branches to rebase; only trunk branches exist." "$fgBlue"
   return 0
 fi
 
-pprint "These branches will be rebased onto '${def_branch}' and force-pushed to origin:" "$fgCyan" "$txBold"
+pprint "These branches will be rebased onto '${onto}' and pushed to origin:" "$fgCyan" "$txBold"
 echo
 for branch in "${branches[@]}"; do
   printf '  %-30s %s\n' "$branch" "$(git log -1 --format='%h %s' "$branch" 2>/dev/null)"
 done
 echo
-pprint "⚠ Each branch is pushed with --force, overwriting whatever origin holds." "$fgYellow"
+pprint "⚠ Each branch is pushed with --force-with-lease --force-if-includes: origin's copy is replaced unless it holds commits this clone has not integrated." "$fgYellow"
 echo
 
 if (( dry_run )); then
@@ -126,15 +156,20 @@ if (( ! assume_yes )); then
 fi
 
 for branch in "${branches[@]}"; do
-  pprint "🔄 Rebasing ${branch}..." "$fgBlue"
-  if git checkout "$branch" && git rebase "$def_branch" && git push origin "$branch" --force; then
-    pprint "  ✅ ${branch}" "$fgGreen"
-  else
+  pprint "🔄 Rebasing ${branch} onto ${onto}..." "$fgBlue"
+  if ! { git checkout "$branch" && git rebase "$onto"; }; then
     pprint "  🔴 Failed on ${branch}" "$fgRed" >&2
     git rebase --abort 2>/dev/null
     git checkout "${start_branch:-$def_branch}"
     return 1
   fi
+  if ! git push origin "$branch" --force-with-lease --force-if-includes; then
+    pprint "  🔴 Failed to push ${branch}; origin's copy was not overwritten." "$fgRed" >&2
+    pprint "  If origin has commits of ${branch} that this clone lacks, see them with: git log ${branch}..origin/${branch}" "$fgYellow" >&2
+    git checkout "${start_branch:-$def_branch}"
+    return 1
+  fi
+  pprint "  ✅ ${branch}" "$fgGreen"
   echo
 done
 

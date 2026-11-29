@@ -41,6 +41,7 @@ export PATH="${HOME}/.local/bin:${PATH}"
 ./bin/dotfiles fd
 ./bin/dotfiles fzf
 ./bin/dotfiles ripgrep
+./bin/dotfiles delta
 ./bin/dotfiles jq
 ./bin/dotfiles agents
 
@@ -48,7 +49,6 @@ export PATH="${HOME}/.local/bin:${PATH}"
 if [ "${INSTALL_MODE}" = 'full' ]; then
   ./bin/dotfiles neovim
   ./bin/dotfiles tmux
-  ./bin/dotfiles delta
 fi
 
 ###

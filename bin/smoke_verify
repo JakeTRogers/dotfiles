@@ -14,7 +14,7 @@ test -L "$HOME/.zshrc"
 test -d "$HOME/.oh-my-zsh"
 command -v zsh || { echo "missing: zsh"; exit 1; }
 # getRelease and the Tools it installs belong in ~/.local/bin
-for c in getRelease bat fd fzf rg; do
+for c in getRelease bat fd fzf rg delta; do
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
 TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
@@ -49,55 +49,48 @@ done
 command -v jq || { echo "missing: jq"; exit 1; }
 jq -e '(.hooks.WorktreeCreate | length) == 1 and (.hooks.WorktreeRemove | length) == 1 and .attribution == {commit: "", pr: ""}' \
   "$HOME/.claude/settings.json" || { echo "worktree hooks or attribution missing from ~/.claude/settings.json"; exit 1; }
-# git/gitconfig includes delta.gitconfig, which only the delta Tool links in
-# next to it. Git skips a missing include without a word, so Minimal mode keeps
-# the plain pager and prints no warning.
+# git/gitconfig includes delta.gitconfig, which the delta Tool links in next to
+# it. Git skips a missing include without a word, so check where the pager comes
+# from.
 git_xdg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git"
 git_stderr="$(git config --list 2>&1 > /dev/null)"
 if [ -n "$git_stderr" ]; then echo "git warned about its config: $git_stderr"; exit 1; fi
-if [ "$mode" = full ]; then
-  test -x "$HOME/.local/bin/delta" || { echo "missing from ~/.local/bin: delta"; exit 1; }
-  # ~/.local/bin is on PATH once zsh runs; git and delta need it before that
-  PATH="$HOME/.local/bin:$PATH"
-  test -L "$git_xdg_dir/delta.gitconfig" || { echo "missing delta config link: $git_xdg_dir/delta.gitconfig"; exit 1; }
-  # git resolves the include next to the XDG config, not next to its symlink target
-  test "$(git config --show-origin --get core.pager | cut -f1)" = "file:$git_xdg_dir/delta.gitconfig" ||
-    { echo "core.pager does not come from $git_xdg_dir/delta.gitconfig"; exit 1; }
-  test "$(git config --get core.pager)" = delta || { echo "core.pager is not delta"; exit 1; }
-  test "$(git config --get interactive.diffFilter)" = 'delta --color-only' ||
-    { echo "interactive.diffFilter is not delta --color-only"; exit 1; }
-  # delta highlights with the theme bat does
-  bat_theme="$(sed -n 's/^--theme="\(.*\)"$/\1/p' "$HOME/.config/bat/config")"
-  test -n "$bat_theme" || { echo "no theme in the bat config"; exit 1; }
-  test "$(git config --get delta.syntax-theme)" = "$bat_theme" ||
-    { echo "delta.syntax-theme is not bat's theme: $bat_theme"; exit 1; }
-  delta --list-syntax-themes | cut -f2 | grep -qx "$bat_theme" || { echo "delta does not know bat's theme: $bat_theme"; exit 1; }
-  # git diff, git show and git log -p render through delta on a terminal and
-  # stay plain when piped; script gives git the terminal, and cat stands in for
-  # the pager delta would page through
-  command -v script || { echo "missing: script"; exit 1; }
-  work_dir="$(mktemp -d)"
-  trap 'rm -rf "$work_dir"' EXIT
-  (
-    cd "$work_dir"
-    git() { command git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=smoke -c user.email=smoke@example.com "$@"; }
-    git init -q .
-    printf 'one\ntwo\n' > f.txt
-    git add f.txt
-    git commit -q -m add
-    printf 'one\nTWO\n' > f.txt
-    git commit -q -a -m change
-    printf 'one\nTWO\nthree\n' > f.txt
-  )
-  for git_command in 'git diff' 'git show' 'git log -p'; do
-    on_terminal="$(cd "$work_dir" && DELTA_PAGER='cat' script -qec "$git_command" /dev/null < /dev/null)"
-    if printf '%s\n' "$on_terminal" | grep -F 'diff --git'; then echo "$git_command did not render through delta"; exit 1; fi
-    printf '%s\n' "$on_terminal" | grep -qF 'Δ' || { echo "$git_command printed no delta file header on a terminal"; exit 1; }
-    piped="$(cd "$work_dir" && $git_command | cat)"
-    printf '%s\n' "$piped" | grep -qF 'diff --git' || { echo "$git_command piped through delta"; exit 1; }
-  done
-else
-  test ! -e "$HOME/.local/bin/delta" || { echo "Minimal mode installed delta"; exit 1; }
-  test ! -e "$git_xdg_dir/delta.gitconfig" || { echo "Minimal mode linked $git_xdg_dir/delta.gitconfig"; exit 1; }
-  test "$(git config --get core.pager)" = 'less -F -X' || { echo "Minimal mode changed the pager"; exit 1; }
-fi
+# ~/.local/bin is on PATH once zsh runs; git and delta need it before that
+PATH="$HOME/.local/bin:$PATH"
+test -L "$git_xdg_dir/delta.gitconfig" || { echo "missing delta config link: $git_xdg_dir/delta.gitconfig"; exit 1; }
+# git resolves the include next to the XDG config, not next to its symlink target
+test "$(git config --show-origin --get core.pager | cut -f1)" = "file:$git_xdg_dir/delta.gitconfig" ||
+  { echo "core.pager does not come from $git_xdg_dir/delta.gitconfig"; exit 1; }
+test "$(git config --get core.pager)" = delta || { echo "core.pager is not delta"; exit 1; }
+test "$(git config --get interactive.diffFilter)" = 'delta --color-only' ||
+  { echo "interactive.diffFilter is not delta --color-only"; exit 1; }
+# delta highlights with the theme bat does
+bat_theme="$(sed -n 's/^--theme="\(.*\)"$/\1/p' "$HOME/.config/bat/config")"
+test -n "$bat_theme" || { echo "no theme in the bat config"; exit 1; }
+test "$(git config --get delta.syntax-theme)" = "$bat_theme" ||
+  { echo "delta.syntax-theme is not bat's theme: $bat_theme"; exit 1; }
+delta --list-syntax-themes | cut -f2 | grep -qx "$bat_theme" || { echo "delta does not know bat's theme: $bat_theme"; exit 1; }
+# git diff, git show and git log -p render through delta on a terminal and
+# stay plain when piped; script gives git the terminal, and cat stands in for
+# the pager delta would page through
+command -v script || { echo "missing: script"; exit 1; }
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+(
+  cd "$work_dir"
+  git() { command git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=smoke -c user.email=smoke@example.com "$@"; }
+  git init -q .
+  printf 'one\ntwo\n' > f.txt
+  git add f.txt
+  git commit -q -m add
+  printf 'one\nTWO\n' > f.txt
+  git commit -q -a -m change
+  printf 'one\nTWO\nthree\n' > f.txt
+)
+for git_command in 'git diff' 'git show' 'git log -p'; do
+  on_terminal="$(cd "$work_dir" && DELTA_PAGER='cat' script -qec "$git_command" /dev/null < /dev/null)"
+  if printf '%s\n' "$on_terminal" | grep -F 'diff --git'; then echo "$git_command did not render through delta"; exit 1; fi
+  printf '%s\n' "$on_terminal" | grep -qF 'Δ' || { echo "$git_command printed no delta file header on a terminal"; exit 1; }
+  piped="$(cd "$work_dir" && $git_command | cat)"
+  printf '%s\n' "$piped" | grep -qF 'diff --git' || { echo "$git_command piped through delta"; exit 1; }
+done

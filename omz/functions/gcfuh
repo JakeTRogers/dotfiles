@@ -97,7 +97,7 @@ Once it confirms there are commits to fixup, the function unstages all files to 
 
 After creating one or more fixups, it offers to run an autosquash rebase (grias) so you can squash them into their targets immediately. It warns first when a target is already pushed, because the rebase then needs a force push.
 
-Diffs in the fzf previews render through delta where it is installed (Full mode).
+Diffs in the fzf previews render through delta where it is installed.
 
 Keybindings in fzf:
   No-args mode, file selection:
@@ -142,8 +142,7 @@ local GREEN=$'\033[32m'
 local BLUE=$'\033[34m'
 
 # Previews that show a diff pipe it through this, which fzf's shell runs when
-# the preview does: delta where it is installed (Full mode), else the diff as git
-# prints it
+# the preview does: delta where it is installed, else the diff as git prints it
 local diff_filter='if command -v delta >/dev/null 2>&1; then delta --paging=never; else cat; fi'
 
 # Find the Rewrite boundary: the Branch base on a feature branch, the newest

@@ -1,0 +1,62 @@
+#######################################
+# _rgd_json_ok - Whether rgd may show a search with these rg arguments in delta
+#
+# delta reads `rg --json`, which ignores the flags that shape rg's output, such
+# as -o and -r. So this accepts only listed flags, which choose what rg searches
+# or how many lines it returns. A flag that is not listed makes rgd run plain rg,
+# which is correct output without delta's styling.
+#
+# Arguments:
+#   The arguments given to rg
+# Returns:
+#   0 if every flag is listed, 1 at the first one that is not
+#######################################
+
+emulate -L zsh
+
+# flags that take no value, then flags that take one
+local bare_short='iSswxFvUPauLznH.'
+local value_short='efgtTmABCjdE'
+local -a bare_long value_long
+bare_long=(ignore-case smart-case case-sensitive word-regexp line-regexp
+  fixed-strings invert-match multiline multiline-dotall pcre2 text unrestricted
+  hidden follow search-zip line-number with-filename no-ignore no-ignore-vcs)
+value_long=(regexp file glob iglob type type-not type-add max-count
+  after-context before-context context threads max-depth max-filesize encoding
+  sort sortr)
+
+local arg letters letter
+while (( $# )); do
+  arg=$1
+  shift
+  case $arg in
+    --)
+      return 0
+      ;;
+    --*=*)
+      (( ${value_long[(Ie)${${arg#--}%%=*}]} )) || return 1
+      ;;
+    --*)
+      if (( ${value_long[(Ie)${arg#--}]} )); then
+        # the next argument is the value, even when it looks like a flag
+        (( $# )) && shift
+      else
+        (( ${bare_long[(Ie)${arg#--}]} )) || return 1
+      fi
+      ;;
+    -?*)
+      letters=${arg#-}
+      while [[ -n "$letters" ]]; do
+        letter=${letters[1]}
+        letters=${letters[2,-1]}
+        if [[ "$value_short" == *"$letter"* ]]; then
+          # the rest of this argument is the value, else the next argument is
+          [[ -z "$letters" ]] && (( $# )) && shift
+          break
+        fi
+        [[ "$bare_short" == *"$letter"* ]] || return 1
+      done
+      ;;
+  esac
+done
+return 0

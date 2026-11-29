@@ -1,0 +1,4 @@
+#compdef rgd
+
+# Completion for the "rgd" command, which takes the same arguments as rg.
+_rg "$@"

@@ -1,3 +1,12 @@
+## v4.6.0 (2026-11-29)
+
+### Feature
+
+- **delta**: install delta in Minimal mode too
+- **delta**: style output in Tokyo Night with VS Code links
+- **omz**: add rgd and delta_toggle for delta views
+- **git**: show line numbers in git grep output
+
 ## v4.5.0 (2026-11-28)
 
 ### Feature

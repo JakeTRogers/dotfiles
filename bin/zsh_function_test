@@ -2023,6 +2023,31 @@ _await_fetches 2
 expect "checkout_reminder: fetches again the next day" 2 "$(grep -c started "$fetch_log")"
 rm -rf "$sandbox" "$setup_log"
 
+# delta_toggle exports DELTA_FEATURES in the calling shell
+_toggled() { _isolated "unset DELTA_FEATURES; { $1; } >/dev/null 2>&1; print -r -- \$? \${DELTA_FEATURES-unset}"; }
+expect "delta_toggle turns a view on from its first letter" '0 +line-numbers' "$(_toggled 'delta_toggle l')"
+expect "delta_toggle keeps the views already on" '0 +line-numbers side-by-side' \
+  "$(_toggled 'delta_toggle l; delta_toggle s')"
+expect "delta_toggle turns a view off again" '0 unset' "$(_toggled 'delta_toggle l; delta_toggle line')"
+expect "delta_toggle reset clears every view" '0 unset' "$(_toggled 'delta_toggle k; delta_toggle r')"
+expect "delta_toggle exports for the commands it is meant to affect" '+side-by-side' \
+  "$(_isolated 'unset DELTA_FEATURES; delta_toggle s >/dev/null; printenv DELTA_FEATURES')"
+expect "delta_toggle rejects an unknown view" '1 unset' "$(_toggled 'delta_toggle x')"
+expect "delta_toggle leaves a replacing DELTA_FEATURES alone" '1 mine' \
+  "$(_toggled 'export DELTA_FEATURES=mine; delta_toggle l')"
+
+# _rgd_json_ok decides whether rgd can use `rg --json` without changing what rg
+# was asked to print
+_json_ok() { _isolated "_rgd_json_ok $1; print -r -- \$?"; }
+for rg_args in 'pat' '-i -C 2 pat dir' '-inC2 pat' '-tpy -g "*.py" pat' '--context 3 pat' \
+  '--glob="*.md" --hidden pat' '-e -o file' '--regexp --replace file' '-- -o'; do
+  expect "rgd uses delta for: $rg_args" 0 "$(_json_ok "$rg_args")"
+done
+for rg_args in '-o pat' '-io pat' '-r new pat' '-rnew pat' '--replace=new pat' \
+  'pat --only-matching' '-C 2 -M 80 pat' '--vimgrep pat' '-l pat' '--help'; do
+  expect "rgd runs plain rg for: $rg_args" 1 "$(_json_ok "$rg_args")"
+done
+
 (( failures == unit_failures )) && pass "all unit checks passed"
 
 rm -rf -- "$scratch"

@@ -50,6 +50,9 @@
   algorithm = histogram
   # Moved lines are coloured separately, so real edits inside a move stand out
   colorMoved = zebra
+[grep]
+  # git grep shows line numbers without -n
+  lineNumber = true
 [fetch]
   prune = true
   # pruneTags is deliberately left off: it would delete the local tags that

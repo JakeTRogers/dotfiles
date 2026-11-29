@@ -69,6 +69,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`czbnt`** - `cz bump`, then strip the semver tag it leaves on HEAD
 - **`decode_cert`** - Decode SSL/TLS certificates
 - **`decode_jwt`** - Decode JWT tokens
+- **`delta_toggle`** - Switch a delta view on or off for the current shell: `l` line numbers, `s` side-by-side, `k` the `+`/`-` markers, `r` back to the config; with no argument, shows what is on
 - **`ff`** - Fuzzy-find a file and open it in `$EDITOR`
 - **`fp`** - Podman fzf helpers dispatcher (`fpe`, `fpse`, `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpl`, `fpst`, `fprestart`); run `fp help` for details
 - **`gaf`** - Fuzzy-select changed files and `git add` them
@@ -97,6 +98,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`log_cmd`** - Command logging utility (default log: `~/command.log`, override with `CMD_LOG_FILE`)
 - **`log_cmd_d`** - Command logging utility to a unique timestamped file under `$TMPDIR`
 - **`pprint`** - Pretty print utility
+- **`rgd`** - Search with `rg` and show the matches through delta; without delta, when piped, or with a flag delta cannot show (such as `-o` or `-r`), it is plain `rg`
 - **`rgf`** - Fuzzy-find a file containing a pattern and open it at the match in `$EDITOR`
 - **`update_git_mirrors_in_subdirs`** - ⚠ Fetch and mirror-push every git repo in the current directory's subdirectories (`--dry-run` supported)
 - **`update_omz_all`** - Update oh-my-zsh itself plus all custom themes/plugins (`--dry-run` supported)
@@ -110,7 +112,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the third argument of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -132,7 +134,7 @@ order. Its commit-first picker (no file arguments) remains newest-first.
 Mixed standard Git Tab completions and branch/tag lists keep their existing
 behavior. Rebase execution order is unchanged.
 
-Generated/vendored completions: `_bat`, `_fd`, `_rg` (shipped by the upstream tools) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
+Generated/vendored completions: `_bat`, `_fd`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
 
 #### `scripts/`
 

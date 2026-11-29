@@ -129,7 +129,8 @@ for f in "$functions_dir"/*(.N); do
     install_*)                       cat=install ;;
     copipe|ccm)                      cat=ai ;;
     update_omz_all)                  cat=zsh ;;
-    cdr|ff|rgf)                      cat=files ;;
+    cdr|ff|rgd|rgf)                  cat=files ;;
+    delta_toggle)                    cat=git ;;
     g*|czbnt|update_git_mirrors_in_subdirs) cat=git ;;
     *)                               cat=misc ;;
   esac

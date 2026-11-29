@@ -1,0 +1,60 @@
+#######################################
+# delta_toggle - Switch delta views on and off for this shell
+# Based on "Toggling delta features" in delta's manual.
+# Arguments:
+#   $1 - A view, or enough of its start to name it: line-numbers (l),
+#        side-by-side (s), keep-plus-minus-markers (k), or reset (r) to go back
+#        to the config. With no argument, shows what is on.
+# Globals:
+#   DELTA_FEATURES: exported as "+<features>", which delta adds to its config
+# Outputs:
+#   The views that are on
+# Returns:
+#   0 on success, 1 on an unknown view or a DELTA_FEATURES without a leading "+"
+#######################################
+
+emulate -L zsh
+
+local usage="Usage: delta_toggle [line-numbers|side-by-side|keep-plus-minus-markers|reset]"
+case "$1" in
+  -h|--help)
+    print -r -- "$usage"
+    print -r -- "A view can be shortened to its start: l, s, k or r. With no argument, shows what is on."
+    return 0
+    ;;
+esac
+(( $# <= 1 )) || { pprint "$usage" "$fgRed" >&2; return 1; }
+
+if (( $# )); then
+  local -a views matches
+  views=(line-numbers side-by-side keep-plus-minus-markers reset)
+  matches=(${(M)views:#${(b)1}*})
+  if [[ -z "$1" ]] || (( ${#matches} != 1 )); then
+    pprint "🔴 unknown view: $1" "$fgRed" >&2
+    pprint "$usage" "$fgRed" >&2
+    return 1
+  fi
+
+  if [[ "${matches[1]}" == reset ]]; then
+    unset DELTA_FEATURES
+  elif [[ -n "$DELTA_FEATURES" && "$DELTA_FEATURES" != +* ]]; then
+    # without "+", the list replaces the config's features, colors included
+    pprint "🔴 DELTA_FEATURES has no leading +; run 'delta_toggle reset' first" "$fgRed" >&2
+    return 1
+  else
+    local -a active
+    active=(${=DELTA_FEATURES#+})
+    if (( ${active[(Ie)${matches[1]}]} )); then
+      active=(${active:#${matches[1]}})
+    else
+      active+=("${matches[1]}")
+    fi
+    if (( ${#active} )); then
+      typeset -gx DELTA_FEATURES="+${active}"
+    else
+      unset DELTA_FEATURES
+    fi
+  fi
+fi
+
+print -r -- "DELTA_FEATURES: ${DELTA_FEATURES:-not set, so delta uses its config}"

@@ -1,0 +1,22 @@
+#######################################
+# rgd - Search with ripgrep and show the matches through delta
+# Arguments:
+#   Any rg arguments: flags, the pattern and paths
+# Outputs:
+#   On a terminal with delta installed, delta's view of the matches. What rg
+#   prints without delta, when piped, or with a flag that _rgd_json_ok does not
+#   list, such as -o or -r.
+# Returns:
+#   rg's exit status: 0 on a match, 1 on none, 2 on an error
+#######################################
+
+emulate -L zsh
+
+_require rg || return 1
+if [[ ! -t 1 ]] || ! command -v delta >/dev/null 2>&1 || ! _rgd_json_ok "$@"; then
+  rg "$@"
+  return
+fi
+# --json tells delta where each match is in its line
+rg --json "$@" | delta
+return $pipestatus[1]

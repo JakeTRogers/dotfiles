@@ -16,6 +16,22 @@ zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"
 if printf '%s\n' "$zsh_stderr" | grep -i tmux; then echo "zsh startup warned about tmux"; exit 1; fi
 # Minimal mode has no nvim, so Git must open vim rather than a missing editor
 TERM=xterm-256color zsh -ic 'echo "GIT_EDITOR=$(git var GIT_EDITOR)"' | grep -x 'GIT_EDITOR=vim'
+# The Shared Git config sets these defaults, and Git reads them from the XDG config
+git_xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
+for setting in rerere.enabled=true merge.conflictStyle=zdiff3 rebase.updateRefs=true \
+  diff.algorithm=histogram diff.colorMoved=zebra push.autoSetupRemote=true \
+  push.useForceIfIncludes=true fetch.prune=true branch.sort=-committerdate \
+  tag.sort=version:refname; do
+  key="${setting%%=*}"
+  want="$(printf 'file:%s\t%s' "$git_xdg_config" "${setting#*=}")"
+  got="$(git config --show-origin --get "$key" || true)"
+  [ "$got" = "$want" ] || { echo "git $key: expected '$want', got '$got'"; exit 1; }
+done
+# rerere.autoUpdate stays off so replayed resolutions are reviewed before `git add`;
+# fetch.pruneTags would delete tags that cz bump and git_tag_semver have not pushed yet
+for key in rerere.autoUpdate fetch.pruneTags; do
+  if git config --get "$key"; then echo "git $key must stay unset"; exit 1; fi
+done
 # agents links one instruction file to each agent's user-level instruction file
 for f in "$HOME/.claude/CLAUDE.md" "$HOME/.copilot/copilot-instructions.md"; do
   if [ ! -L "$f" ] || [ ! -f "$f" ]; then echo "missing agents instructions link: $f"; exit 1; fi

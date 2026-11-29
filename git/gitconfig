@@ -19,6 +19,10 @@
   commentChar = ";"
 [push]
   default = simple
+  # The first push sets the upstream that gresign and gcfuh read
+  autoSetupRemote = true
+  # Makes --force-with-lease safe despite the background fetch in checkout_reminder.zsh
+  useForceIfIncludes = true
 [commit]
   gpgsign = true
 [init]
@@ -26,3 +30,27 @@
   templateDir = ~/.git-template
 [worktree]
   useRelativePaths = true
+[rerere]
+  # Reuse recorded conflict resolutions on repeated rebases. autoUpdate is
+  # deliberately left off, so a replayed resolution is reviewed before git add.
+  enabled = true
+[merge]
+  # Conflict markers include the original base
+  conflictStyle = zdiff3
+[rebase]
+  # Stacked branches move along when the top branch is rebased
+  updateRefs = true
+[diff]
+  algorithm = histogram
+  # Moved lines are coloured separately, so real edits inside a move stand out
+  colorMoved = zebra
+[fetch]
+  prune = true
+  # pruneTags is deliberately left off: it would delete the local tags that
+  # cz bump and git_tag_semver create before they are pushed.
+[branch]
+  # Recent branches first
+  sort = -committerdate
+[tag]
+  # v1.10 after v1.9
+  sort = version:refname

@@ -1,3 +1,25 @@
+## v4.5.0 (2026-11-28)
+
+### Feature
+
+- **omz**: point gresign's force-push warnings to gpushstack
+- **omz**: add gpushstack to push every branch in the current stack
+- **delta**: add delta as a Full mode Tool wired in by an include
+- **omz**: list every branch updateRefs moved in the gresign warning
+- **git**: add help.autocorrect prompt and commit.verbose
+- **git**: add rerere, zdiff3 and other modern defaults
+
+### Fix
+
+- **omz**: fetch first and push gitrebaseall with a lease
+- **omz**: switch to a tracking branch when gcof picks a remote branch
+- **omz**: handle the root commit in ghist and gundo
+- **omz**: require confirmation before stopping one container
+
+### Refactor
+
+- **omz**: share trunk names and push target across git functions
+
 ## v4.4.0 (2026-11-28)
 
 ### Feature

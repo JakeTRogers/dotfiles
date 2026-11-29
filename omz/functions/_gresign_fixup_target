@@ -12,11 +12,11 @@
 #   target=$(_gresign_fixup_target "$boundary") || return 1
 #
 # Arguments:
-#   $1  Boundary commit (output of _gcfuh_base); empty means the whole
-#       history is in scope, root commit included
+#   $1  Rewrite boundary commit (output of _gcfuh_base); empty means there is
+#       none and the whole history is in scope, root commit included
 # Returns:
-#   The full hash of the oldest commit after the boundary that a fixup folds
-#   into, or nothing when there is no fixup. Returns 1 with a message when git
+#   The full hash of the oldest commit after the Rewrite boundary that a fixup
+#   folds into, or nothing when there is no fixup. Returns 1 with a message when git
 #   refuses to start the rebase, so no todo list is captured: it errors rather
 #   than guess. Either way HEAD, the working tree and the stash are left as
 #   they were. Call it only when no rebase is in progress, as gresign checks.

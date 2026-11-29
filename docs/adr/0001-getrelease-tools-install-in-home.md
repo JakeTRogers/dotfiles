@@ -1,6 +1,6 @@
 # getRelease Tools install into ~/.local/bin
 
-A Dev container whose home directory is a Home volume runs the Installer only on its first build, so a Rebuild keeps every Configure step result but loses every Install step result outside the home directory. Losing fzf this way broke fzf-tab completion. We decided that getRelease, and every Tool it installs (fzf, bat, fd, ripgrep), installs into `~/.local/bin` without sudo on every machine, so these Tools live in the Home volume and survive a Rebuild.
+A Dev container whose home directory is a Home volume runs the Installer only on its first build, so a Rebuild keeps every Configure step result but loses every Install step result outside the home directory. Losing fzf this way broke fzf-tab completion. We decided that getRelease, and every Tool it installs (fzf, bat, fd, ripgrep, delta), installs into `~/.local/bin` without sudo on every machine, so these Tools live in the Home volume and survive a Rebuild.
 
 ## Considered Options
 

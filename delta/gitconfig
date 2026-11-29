@@ -1,0 +1,13 @@
+# Linked to delta.gitconfig next to the XDG git config by delta/configure.sh,
+# and included by git/gitconfig. It overrides that file's pager.
+[core]
+  pager = delta
+[interactive]
+  # git add -p colours its hunks through this filter. --color-only keeps the
+  # line count, which git add -p needs to apply the hunk it shows.
+  diffFilter = delta --color-only
+[delta]
+  # the theme bat/config/config sets; delta reads bat's theme cache
+  syntax-theme = tokyonight_night
+  navigate = true
+  line-numbers = true

@@ -72,10 +72,10 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`ff`** - Fuzzy-find a file and open it in `$EDITOR`
 - **`fp`** - Podman fzf helpers dispatcher (`fpe`, `fpse`, `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpl`, `fpst`, `fprestart`); run `fp help` for details
 - **`gaf`** - Fuzzy-select changed files and `git add` them
-- **`gcfuh`** - Interactively create fixup commits targeting the commits that last touched the changed lines (`-a` assigns every change at once; on the default branch, commits since the newest tag are in scope)
+- **`gcfuh`** - Interactively create fixup commits targeting the commits that last touched the changed lines (`-a` assigns every change at once; only commits after the Rewrite boundary are targets: the Branch base on a feature branch, the newest tag on the default branch)
 - **`gciaf`** - `git commit -a --fixup` for a commit
 - **`gcif`** - `git commit --fixup` for a commit
-- **`gcof`** - Fuzzy-select a ref and `git checkout` it
+- **`gcof`** - Fuzzy-select a ref and `git switch` to it: a local branch is switched to, and a remote branch (`origin/feature`) switches to the local branch `feature`, created to track it when it does not exist and never reset when it does (a notice says when it differs from the remote branch); a tag or commit detaches `HEAD` with a notice saying so
 - **`gdu`** - `git diff` with 0 lines of context
 - **`gdus`** - `git diff --cached` with 0 lines of context
 - **`get_k8s_images`** - Extract container images from Kubernetes pods with filtering and parsing options
@@ -84,11 +84,12 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`git_find_branch_base`** - Find the base branch name or merge-base commit (main/master/develop/...)
 - **`git_pr_check`** - Check subdirectories for GitHub pull requests
 - **`git_tag_semver`** - Semantically tag a git repository with major/minor/patch versions
-- **`gitrebaseall`** - ⚠ Rebase every local branch onto the default branch and force-push each (`--dry-run` supported)
-- **`gresign`** - Sign the commits after the branch base, as `grias` scopes it, or after a given ref, folding `fixup!`/`squash!`/`amend!` commits into their targets in the same pass (`--no-squash` signs only); the rewrite starts at the oldest unsigned commit or fixup target, so signed commits before it keep their SHAs, and a fully signed branch is left alone; refuses a range with merge commits
-- **`grias`** - `git rebase --interactive --autosquash` from the branch base (on the default branch: the newest tag, or the root commit)
+- **`gitrebaseall`** - ⚠ Fetch origin (no prompts, 30-second limit; a failed fetch stops the run), rebase every local branch onto `origin/<default>`, and push each with `--force-with-lease --force-if-includes`; the default branch and the trunk names are never rebased, and a branch deleted on origin is skipped rather than recreated (`--dry-run` supported)
+- **`gpushstack`** - ⚠ Push every local branch in the current stack (the branches between the Branch base and `HEAD`, as `rebase.updateRefs` moves them after `grias`, `gresign` or a plain rebase) with `--force-with-lease --force-if-includes`, to its upstream (never a local or trunk branch) or the same-named branch on origin; lists the branches and what each push would do, then asks (`--dry-run` and `--yes` supported); refuses on the default branch or another trunk branch, with a detached `HEAD`, or mid-rebase
+- **`gresign`** - Sign the commits after the Rewrite boundary, the same one `gcfuh` and `grias` use, or after a given ref, folding `fixup!`/`squash!`/`amend!` commits into their targets in the same pass (`--no-squash` signs only); the rewrite starts at the oldest unsigned commit or fixup target, so signed commits before it keep their SHAs, and a fully signed branch is left alone; refuses a range with merge commits; warns with the `git push --force-with-lease` command for every branch whose remote still has the old commits, including the stacked branches `rebase.updateRefs` moves along with the current one; when one of those is a stacked branch, it also points to `gpushstack`, which pushes the whole stack in one go
+- **`grias`** - `git rebase --interactive --autosquash` from the Rewrite boundary (the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the rebase starts at the root commit)
 - **`gswt`** - Fuzzy-select a linked worktree and `cd` into it
-- **`gundo`** - Undo the last commit (soft reset, keeps changes staged)
+- **`gundo`** - Undo the last commit (soft reset, keeps changes staged); on a branch's first commit, deletes the branch ref instead, which leaves the changes staged
 - **`install_it`** - Use Linux `install` to install binaries in `/usr/local/bin`
 - **`install_kubectl`** - Install or upgrade kubectl to a specific version (checksum-verified)
 - **`joincsv`** - Join two CSV files by their first column
@@ -109,7 +110,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the third argument of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -143,12 +144,13 @@ Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` put
 
 A few commands are deliberately powerful — know what they do before running them:
 
-- **`gitrebaseall`** - rebases every local branch onto the default branch and **force-pushes each one** to origin
+- **`gitrebaseall`** - fetches origin, rebases every local branch onto `origin/<default>` and **force-pushes each one** with `--force-with-lease --force-if-includes`: a branch whose origin copy holds commits you have not integrated is refused, and the run stops, instead of being overwritten. History others have built on is still rewritten
+- **`gpushstack`** - **force-pushes every branch in the current stack** to its upstream or to origin; each push is `--force-with-lease --force-if-includes`, so it fails rather than overwrite a commit you have not integrated, except for a branch pushed to a differently named branch, which only `--force-with-lease` guards
 - **`update_git_mirrors_in_subdirs`** - runs `git push --mirror` in every subdirectory repo, which **deletes remote refs that don't exist locally**
 - **`sssh` / `sscp`** (aliases) - ssh/scp with host-key checking disabled (`StrictHostKeyChecking=no`, throwaway known_hosts); convenient for ephemeral hosts, but offers no MITM protection
 - **`ccm` / `copipe`** - send staged diffs / arbitrary input to GitHub Copilot, i.e. off the machine
 
-The first two list what they are about to do and ask before touching a remote; `--dry-run`
+The first three list what they are about to do and ask before touching a remote; `--dry-run`
 shows the plan and stops, `--yes` skips the prompt for scripted use.
 
 ## Adding New Functions
@@ -179,7 +181,7 @@ with paths to check only those.
   namespace, runs the function, and diffs.
 - **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
   (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
-  The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`, `gundo`) are exempt.
+  The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.
 - **`local MATCH MBEGIN MEND` before any `[[ =~ ]]`.** The match variables are written into
   the enclosing scope; declaring them local is the only way to contain them.
 - **Strip the empty element after `${(@f)$(...)}`.** Splitting empty output yields an array

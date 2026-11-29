@@ -58,8 +58,9 @@ elif (( ${#targets} == 0 )); then
 fi
 
 # These ignore their arguments and act immediately, so "$fn --help" RUNS them.
-# gundo is `git reset --soft HEAD~1`; grias, gresign and _gresign_fixup_target
-# start a rebase. Never invoke them.
+# gundo is `git reset --soft HEAD~1` (`git update-ref -d HEAD` on a first
+# commit); grias, gresign and _gresign_fixup_target start a rebase. Never invoke
+# them.
 local -a never_invoke=(gundo czbnt gciaf gcif gdu gdus grias gresign _gresign_fixup_target)
 
 integer failures=0
@@ -178,7 +179,7 @@ done
 # shwordsplit) from changing how a function behaves. The one-line passthroughs
 # have no shell logic to protect and are exempt; keep this list in step with
 # the one in omz/README.md.
-local -a passthroughs=(gdu gdus gciaf gcif gundo)
+local -a passthroughs=(gdu gdus gciaf gcif)
 for fn in "${targets[@]}"; do
   name="${fn:t}"
   [[ " ${passthroughs[*]} " == *" $name "* ]] && continue
@@ -322,6 +323,11 @@ local fixup_completion fixup_out expected_candidates
 _fixture_git() {  # git as in a fixture's setup: no ambient config, output to its log
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git "$@" >>"$setup_log" 2>&1
 }
+_fixture_identity() {  # _fixture_identity <repo>: commit there as t, unsigned
+  _fixture_git -C "$1" config user.email t@t
+  _fixture_git -C "$1" config user.name t
+  _fixture_git -C "$1" config commit.gpgsign false
+}
 _fixture_git -C "$sandbox/w" commit -q --allow-empty -m "fixup! C3"
 expected_candidates="$(git -C "$sandbox/w" rev-parse --short HEAD~1):add blame.txt"$'\n'
 expected_candidates+="$(git -C "$sandbox/w" rev-parse --short HEAD~2):C3"
@@ -330,6 +336,39 @@ for fixup_completion in _gciaf _gcif; do
   expect "${fixup_completion#_} completes feature branch commits newest first, fixups excluded" \
     "$expected_candidates" "$fixup_out"
 done
+rm -rf "$sandbox" "$setup_log"
+
+# _is_trunk_branch: the one list of trunk names. gitrebaseall and gpushstack
+# leave these branches alone, and git_find_branch_base falls back on them.
+local trunk_name
+for trunk_name in main master develop development production; do
+  _isolated "_is_trunk_branch ${(q)trunk_name}"
+  expect "_is_trunk_branch accepts $trunk_name" 0 "$?"
+done
+_isolated '_is_trunk_branch feature'
+expect "_is_trunk_branch rejects a branch that is not a trunk name" 1 "$?"
+_isolated '_is_trunk_branch trunk'
+expect "_is_trunk_branch rejects the default branch when it is not given" 1 "$?"
+_isolated '_is_trunk_branch trunk trunk'
+expect "_is_trunk_branch accepts the default branch it is given" 0 "$?"
+_isolated '_is_trunk_branch feature trunk'
+expect "_is_trunk_branch rejects a branch that is not the default branch it is given" 1 "$?"
+_isolated '_is_trunk_branch "" ""'
+expect "_is_trunk_branch rejects an empty name, even against an empty default branch" 1 "$?"
+expect "_is_trunk_branch --list names the trunks in the order git_find_branch_base tries them" \
+  $'main\nmaster\ndevelop\ndevelopment\nproduction' "$(_isolated '_is_trunk_branch --list')"
+expect "_is_trunk_branch leaves no globals behind" '' "$(_leak_diff '_is_trunk_branch feature trunk')"
+expect "_is_trunk_branch --list leaves no globals behind" '' "$(_leak_diff '_is_trunk_branch --list')"
+
+# git_find_branch_base with no origin/HEAD to ask tries each trunk name in turn
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+_fixture_git init -q -b production "$sandbox/w"
+_fixture_identity "$sandbox/w"
+_fixture_git -C "$sandbox/w" commit -q --allow-empty -m C1
+_fixture_git -C "$sandbox/w" checkout -q -b feat
+_fixture_git -C "$sandbox/w" commit -q --allow-empty -m C2
+expect "git_find_branch_base falls back to a trunk name when origin does not say" production \
+  "$(TESTCWD="$sandbox/w" _isolated 'git_find_branch_base -n')"
 rm -rf "$sandbox" "$setup_log"
 
 # The default branch itself: the merge base is HEAD, so the scope falls back to
@@ -386,6 +425,104 @@ expect "gcfuh -a leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/w" _leak_diff "$gcfuh_stubs; gcfuh -a")"
 expect "gcfuh commit-first mode leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/w" _leak_diff "$gcfuh_stubs; gcfuh")"
+
+# Diff previews go through delta when it is installed. fzf runs a preview in
+# its own shell, so the stub keeps each --preview gcfuh hands it, answers the
+# single-select pickers with their top line and cancels the file picker; the
+# test then runs the kept previews the way fzf would, with {} filled in.
+local preview_dir="$scratch/previews"
+mkdir -p "$preview_dir"
+local preview_stub='
+  preview_dir="$1"
+  _fzf_git_fzf() {
+    local prev a
+    for a in "$@"; do
+      [[ $prev == --preview ]] && print -r -- "$a" > "$(mktemp "$preview_dir/p.XXXXXX")"
+      prev=$a
+    done
+    if (( ${argv[(Ie)--no-multi]} )); then head -n 1; else cat >/dev/null; fi
+  }'
+# a PATH with only what the previews need, so a delta installed here is absent,
+# and one that adds a stub delta marking the output that passed through it
+local bare_bin="$scratch/bare-bin" delta_bin="$scratch/delta-bin"
+mkdir -p "$bare_bin" "$delta_bin"
+local tool
+for tool in git cut head cat sed grep xargs less; do ln -sf "${commands[$tool]}" "$bare_bin/$tool"; done
+printf '#!/bin/sh\necho DELTA\ncat\n' > "$delta_bin/delta"
+chmod +x "$delta_bin/delta"
+local bare_path="$bare_bin" delta_path="$delta_bin:$bare_bin"
+_run_preview() {  # _run_preview <preview file> <value for {}> <PATH> [HOME]
+  local cmd
+  cmd="$(<"$1")"
+  cmd="${cmd//\{\}/${(q)2}}"
+  ( cd -- "$sandbox/w" &&
+    env -i PATH="$3" HOME="${4:-$scratch/no-home}" GIT_CONFIG_NOSYSTEM=1 "${commands[zsh]}" -f -c "$cmd" )
+}
+_kept_preview() {  # _kept_preview <pattern>: the file holding the kept preview that has it
+  grep -l -- "$1" "$preview_dir"/p.* 2>/dev/null | head -n 1
+}
+local file_diff diff_preview commit_line
+file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" diff --no-ext-diff --color=always -- a.txt)"
+
+rm -f "$preview_dir"/p.*
+TESTCWD="$sandbox/w" _isolated "$gcfuh_stubs; $preview_stub; gcfuh" "$preview_dir" >/dev/null 2>&1
+diff_preview="$(_kept_preview 'git diff')"
+expect "gcfuh's file picker previews a file's diff plainly without delta" \
+  "$file_diff" "$(_run_preview "$diff_preview" '  a.txt' "$bare_path")"
+expect "gcfuh's file picker previews a file's diff through delta when it is installed" \
+  "DELTA"$'\n'"$file_diff" "$(_run_preview "$diff_preview" '  a.txt' "$delta_path")"
+
+commit_line="$(git -C "$sandbox/w" log -1 --format='%h %s' HEAD)"
+rm -f "$preview_dir"/p.*
+TESTCWD="$sandbox/w" _isolated "$gcfuh_stubs; $preview_stub; gcfuh a.txt" "$preview_dir" >/dev/null 2>&1
+diff_preview="$(_kept_preview 'git show')"
+file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" show --color=always "${commit_line%% *}" -- a.txt)"
+expect "gcfuh's commit picker previews the commit's change to the file plainly without delta" \
+  "$file_diff" "$(_run_preview "$diff_preview" "$commit_line" "$bare_path")"
+expect "gcfuh's commit picker previews the commit's change to the file through delta when it is installed" \
+  "DELTA"$'\n'"$file_diff" "$(_run_preview "$diff_preview" "$commit_line" "$delta_path")"
+
+# fzf-git.sh pipes each preview through the pager Git is configured with, so its
+# previews follow the delta Tool's Configure step with no change of their own: a
+# home that ran the git and delta Configure steps pages through delta, one that
+# ran only git's keeps its plain pager
+local min_home="$scratch/min-home" full_home="$scratch/full-home"
+local home
+for home in "$min_home" "$full_home"; do
+  mkdir -p "$home"
+  env -i PATH="$PATH" HOME="$home" DOTFILES_LOCATION="$repo" bash "$repo/git/configure.sh" >/dev/null 2>&1
+done
+env -i PATH="$PATH" HOME="$full_home" DOTFILES_LOCATION="$repo" bash "$repo/delta/configure.sh" >/dev/null 2>&1
+_fzf_git_previews() {  # _fzf_git_previews <home> <picker>: keep the previews the picker builds
+  rm -f "$preview_dir"/p.*
+  ( export HOME="$1" XDG_CONFIG_HOME="$1/.config" GIT_CONFIG_NOSYSTEM=1 FZF_GIT_CAT=cat
+    TESTCWD="$sandbox/w" _isolated '
+      source "${fdir:h:h}/fzf/fzf-git.sh" --run
+      '"$preview_stub; $2" "$preview_dir" >/dev/null 2>&1 )
+}
+local hash_line="$(git -C "$sandbox/w" log -1 --format='%h %s' HEAD)"
+local shown picker
+shown="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" show --color=always "${hash_line%% *}")"
+_fzf_git_previews "$min_home" _fzf_git_hashes
+expect "fzf-git previews a commit plainly where delta is not set up" \
+  "$shown" "$(_run_preview "$(_kept_preview 'git show')" "$hash_line" "$delta_path" "$min_home")"
+_fzf_git_previews "$full_home" _fzf_git_hashes
+expect "fzf-git previews a commit through delta where the delta Tool is configured" \
+  "DELTA"$'\n'"$shown" "$(_run_preview "$(_kept_preview 'git show')" "$hash_line" "$delta_path" "$full_home")"
+
+file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
+  git -C "$sandbox/w" -c core.quotePath=false diff --no-ext-diff --color=always -- a.txt)"
+_fzf_git_previews "$min_home" _fzf_git_files
+expect "fzf-git previews a file's diff plainly where delta is not set up" \
+  "$file_diff"$'\n'"$(<"$sandbox/w/a.txt")" \
+  "$(_run_preview "$(_kept_preview 'git -c core.quotePath=false')" ' M a.txt' "$delta_path" "$min_home")"
+_fzf_git_previews "$full_home" _fzf_git_files
+expect "fzf-git previews a file's diff through delta where the delta Tool is configured" \
+  "DELTA"$'\n'"$file_diff"$'\n'"$(<"$sandbox/w/a.txt")" \
+  "$(_run_preview "$(_kept_preview 'git -c core.quotePath=false')" ' M a.txt' "$delta_path" "$full_home")"
 
 local picker_probe='
   _fzf_git_fzf() {
@@ -605,6 +742,265 @@ expect "ghist says the counts are as of the last fetch when origin cannot be rea
   "${ghist_out##*$'\n'}"
 rm -rf "$sandbox" "$setup_log"
 
+# ghist COMMIT and gundo on a repository's root commit, which has no parent for
+# `COMMIT^` or `HEAD~1` to name. Each repo below is a fresh chain of commits
+# R1..Rn, since gundo rewrites the one it runs in.
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+_root_repo() {  # _root_repo <dir> <commits>
+  local dir="$1" n
+  _fixture_git init -q -b main "$dir"
+  _fixture_identity "$dir"
+  for n in {1..$2}; do
+    print -r -- "$n" > "$dir/f$n"
+    _fixture_git -C "$dir" add -- "f$n"
+    _fixture_git -C "$dir" commit -qm "R$n"
+  done
+}
+_root_ghist() {  # ghist output in a repo, each commit reduced to graph, subject and refs
+  TESTCWD="$1" _isolated "ghist ${(@q)argv[2,-1]}" 2>&1 |
+    sed -E 's/[0-9a-f]{7,} [A-Z] t [0-9]+ [a-z]+ ago //; s/[[:space:]]+$//'
+}
+_root_repo "$sandbox/three" 3
+local root_c1 root_c2 root_out
+root_c1="$(git -C "$sandbox/three" rev-parse HEAD~2)"
+root_c2="$(git -C "$sandbox/three" rev-parse HEAD~1)"
+expect "ghist from the root commit shows the whole history, root included" \
+  "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" "$root_c1")"
+expect "ghist from a ref naming the root commit shows the whole history" \
+  "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" HEAD~2)"
+expect "ghist from a commit with a parent still starts at that commit" \
+  "* R3  (HEAD -> main)"$'\n'"* R2" "$(_root_ghist "$sandbox/three" "$root_c2")"
+root_out="$(_root_ghist "$sandbox/three" no-such-ref)"
+expect "ghist does not take an unknown ref for a root commit" 0 \
+  "$(print -r -- "$root_out" | grep -c R1)"
+expect "ghist from the root commit leaves no globals behind" '' \
+  "$(TESTCWD="$sandbox/three" _leak_diff "ghist $root_c1")"
+
+# gundo on the first commit: git reset --soft HEAD~1 has no HEAD~1 to reset to,
+# so HEAD is deleted instead, which leaves the index staged
+_root_repo "$sandbox/one" 1
+root_out="$(TESTCWD="$sandbox/one" _isolated 'gundo' 2>&1)"
+expect "gundo on the root commit says it undid the first commit" \
+  "🔵 Undid the first commit; its changes are staged" "$root_out"
+expect "gundo on the root commit leaves the changes staged" "A  f1" \
+  "$(git -C "$sandbox/one" status --porcelain)"
+expect "gundo on the root commit leaves the branch unborn" \
+  "refs/heads/main 1" \
+  "$(git -C "$sandbox/one" symbolic-ref HEAD) $(git -C "$sandbox/one" rev-parse --verify -q HEAD >/dev/null; print $?)"
+
+# anywhere else gundo is the soft reset it always was
+_root_repo "$sandbox/two" 2
+root_out="$(TESTCWD="$sandbox/two" _isolated 'gundo' 2>&1)"
+expect "gundo on a later commit prints nothing" '' "$root_out"
+expect "gundo on a later commit keeps the changes staged" "A  f2" \
+  "$(git -C "$sandbox/two" status --porcelain)"
+expect "gundo on a later commit moves HEAD back one commit" "R1" \
+  "$(git -C "$sandbox/two" log -1 --format=%s)"
+root_out="$(TESTCWD="$scratch" _isolated 'gundo' >/dev/null 2>&1; print $?)"
+expect "gundo outside a repository still fails with git's 128" 128 "$root_out"
+
+# a detached HEAD has no branch to delete: update-ref -d HEAD would remove the
+# HEAD file itself and leave no repository
+_root_repo "$sandbox/detached" 1
+_fixture_git -C "$sandbox/detached" checkout -q --detach
+TESTCWD="$sandbox/detached" _isolated 'gundo' >/dev/null 2>&1
+expect "gundo on a detached root commit leaves the repository intact" \
+  "R1" "$(git -C "$sandbox/detached" log -1 --format=%s 2>&1)"
+
+# at a shallow clone's boundary HEAD^ fails as on a first commit, but the
+# commit has a parent that was only not fetched: the branch must stay
+_root_repo "$sandbox/deep" 2
+_fixture_git clone -q --depth 1 "file://$sandbox/deep" "$sandbox/shallow"
+TESTCWD="$sandbox/shallow" _isolated 'gundo' >/dev/null 2>&1
+expect "gundo at a shallow clone's boundary fails rather than undo a first commit" 128 "$?"
+expect "gundo at a shallow clone's boundary keeps the branch" \
+  "R2" "$(git -C "$sandbox/shallow" log -1 --format=%s 2>&1)"
+expect "gundo at a shallow clone's boundary stages nothing" '' \
+  "$(git -C "$sandbox/shallow" status --porcelain)"
+
+_root_repo "$sandbox/leak1" 1
+_root_repo "$sandbox/leak2" 2
+expect "gundo on the root commit leaves no globals behind" '' \
+  "$(TESTCWD="$sandbox/leak1" _leak_diff 'gundo')"
+expect "gundo on a later commit leaves no globals behind" '' \
+  "$(TESTCWD="$sandbox/leak2" _leak_diff 'gundo')"
+rm -rf "$sandbox" "$setup_log"
+
+# gitrebaseall: fetches origin first, rebases onto origin/<default>, and pushes
+# with a lease. Each fixture is a bare origin (up.git), a colleague's clone (gh)
+# and the working clone (w). The colleague has landed C2 on the default branch,
+# which w has not fetched; w has feat (pushed) and feat2 (local only), both
+# based on C1. Every remote is a local path.
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+local rba rba_out rba_rc rba_c2 rba_x rba_before
+integer rba_n=0
+_rba() {  # _rba <up.git|gh|w> <git args>: git in one repo of the current fixture
+  local repo="$1"; shift
+  _fixture_git -C "$rba/$repo" "$@"
+}
+_rba_commit() {  # _rba_commit <repo> <name>: a commit adding a file called <name>
+  print -r -- "$2" > "$rba/$1/$2"
+  _rba "$1" add -- "$2"
+  _rba "$1" commit -qm "$2"
+}
+_rba_fixture() {  # _rba_fixture <default>: a fresh fixture, left in $rba
+  local def="$1"
+  rba="$sandbox/$(( ++rba_n ))"
+  mkdir -p "$rba"
+  _fixture_git init -q --bare -b "$def" "$rba/up.git"
+  _fixture_git init -q -b "$def" "$rba/gh"
+  _rba gh remote add origin "$rba/up.git"
+  _fixture_identity "$rba/gh"
+  _rba_commit gh C1
+  _rba gh push -q -u origin "$def"
+  _fixture_git clone -q "$rba/up.git" "$rba/w"
+  _fixture_identity "$rba/w"
+  _rba w checkout -q -b feat
+  _rba_commit w F1
+  _rba w push -q -u origin feat
+  _rba w checkout -q -b feat2 "$def"
+  _rba_commit w F2
+  _rba w checkout -q "$def"
+  _rba_commit gh C2
+  _rba gh push -q origin "$def"
+  rba_c2="$(git -C "$rba/gh" rev-parse HEAD)"
+}
+_rba_colleague() {  # _rba_colleague: gh commits X on top of origin's feat, unpushed; X's hash in $rba_x
+  _rba gh fetch -q origin
+  _rba gh checkout -q -b feat origin/feat
+  _rba_commit gh X
+  rba_x="$(git -C "$rba/gh" rev-parse HEAD)"
+}
+_rba_run() {  # _rba_run <snippet>: run in w with no ambient git config; combined output
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$rba/w" _isolated "$@" 2>&1
+}
+# A git that records the environment of each fetch, and, when STUB_RACE is set,
+# runs that command once, just before the first push: a colleague who pushes
+# after the fetch.
+local rba_stub="$sandbox/stub" rba_fetch_env="$sandbox/fetch_env" rba_git="${commands[git]}"
+mkdir -p "$rba_stub"
+cat > "$rba_stub/git" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" fetch "*)
+    printf '%s|%s|%s\n' "\$GIT_TERMINAL_PROMPT" "\$GIT_ASKPASS" "\$GIT_SSH_COMMAND" >> "$rba_fetch_env" ;;
+  *" push "*)
+    if [ -n "\$STUB_RACE" ] && [ ! -e "$rba_stub/raced" ]; then
+      : > "$rba_stub/raced"
+      sh -c "\$STUB_RACE"
+    fi ;;
+esac
+exec "$rba_git" "\$@"
+STUB
+chmod +x "$rba_stub/git"
+
+# fetches, rebases onto origin's default rather than the stale local copy, and
+# pushes; branches go in the order they always have
+_rba_fixture main
+rba_out="$(PATH="$rba_stub:$PATH" _rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall succeeds on a clean fixture" 0 "$rba_rc"
+expect "gitrebaseall rebases a pushed branch onto the fetched origin default" \
+  "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat~1)"
+expect "gitrebaseall rebases a local-only branch onto the fetched origin default and pushes it" \
+  "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat2~1)"
+expect "gitrebaseall rebases branches in name order" $'feat\nfeat2' \
+  "$(print -r -- "$rba_out" | sed -nE 's/.*Rebasing ([^ ]+) onto .*/\1/p')"
+expect "gitrebaseall fetches once, with credential prompts off" \
+  "0|false" "$(cut -d'|' -f1,2 "$rba_fetch_env")"
+expect "gitrebaseall fetches over a batch-mode connection that gives up quickly" 1 \
+  "$(grep -c 'BatchMode=yes.*ConnectTimeout=3' "$rba_fetch_env")"
+expect "gitrebaseall leaves no globals behind" '' "$(TESTCWD="$rba/w" _leak_diff 'gitrebaseall --yes')"
+
+# a colleague's commit on origin's copy of a branch is fetched, not overwritten
+_rba_fixture main
+_rba_colleague
+_rba gh push -q origin feat
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall fails when origin holds commits of a branch that this clone lacks" 1 "$rba_rc"
+expect "gitrebaseall does not overwrite a colleague's commit on origin" \
+  "$rba_x" "$(git -C "$rba/up.git" rev-parse feat)"
+expect "gitrebaseall pushes nothing further once a push is refused" '' \
+  "$(git -C "$rba/up.git" rev-parse --verify -q feat2)"
+
+# a colleague who pushes after the fetch is caught by the lease
+_rba_fixture main
+_rba_colleague
+rm -f "$rba_stub/raced"
+rba_out="$(PATH="$rba_stub:$PATH" STUB_RACE="$rba_git -C $rba/gh push -q origin feat" _rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall fails when origin changes between the fetch and the push" 1 "$rba_rc"
+expect "gitrebaseall does not overwrite a commit pushed after its fetch" \
+  "$rba_x" "$(git -C "$rba/up.git" rev-parse feat)"
+
+# a default branch other than the trunk names is never rebased or pushed
+_rba_fixture trunk
+expect "gitrebaseall --dry-run does not list the default branch from origin/HEAD" 0 \
+  "$(_rba_run 'gitrebaseall --dry-run' | grep -c '^  trunk ')"
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall succeeds when origin's default branch is not a trunk name" 0 "$rba_rc"
+expect "gitrebaseall leaves origin's default branch as it was" \
+  "$rba_c2" "$(git -C "$rba/up.git" rev-parse trunk)"
+
+# an unreachable origin stops the run before anything is rebased
+_rba_fixture main
+_rba w remote set-url origin "$rba/nowhere.git"
+rba_before="$(git -C "$rba/w" rev-parse feat feat2)"
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall fails when origin cannot be fetched" 1 "$rba_rc"
+expect "gitrebaseall does not rebase when origin cannot be fetched" "$rba_before" \
+  "$(git -C "$rba/w" rev-parse feat feat2)"
+expect "gitrebaseall says it could not fetch" 1 \
+  "$(print -r -- "$rba_out" | grep -c 'gitrebaseall: could not fetch origin')"
+
+# a branch deleted on origin, as when its pull request is merged, is skipped,
+# not recreated: whether this fetch prunes it or an earlier one already has
+_rba_fixture main
+_rba w config fetch.prune true
+_rba gh push -q origin --delete feat
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall succeeds when a branch was deleted on origin" 0 "$rba_rc"
+expect "gitrebaseall does not recreate a branch the fetch pruned" '' \
+  "$(git -C "$rba/up.git" rev-parse --verify -q feat)"
+expect "gitrebaseall names a branch deleted on origin as skipped" 1 \
+  "$(print -r -- "$rba_out" | grep -cx '  feat')"
+expect "gitrebaseall does not rebase a branch deleted on origin" 0 \
+  "$(print -r -- "$rba_out" | grep -c 'Rebasing feat ')"
+expect "gitrebaseall still pushes the other branches" \
+  "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat2~1)"
+_rba_fixture main
+_rba gh push -q origin --delete feat
+_rba w fetch -q --prune origin
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+expect "gitrebaseall does not recreate a branch whose upstream an earlier fetch pruned" '' \
+  "$(git -C "$rba/up.git" rev-parse --verify -q feat)"
+expect "gitrebaseall --dry-run lists a branch deleted on origin only as skipped" 0 \
+  "$(_rba_run 'gitrebaseall --dry-run' | grep -c '^  feat  ')"
+
+# origin without the default branch: the local one is the rebase target
+rba="$sandbox/nodefault"
+mkdir -p "$rba"
+_fixture_git init -q --bare -b main "$rba/up.git"
+_fixture_git init -q -b main "$rba/w"
+_fixture_identity "$rba/w"
+_rba w remote add origin "$rba/up.git"
+_rba_commit w C1
+_rba w checkout -q -b feat
+_rba_commit w F1
+_rba w push -q origin feat
+_rba w checkout -q main
+_rba_commit w C2
+rba_out="$(_rba_run 'gitrebaseall --yes')"
+rba_rc=$?
+expect "gitrebaseall rebases onto the local default branch when origin has none" 0 "$rba_rc"
+expect "gitrebaseall puts the branch on the local default branch" \
+  "$(git -C "$rba/w" rev-parse main)" "$(git -C "$rba/up.git" rev-parse feat~1)"
+rm -rf "$sandbox" "$setup_log"
+
 # gresign: sign the commits after the branch base for real, with a throwaway
 # SSH key, so no key of the user's is ever touched. The fixture is a feature
 # branch of two unsigned commits on a pushed main, with one of them pushed too.
@@ -659,6 +1055,8 @@ expect "gresign reports how many commits it signed" 1 \
   "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main$')"
 expect "gresign says a pushed branch needs a force-push" 1 \
   "$(print -r -- "$resign_out" | grep -c 'force-push')"
+expect "gresign does not mention gpushstack when only the current branch needs a force-push" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'gpushstack')"
 
 # gresign <ref>: only the commits after ref are rewritten. Strip the
 # signatures from the whole branch first, so both sides of ref start unsigned.
@@ -904,6 +1302,526 @@ expect "_gresign_fixup_target leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/w" _leak_diff '_gresign_fixup_target HEAD~2')"
 expect "_gresign_fixup_target finds nothing when there is no fixup" '' \
   "$(_gresign_bare '_gresign_fixup_target HEAD~2')"
+
+# With rebase.updateRefs, the rebase moves every local branch stacked inside
+# the rewritten range along with the current one, so each of them can need a
+# force-push, not only the branch gresign ran on. The stack is four unsigned
+# commits on origin/main, one branch per commit, and stack-b, the top, is the
+# current branch with an upstream:
+#   stack-a      upstream origin/stack-a-remote, named differently from itself
+#   stack-track  upstream is the local stack-a, which is no remote, but
+#                origin/stack-track holds its commit
+#   stack-local  origin/stack-local exists but holds none of its commits
+_fixture_git -C "$sandbox/w" config rebase.updateRefs true
+_fixture_git -C "$sandbox/w" checkout -q -b stack-a origin/main
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m A1
+_fixture_git -C "$sandbox/w" push -q origin stack-a:stack-a-remote
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to origin/stack-a-remote stack-a
+_fixture_git -C "$sandbox/w" checkout -q -b stack-track
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to stack-a stack-track
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m N1
+_fixture_git -C "$sandbox/w" push -q origin stack-track
+_fixture_git -C "$sandbox/w" checkout -q -b stack-local
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m L1
+_fixture_git -C "$sandbox/w" push -q origin origin/main:refs/heads/stack-local
+_fixture_git -C "$sandbox/w" checkout -q -b stack-b
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B1
+_fixture_git -C "$sandbox/w" push -q -u origin stack-b
+head_before="$(git -C "$sandbox/w" rev-parse feat main origin/main)"
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign succeeds on a stack of branches" 0 "$?"
+expect "gresign signs the whole stack" 'G G G G' \
+  "$(_gresign_sigs origin/main..stack-b)"
+expect "rebase.updateRefs signs the commits of a stacked branch too" 'G' \
+  "$(_gresign_sigs origin/main..stack-a)"
+expect "gresign names every other branch the rebase moved" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔵 rebase.updateRefs also moved 3 stacked branches: stack-a, stack-local, stack-track$')"
+expect "gresign gives the force-push for the current branch's upstream" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-b has the old commits: force-push with git push --force-with-lease$')"
+expect "gresign names a stacked branch's differently named upstream in its force-push" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-a-remote has the old commits: force-push with git push --force-with-lease --no-force-if-includes origin stack-a:stack-a-remote$')"
+expect "gresign gives the force-push for a stacked branch that tracks a local branch" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-track has the old commits: force-push with git push --force-with-lease origin stack-track$')"
+expect "gresign gives no force-push for a branch whose remote has none of its commits" 0 \
+  "$(print -r -- "$resign_out" | grep 'has the old commits' | grep -c 'stack-local')"
+expect "gresign points to gpushstack when the force-pushes cover stacked branches" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔵 .*gpushstack')"
+expect "gresign leaves the branches outside the rewritten range alone" "$head_before" \
+  "$(git -C "$sandbox/w" rev-parse feat main origin/main)"
+
+# Only the top commit is unsigned now, so only stack-b moves: the output is
+# the plain current-branch one, with no list of other branches
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B2
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign signs only the stack's unsigned top commit" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'Signed 1 of the 5 commits after origin/main$')"
+expect "gresign lists no other branches when none moved" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'rebase.updateRefs')"
+expect "gresign gives no force-push when the commits it rewrote were never pushed" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'has the old commits')"
+expect "gresign does not mention gpushstack when it gives no force-push" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'gpushstack')"
+
+# The current branch's upstream named differently: push.default=simple refuses
+# a bare push there, so the force-push names it, and it works as given with the push
+# settings of git/gitconfig
+local resign_push
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B2b
+_fixture_git -C "$sandbox/w" push -q origin stack-b:stack-b-remote
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to origin/stack-b-remote stack-b
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign names the current branch's differently named upstream in its force-push" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'origin/stack-b-remote has the old commits: force-push with git push --force-with-lease --no-force-if-includes origin stack-b:stack-b-remote$')"
+resign_push="$(print -r -- "$resign_out" | sed -n 's/.*force-push with git //p')"
+_fixture_git -C "$sandbox/w" -c push.default=simple -c push.useForceIfIncludes=true ${=resign_push}
+expect "gresign's force-push to a differently named upstream works with git/gitconfig's push settings" \
+  "$(git -C "$sandbox/w" rev-parse stack-b)" "$(git -C "$sandbox/w" ls-remote origin refs/heads/stack-b-remote | cut -f1)"
+_fixture_git -C "$sandbox/w" branch -q --set-upstream-to origin/stack-b stack-b
+
+# stack-mid sits inside the next rewrite, so the stacked-branch path runs
+_fixture_git -C "$sandbox/w" branch stack-mid
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B3
+expect "gresign leaves no globals behind when it moves a stacked branch" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" _leak_diff 'gresign')"
+rm -rf "$sandbox" "$setup_log"
+
+# gcof: a ref picked with fzf lands on a branch, not a detached HEAD, whenever
+# it names one. The picker is stubbed to return a fixed ref. The fixture is a
+# working repo whose origin has branches it keeps no local copy of, and one
+# local branch that has moved ahead of its remote branch.
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+(
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+  set -e
+  git init -q --bare -b main "$sandbox/up.git"
+  git clone -q "$sandbox/up.git" "$sandbox/w"
+  cd "$sandbox/w" || exit 1
+  _fixture_identity "$sandbox/w"
+  git checkout -q -b main
+  print 1 > f; git add -A; git commit -qm C1
+  git tag v1
+  git push -q -u origin main
+  local branch
+  for branch in feature team/topic; do
+    git checkout -q -b "$branch"
+    git commit -q --allow-empty -m "$branch"
+    git push -q -u origin "$branch"
+    git checkout -q main
+    git branch -q -D "$branch"
+  done
+) >"$setup_log" 2>&1 || {
+  fail "gcof fixture setup failed"
+  sed 's/^/       /' "$setup_log"
+}
+_gcof() {  # _gcof <ref>: gcof with the picker returning <ref>; its output
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" \
+    _isolated "_fzf_git_each_ref() { print -r -- ${(q)1} }; gcof" 2>&1
+}
+_gcof_state() {  # where HEAD is: the branch and what it tracks, or the commit it detaches at
+  local head_branch
+  head_branch="$(git -C "$sandbox/w" symbolic-ref -q --short HEAD)" || {
+    print -r -- "detached at $(git -C "$sandbox/w" rev-parse --short HEAD)"
+    return
+  }
+  print -r -- "$head_branch tracks $(git -C "$sandbox/w" rev-parse --abbrev-ref "$head_branch@{upstream}" 2>/dev/null)"
+}
+
+# a remote branch with no local copy: a local branch is created to track it
+_gcof origin/feature >/dev/null
+expect "gcof on a remote branch switches to a new local branch tracking it" \
+  'feature tracks origin/feature' "$(_gcof_state)"
+
+# the local branch now exists and matches the remote branch: switch to it
+local gcof_out
+_fixture_git -C "$sandbox/w" checkout -q main
+gcof_out="$(_gcof origin/feature)"
+expect "gcof on a remote branch switches to the local branch that already exists" \
+  'feature tracks origin/feature' "$(_gcof_state)"
+expect "gcof says nothing extra when the local branch matches the remote branch" 0 \
+  "$(print -r -- "$gcof_out" | grep -c 'gcof:')"
+
+# the local branch has moved on: it is switched to as it is, never reset to the
+# remote branch, and the notice says the two differ
+local gcof_tip
+_fixture_git -C "$sandbox/w" checkout -q feature
+_fixture_git -C "$sandbox/w" commit -q --allow-empty -m "local work"
+gcof_tip="$(git -C "$sandbox/w" rev-parse feature)"
+_fixture_git -C "$sandbox/w" checkout -q main
+gcof_out="$(_gcof origin/feature)"
+expect "gcof switches to a local branch that differs from the remote branch" \
+  'feature tracks origin/feature' "$(_gcof_state)"
+expect "gcof does not reset a local branch that differs from the remote branch" \
+  "$gcof_tip" "$(git -C "$sandbox/w" rev-parse feature)"
+expect "gcof says a local branch differs from the remote branch" 1 \
+  "$(print -r -- "$gcof_out" | grep -c '^🔵 gcof: feature differs from origin/feature')"
+
+# a remote's name may hold a slash: the branch is what follows the whole name
+_fixture_git -C "$sandbox/w" remote add my/fork "$sandbox/up.git"
+_fixture_git -C "$sandbox/w" fetch -q my/fork
+_fixture_git -C "$sandbox/w" checkout -q main
+_gcof my/fork/team/topic >/dev/null
+expect "gcof strips a remote name that holds a slash from a remote branch" \
+  'team/topic tracks my/fork/team/topic' "$(_gcof_state)"
+# even when another remote's name (my) is the start of it. git remote add
+# refuses that remote, but git remote rename makes one, as does the config
+_fixture_git -C "$sandbox/w" checkout -q main
+_fixture_git -C "$sandbox/w" branch -q -D team/topic
+_fixture_git -C "$sandbox/w" config remote.my.url "$sandbox/up.git"
+_gcof my/fork/team/topic >/dev/null
+expect "gcof picks the longest remote name that a remote branch starts with" \
+  'team/topic tracks my/fork/team/topic' "$(_gcof_state)"
+_fixture_git -C "$sandbox/w" remote remove my
+
+# a local branch is switched to
+_fixture_git -C "$sandbox/w" checkout -q main
+gcof_out="$(_gcof feature)"
+expect "gcof on a local branch switches to it" 'feature tracks origin/feature' "$(_gcof_state)"
+expect "gcof says nothing extra when switching to a local branch" 0 \
+  "$(print -r -- "$gcof_out" | grep -c 'gcof:')"
+
+# a tag or a commit is no branch: HEAD detaches there, and the notice says so
+local gcof_ref
+for gcof_ref in v1 "$(git -C "$sandbox/w" rev-parse --short main)"; do
+  _fixture_git -C "$sandbox/w" checkout -q main
+  gcof_out="$(_gcof "$gcof_ref")"
+  expect "gcof on $gcof_ref detaches HEAD at it" \
+    "detached at $(git -C "$sandbox/w" rev-parse --short "$gcof_ref^{commit}")" "$(_gcof_state)"
+  expect "gcof says $gcof_ref detaches HEAD" 1 \
+    "$(print -r -- "$gcof_out" | grep -c "^🔵 gcof: $gcof_ref is not a branch; detached HEAD there")"
+done
+
+# a remote-tracking ref whose remote is gone has no branch to track
+_fixture_git -C "$sandbox/w" checkout -q main
+_fixture_git -C "$sandbox/w" update-ref refs/remotes/gone/x main
+gcof_out="$(_gcof gone/x)"
+expect "gcof detaches at a remote-tracking ref whose remote no longer exists" \
+  "detached at $(git -C "$sandbox/w" rev-parse --short main)" "$(_gcof_state)"
+expect "gcof creates no local branch for a remote-tracking ref whose remote is gone" '' \
+  "$(git -C "$sandbox/w" branch --list 'gone/*')"
+
+for gcof_ref in origin/feature feature v1 gone/x; do
+  expect "gcof on $gcof_ref leaves no globals behind" '' \
+    "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" \
+       _leak_diff "_fzf_git_each_ref() { print -r -- $gcof_ref }; gcof")"
+done
+rm -rf "$sandbox" "$setup_log"
+
+# gpushstack: push every branch in the stack, for real, to a bare upstream.
+# _gps_fixture builds main with a stack of three branches (stack-a, stack-b and
+# stack-c, one commit each) and an unrelated branch off main, all pushed. Main
+# then moves on and the stack is rebased with --update-refs, so every branch in
+# it has been rewritten since its copy on origin: stack-a has the new main
+# commit and its own rewritten one (2 ahead) where origin has the old one (1
+# behind), stack-b is 3 ahead and 2 behind, and stack-c 4 ahead and 3 behind.
+sandbox="$(mktemp -d)" setup_log="$(mktemp)"
+local pushw pushup
+_gps_fixture() {  # _gps_fixture <name>: a fresh copy of that stack in $sandbox/<name>
+  pushw="$sandbox/$1/w" pushup="$sandbox/$1/up.git"
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    set -e
+    git init -q --bare -b main "$pushup"
+    git clone -q "$pushup" "$pushw"
+    cd "$pushw" || exit 1
+    _fixture_identity "$pushw"
+    git checkout -q -b main
+    print 1 > f; git add -A; git commit -qm C1
+    git push -q -u origin main
+    git remote set-head origin main
+    git checkout -qb other
+    print other > o; git add -A; git commit -qm O1
+    git push -q -u origin other
+    git checkout -q main
+    git checkout -qb clash
+    print clash >> f; git add -A; git commit -qm X1
+    git checkout -q main
+    git checkout -qb stack-a
+    print a > a; git add -A; git commit -qm A1
+    git push -q -u origin stack-a
+    git checkout -qb stack-b
+    print b > b; git add -A; git commit -qm B1
+    git push -q -u origin stack-b
+    git checkout -qb stack-c
+    print c > c; git add -A; git commit -qm D1
+    git push -q -u origin stack-c
+    git checkout -q main
+    print main2 >> f; git add -A; git commit -qm M2
+    git push -q origin main
+    git checkout -q stack-c
+    git rebase -q --update-refs origin/main
+  ) >"$setup_log" 2>&1 || {
+    fail "gpushstack fixture setup failed"
+    sed 's/^/       /' "$setup_log"
+  }
+}
+_gps() {  # $1 = snippet; its combined output, run inside the fixture. Git's own
+  # config is replaced by nothing, so that no hook or signing key of the user's
+  # is involved, or by the one setting a maintainer's config has that changes a
+  # push when push_use_includes is 1
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    (( push_use_includes )) &&
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.useForceIfIncludes GIT_CONFIG_VALUE_0=true
+    TESTCWD="$pushw" _isolated "$1" 2>&1
+  )
+}
+_pushed() {  # the tip of each named branch on origin, or "missing", space separated
+  local b
+  for b in "$@"; do
+    print -r -- "$(git -C "$pushup" rev-parse --verify --quiet "refs/heads/$b" || print missing)"
+  done | paste -sd ' '
+}
+_local_tips() {  # the local tip of each named branch, space separated
+  git -C "$pushw" rev-parse "$@" | paste -sd ' '
+}
+local push_out push_rc push_before push_other
+integer push_use_includes=0
+_gps_fixture main
+
+# Refusals leave origin alone
+push_before="$(_pushed stack-a stack-b stack-c)"
+_fixture_git -C "$pushw" checkout -q main
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack refuses on the default branch" 1 "$push_rc"
+expect "gpushstack says why it refuses on the default branch" 1 \
+  "$(print -r -- "$push_out" | grep -c "gpushstack: main is the default branch")"
+_fixture_git -C "$pushw" checkout -q -b production stack-c
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack refuses on a trunk branch that is not the default" 1 "$push_rc"
+expect "gpushstack says why it refuses on a trunk branch" 1 \
+  "$(print -r -- "$push_out" | grep -c "gpushstack: production is a trunk branch")"
+expect "gpushstack does not push a trunk branch it is run on" missing "$(_pushed production)"
+_fixture_git -C "$pushw" checkout -q --detach stack-c
+_fixture_git -C "$pushw" branch -q -D production
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack refuses with a detached HEAD" 1 "$push_rc"
+expect "gpushstack says why it refuses with a detached HEAD" 1 \
+  "$(print -r -- "$push_out" | grep -c "gpushstack: HEAD is detached")"
+_fixture_git -C "$pushw" checkout -q clash
+_fixture_git -C "$pushw" rebase origin/main      # conflicts on f and stops
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack refuses in the middle of a rebase" 1 "$push_rc"
+expect "gpushstack says why it refuses in the middle of a rebase" 1 \
+  "$(print -r -- "$push_out" | grep -c "gpushstack: a rebase is in progress")"
+_fixture_git -C "$pushw" rebase --abort
+_fixture_git -C "$pushw" checkout -q stack-c
+expect "gpushstack's refusals push nothing" "$push_before" "$(_pushed stack-a stack-b stack-c)"
+
+# --dry-run: the stack is the branches between the Branch base and HEAD, listed
+# bottom first with what each push would do, and nothing is pushed
+push_out="$(_gps 'gpushstack --dry-run')"; push_rc=$?
+expect "gpushstack --dry-run succeeds" 0 "$push_rc"
+expect "gpushstack lists the branches in the stack, bottom first, and no others" \
+  'stack-a stack-b stack-c' "$(print -r -- "$push_out" | awk '$2 == "->" { printf "%s%s", sep, $1; sep = " " }')"
+expect "gpushstack says what pushing the bottom branch would do" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-a  *-> origin/stack-a  *force-push (2 ahead, 1 behind)$')"
+expect "gpushstack says what pushing the middle branch would do" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-b  *-> origin/stack-b  *force-push (3 ahead, 2 behind)$')"
+expect "gpushstack says what pushing the current branch would do" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *force-push (4 ahead, 3 behind)$')"
+expect "gpushstack --dry-run says nothing was pushed" 1 \
+  "$(print -r -- "$push_out" | grep -c 'Dry run: nothing was pushed')"
+expect "gpushstack --dry-run pushes nothing" "$push_before" "$(_pushed stack-a stack-b stack-c)"
+
+# It lists the stack and asks before pushing; anything but yes stops
+push_out="$(_gps 'print n | gpushstack')"; push_rc=$?
+expect "gpushstack stops when the answer is no" 1 "$push_rc"
+expect "gpushstack says it aborted" 1 "$(print -r -- "$push_out" | grep -c 'Aborted')"
+expect "gpushstack pushes nothing when the answer is no" "$push_before" \
+  "$(_pushed stack-a stack-b stack-c)"
+push_out="$(_gps 'gpushstack')"; push_rc=$?
+expect "gpushstack does not push when it cannot ask" 1 "$push_rc"
+
+# Yes pushes every branch in the stack, each to its own branch, and no other
+push_other="$(_pushed other main)"
+push_out="$(_gps 'print y | gpushstack')"; push_rc=$?
+expect "gpushstack succeeds when the answer is yes" 0 "$push_rc"
+expect "gpushstack pushes each branch in the stack to its own branch on origin" \
+  "$(_local_tips stack-a stack-b stack-c)" "$(_pushed stack-a stack-b stack-c)"
+expect "gpushstack leaves the branches outside the stack on origin alone" \
+  "$push_other" "$(_pushed other main)"
+
+# Nothing left to push: it says so and does not ask
+push_out="$(_gps 'gpushstack')"; push_rc=$?
+expect "gpushstack succeeds when every branch is up to date" 0 "$push_rc"
+expect "gpushstack says every branch is up to date" 1 \
+  "$(print -r -- "$push_out" | grep -c 'Every branch in the stack is already up to date')"
+rm -rf "$sandbox/main"
+
+# --yes skips the prompt. A push the lease refuses stops the run: someone else
+# pushed to stack-a on origin, so the branches above it are not pushed either,
+# and the lease keeps holding after a fetch, because --force-if-includes sees
+# that the fetched commit was never integrated.
+_gps_fixture lease
+push_before="$(_pushed stack-a stack-b stack-c)"
+_fixture_git clone -q "$pushup" "$sandbox/lease/colleague"
+_fixture_identity "$sandbox/lease/colleague"
+_fixture_git -C "$sandbox/lease/colleague" checkout -q stack-a
+_fixture_git -C "$sandbox/lease/colleague" commit -q --allow-empty -m "colleague's commit"
+_fixture_git -C "$sandbox/lease/colleague" push -q origin stack-a
+push_other="$(_pushed stack-a)"
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack fails when the lease is refused" 1 "$push_rc"
+expect "gpushstack does not overwrite what someone else pushed" "$push_other" "$(_pushed stack-a)"
+expect "gpushstack does not push the branches above a failed one" \
+  "${${(z)push_before}[2,3]}" "$(_pushed stack-b stack-c)"
+expect "gpushstack names the branch that failed" 1 \
+  "$(print -r -- "$push_out" | grep -c 'Failed on stack-a; the branches after it were not pushed')"
+_fixture_git -C "$pushw" fetch -q origin
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack refuses a commit it fetched but never integrated" 1 "$push_rc"
+expect "gpushstack keeps that commit on origin" "$push_other" "$(_pushed stack-a)"
+expect "gpushstack leaves no globals behind" '' "$(TESTCWD="$pushw" _leak_diff 'gpushstack --dry-run')"
+expect "gpushstack leaves no globals behind when declined" '' \
+  "$(TESTCWD="$pushw" _leak_diff 'print n | gpushstack')"
+rm -rf "$sandbox/lease"
+
+# Each branch goes to its upstream, or to the same-named branch on origin when
+# it has none. stack-a's upstream is a local branch, which a push would
+# overwrite, so it counts as none. stack-b tracks stack-b-pr, a differently
+# named copy of its old tip. stack-c has no upstream and is not on origin.
+_gps_fixture targets
+_fixture_git -C "$pushw" branch -q --set-upstream-to=main stack-a
+_fixture_git -C "$pushw" push -q origin origin/stack-b:refs/heads/stack-b-pr
+_fixture_git -C "$pushw" fetch -q origin
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/stack-b-pr stack-b
+_fixture_git -C "$pushw" push -q origin --delete stack-c
+_fixture_git -C "$pushw" branch -q --unset-upstream stack-c
+_fixture_git -C "$pushw" update-ref -d refs/remotes/origin/stack-c
+push_before="$(_pushed main stack-b)"
+push_use_includes=1      # as push.useForceIfIncludes would have it: the pushes below must still work
+push_out="$(_gps 'gpushstack --dry-run')"
+expect "gpushstack plans a branch with a local upstream as the same-named branch on origin" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-a  *-> origin/stack-a  *force-push (2 ahead, 1 behind)$')"
+expect "gpushstack plans a branch for its upstream when that is named differently" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-b  *-> origin/stack-b-pr  *force-push (3 ahead, 2 behind)$')"
+expect "gpushstack plans a branch that is not on origin as a new branch" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *new branch$')"
+# _push_target is that rule: remote, branch on the remote, its remote-tracking
+# ref (which need not exist) and which part of the rule applied
+expect "_push_target sends a branch with a local upstream to the same-named branch on origin" \
+  'origin stack-a refs/remotes/origin/stack-a origin' "$(_gps '_push_target stack-a')"
+expect "_push_target sends a branch to its upstream when that is on a remote" \
+  'origin stack-b-pr refs/remotes/origin/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
+expect "_push_target sends a branch with no upstream to the same-named branch on origin" \
+  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack --yes pushes without asking" 0 "$push_rc"
+expect "gpushstack pushes a branch with a local upstream to the same-named branch on origin" \
+  "$(_local_tips stack-a)" "$(_pushed stack-a)"
+expect "gpushstack pushes a branch to its differently named upstream" \
+  "$(_local_tips stack-b)" "$(_pushed stack-b-pr)"
+expect "gpushstack leaves the branch a differently named upstream stands in for alone" \
+  "$(git -C "$pushw" rev-parse origin/stack-b)" "$(_pushed stack-b)"
+expect "gpushstack creates a branch that is not on origin" \
+  "$(_local_tips stack-c)" "$(_pushed stack-c)"
+expect "gpushstack never pushes over the local branch that was a branch's upstream" \
+  "${push_before%% *}" "$(_pushed main)"
+push_use_includes=0
+
+# The remote-tracking ref is the one the fetch refspec maps the upstream to,
+# and the standard one when that upstream is gone
+_fixture_git -C "$pushw" config remote.origin.fetch '+refs/heads/*:refs/remotes/mirror/*'
+_fixture_git -C "$pushw" fetch -q origin
+expect "_push_target names the remote-tracking ref a fetch refspec maps the upstream to" \
+  'origin stack-b-pr refs/remotes/mirror/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
+_fixture_git -C "$pushw" update-ref -d refs/remotes/mirror/stack-b-pr
+expect "_push_target names the standard remote-tracking ref of an upstream that is gone" \
+  'origin stack-b-pr refs/remotes/origin/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
+
+# A trunk branch as upstream does not count either, as for a branch created
+# from origin/main: that branch goes to its same-named branch on origin, and
+# main is left alone. So is the default branch the remote's HEAD names, even
+# when that is not a trunk name.
+_fixture_git -C "$pushw" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+_fixture_git -C "$pushw" fetch -q origin
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/main stack-c
+expect "_push_target sends a branch whose upstream is a trunk branch to the same-named branch on origin" \
+  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
+_fixture_git -C "$pushw" remote set-head origin other
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/other stack-c
+expect "_push_target sends a branch whose upstream is the remote's default branch to the same-named branch on origin" \
+  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
+_fixture_git -C "$pushw" remote set-head origin main
+_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/main stack-c
+_fixture_git -C "$pushw" commit -q --allow-empty -m D2
+push_before="$(_pushed main)"
+push_use_includes=1
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+push_use_includes=0
+expect "gpushstack pushes a branch whose upstream is a trunk branch" 0 "$push_rc"
+expect "gpushstack pushes a branch whose upstream is a trunk branch to its same-named branch" \
+  "$(_local_tips stack-c)" "$(_pushed stack-c)"
+expect "gpushstack never pushes over a trunk branch that was a branch's upstream" \
+  "$push_before" "$(_pushed main)"
+
+# With no origin either, a branch has nowhere to go
+_fixture_git -C "$pushw" remote remove origin
+_gps '_push_target stack-c' >/dev/null
+expect "_push_target has no target for a branch with no upstream when there is no origin" 1 "$?"
+expect "_push_target prints nothing when it has no target" '' "$(_gps '_push_target stack-c')"
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack fails when a branch has no upstream and there is no origin" 1 "$push_rc"
+expect "gpushstack says a branch has nowhere to go" 1 \
+  "$(print -r -- "$push_out" | grep -c 'gpushstack: stack-a has no upstream and there is no remote named origin')"
+rm -rf "$sandbox/targets"
+
+# Only the branches that differ are pushed: with the top of the stack already
+# on origin, the ones below it still go
+_gps_fixture partial
+_fixture_git -C "$pushw" push -q --force origin stack-c
+push_before="$(_pushed stack-c)"
+push_out="$(_gps 'gpushstack --dry-run')"
+expect "gpushstack lists a branch that is already on origin as up to date" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *up to date$')"
+expect "gpushstack still plans the branches below one that is up to date" 1 \
+  "$(print -r -- "$push_out" | grep -c 'Dry run: nothing was pushed')"
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack pushes the branches that differ" \
+  "$(_local_tips stack-a stack-b stack-c)" "$(_pushed stack-a stack-b stack-c)"
+expect "gpushstack does not push a branch that is up to date" 0 \
+  "$(print -r -- "$push_out" | grep -c 'Pushing stack-c')"
+rm -rf "$sandbox/partial"
+
+# A trunk branch is never in the stack, even when it sits between the branch
+# base and HEAD: main here has a commit origin does not, and the stack is
+# rebased onto it
+_gps_fixture trunk
+_fixture_git -C "$pushw" checkout -q main
+_fixture_git -C "$pushw" commit -q --allow-empty -m M3
+_fixture_git -C "$pushw" checkout -q stack-c
+_fixture_git -C "$pushw" rebase -q --update-refs main
+push_out="$(_gps 'gpushstack --dry-run')"
+expect "gpushstack leaves a trunk branch out of the stack" \
+  'stack-a stack-b stack-c' "$(print -r -- "$push_out" | awk '$2 == "->" { printf "%s%s", sep, $1; sep = " " }')"
+rm -rf "$sandbox/trunk"
+
+# Usage. fold wants a width from tput, which needs a terminal type.
+push_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gpushstack --help' 2>&1)"; push_rc=$?
+expect "gpushstack --help succeeds, even outside a repository" 0 "$push_rc"
+expect "gpushstack --help shows its usage" 1 "$(print -r -- "$push_out" | grep -c '^Usage: gpushstack ')"
+push_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gpushstack --dry-run --help' 2>&1)"; push_rc=$?
+expect "gpushstack shows help whichever argument asks for it" 1 \
+  "$(print -r -- "$push_out" | grep -c '^Usage: gpushstack ')"
+push_out="$(TESTCWD="$scratch" _isolated 'gpushstack --yes' 2>&1)"; push_rc=$?
+expect "gpushstack refuses outside a repository" 1 "$push_rc"
+push_out="$(TESTCWD="$scratch" _isolated 'gpushstack --bogus' 2>&1)"; push_rc=$?
+expect "gpushstack refuses an unknown argument" 1 "$push_rc"
+expect "gpushstack names the unknown argument" 1 \
+  "$(print -r -- "$push_out" | grep -c 'gpushstack: unknown argument: --bogus')"
+
+# Completion offers each option, short and long, taking no argument. _arguments
+# is stubbed to print its specs: each is "(exclusions)option[description]".
+local push_opt push_specs
+push_specs="$(_isolated '
+  fpath=("${fdir:h}/completions" $fpath)
+  autoload -Uz _gpushstack
+  _arguments() { print -rl -- "$@" }
+  _gpushstack')"
+for push_opt in -n --dry-run -y --yes -h --help; do
+  expect "gpushstack completes $push_opt" 1 \
+    "$(print -r -- "$push_specs" | grep -c -- ")$push_opt\[")"
+done
 rm -rf "$sandbox" "$setup_log"
 
 # gdu, gdus and gcfuh say so when there is nothing to complete. As in the fixup

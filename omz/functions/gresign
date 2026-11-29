@@ -1,29 +1,39 @@
 #######################################
-# gresign - sign the commits after the branch base that need it, folding fixups into their targets
+# gresign - sign the commits after the Rewrite boundary that need it, folding fixups into their targets
 # Arguments:
 #   --no-squash  Sign only: keep fixup!, squash! and amend! commits as they are,
 #                for when unfolded fixups are pushed on purpose for reviewers
-#   Commit ref to sign after (optional, defaults to the gcfuh scope boundary,
-#   the same one grias uses: the branch base on a feature branch, the newest
-#   tag on the default branch, or the root commit before the first tag)
+#   Commit ref to sign after (optional, defaults to the Rewrite boundary, the
+#   same one gcfuh and grias use: the Branch base on a feature branch, the
+#   newest tag on the default branch, or none before the first tag, when the
+#   whole history is signed)
 # Outputs:
-#   Rewrites the commits after the boundary with your signature, keeping each
-#   tree and message (uncommitted changes are autostashed around it). The
-#   rewrite starts at the oldest commit without a good signature or, unless
-#   --no-squash is given, the oldest fixup target if that is older: signed
-#   commits before it keep their SHAs, and a fully signed branch with no
+#   Rewrites the commits after the Rewrite boundary with your signature,
+#   keeping each tree and message (uncommitted changes are autostashed around
+#   it). The rewrite starts at the oldest commit without a good signature or,
+#   unless --no-squash is given, the oldest fixup target if that is older:
+#   signed commits before it keep their SHAs, and a fully signed branch with no
 #   fixups is left alone. Without --no-squash, it folds each fixup! commit
 #   into its target as an autosquash rebase does: fixup! keeps the target's
 #   message, amend! replaces it, and squash! combines the two, which opens
 #   your editor even though the rebase is not interactive. A fixup that
 #   conflicts with its target stops the rebase for you to resolve. Refuses a
 #   range that contains merge commits, which the rebase would flatten.
+#   When a remote branch still has the old commits, it warns with the
+#   git push --force-with-lease command that replaces them. With
+#   rebase.updateRefs the rebase also moves every local branch stacked inside
+#   the rewritten range: those branches are listed, and each one whose remote
+#   still has its old commits gets its own force-push command. When any of
+#   those commands is for a stacked branch, it also points to gpushstack, which
+#   pushes the whole stack in one go.
 #######################################
 
 emulate -L zsh
-local target base range oldest_rewrite fixup_target onto old_head rebase_merge remote push branch
-local -a rebase_args
-integer squash=1 merges total rewritten signed kept folded unpushed
+local target base range oldest_rewrite fixup_target onto rebase_merge push branch
+local ref sha name old_tip push_remote push_branch tracking_ref
+local -A old_tips
+local -a rebase_args moved stacked push_target
+integer squash=1 merges total rewritten signed kept folded old_commits old_unpushed warned_stacked=0
 
 if [[ $1 == --no-squash ]]; then
   squash=0
@@ -31,10 +41,10 @@ if [[ $1 == --no-squash ]]; then
 fi
 target=$1
 
-# Rebase onto the boundary commit, not the ref that names it: on a feature
-# branch that ref is the default branch, and once it has moved on, a rebase
-# onto it would replay the commits onto its new tip and change their trees.
-# The ref name is kept for the messages.
+# Rebase onto the Rewrite boundary commit, not the ref that names it: on a
+# feature branch that ref is the default branch, and once it has moved on, a
+# rebase onto it would replay the commits onto its new tip and change their
+# trees. The ref name is kept for the messages.
 if [[ -n $target ]]; then
   # Validates the ref: a commit HEAD descends from
   base=$(_gcfuh_base "$target") || return 1
@@ -88,7 +98,12 @@ range=${onto:+$onto..}HEAD
 rewritten=$(git rev-list --count "$range") || return 1
 kept=$(( total - rewritten ))
 
-old_head=$(git rev-parse HEAD)
+# The tip of every local branch, to tell which ones the rebase moves: with
+# rebase.updateRefs it also moves each branch stacked inside the rewritten range.
+while read -r ref sha; do
+  old_tips+=("${ref#refs/heads/}" "$sha")
+done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+
 # --force-rebase rewrites the commits even when the base has not moved, and
 # --gpg-sign signs them whatever commit.gpgsign says. --autosquash is passed
 # explicitly: rebase.autoSquash only applies to interactive rebases.
@@ -108,20 +123,46 @@ signed=$(git rev-list --count "$range") || return 1
 folded=$(( rewritten - signed ))
 pprint "✅ Signed $signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) after ${target:-the root}$( (( folded )) && print -n " ($folded fixup$( (( folded == 1 )) || print -n s) folded)")" "$fgGreen"
 
-# Any of the rewritten commits on the remote branch means it still has their
-# old versions, signed or not. That is the upstream, or the same-named branch
-# on origin when none is set.
-push='git push --force-with-lease'
-if ! remote=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null); then
-  remote=''
-  if branch=$(git symbolic-ref --quiet --short HEAD) &&
-    git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-    remote=origin/$branch push+=" origin $branch"
+# Any of the rewritten commits on a moved branch's remote means that remote
+# still has their old versions, signed or not. That remote branch is where
+# gpushstack would push the branch (_push_target).
+branch=$(git symbolic-ref --quiet --short HEAD)
+while read -r ref sha; do
+  name=${ref#refs/heads/}
+  if [[ ${old_tips[$name]} != "$sha" ]]; then
+    moved+=("$name")
+    [[ $name == "$branch" ]] || stacked+=("$name")
   fi
+done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+if (( ${#stacked} )); then
+  pprint "🔵 rebase.updateRefs also moved ${#stacked} stacked branch$( (( ${#stacked} == 1 )) || print -n es): ${(j:, :)stacked}" "$fgBlue"
 fi
-if [[ -n $remote ]]; then
-  unpushed=$(git rev-list --count "$remote..$old_head")
-  if (( unpushed < rewritten )); then
-    pprint "⚠️ $remote has the old commits: force-push with $push" "$fgYellow"
+for name in "${moved[@]}"; do
+  old_tip=${old_tips[$name]}
+  push_target=(${(z)"$(_push_target "$name")"}) || continue
+  push_remote=$push_target[1]
+  push_branch=$push_target[2]
+  tracking_ref=$push_target[3]
+  # The branch is on no remote, so there is nothing there to replace
+  git rev-parse --verify --quiet "$tracking_ref" >/dev/null || continue
+  push='git push --force-with-lease'
+  # A bare push goes to the current branch's upstream only, and only when that
+  # has the branch's own name: push.default=simple refuses one named otherwise.
+  # A push to a differently named branch also turns --force-if-includes off,
+  # as gpushstack does: it refuses every such push, and push.useForceIfIncludes
+  # would turn it on.
+  if [[ $push_branch != "$name" ]]; then
+    push+=" --no-force-if-includes $push_remote $name:$push_branch"
+  elif [[ $name != "$branch" || $push_target[4] != upstream ]]; then
+    push+=" $push_remote $name"
   fi
+  old_commits=$(git rev-list --count "${onto:+$onto..}$old_tip")
+  old_unpushed=$(git rev-list --count "$tracking_ref..$old_tip")
+  if (( old_unpushed < old_commits )); then
+    pprint "⚠️ $push_remote/$push_branch has the old commits: force-push with $push" "$fgYellow"
+    [[ $name == "$branch" ]] || warned_stacked=1
+  fi
+done
+if (( warned_stacked )); then
+  pprint "🔵 To force-push the whole stack at once, run gpushstack: it lists every branch and asks first" "$fgBlue"
 fi

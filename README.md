@@ -39,7 +39,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
-  - getRelease, bat, fd, fzf and ripgrep install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies with sudo, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - getRelease, bat, fd, fzf and ripgrep (and delta, which only Full mode installs) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies with sudo, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [jq](https://jqlang.org/) - A command-line JSON processor, which the agents Tool needs
 - agents - one set of global instructions for coding agents, in [agents/instructions.md](agents/instructions.md)
@@ -67,6 +67,9 @@ The following are only installed when using `./install.sh full`:
     - [tmux-sensible](https://github.com/tmux-plugins/tmux-sensible)
     - [tmux-yank](https://github.com/tmux-plugins/tmux-yank)
 - Vim configuration - `.vimrc` symlink, pathogen, and plugins (Minimal mode installs the vim package only)
+- [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p` and `git add -p`
+  - Linked to `delta.gitconfig` next to the XDG git config, which [git/gitconfig](git/gitconfig) includes when the file exists, so Minimal mode keeps `less -F -X` as its pager. It uses the same Tokyo Night theme as bat
+  - The diff previews in `gcfuh` and fzf-git render through delta where it is installed
 
 ## Installation
 
@@ -75,7 +78,7 @@ The installation process is handled by the `install.sh` script. It has 2 Install
 - `./install.sh` - without any arguments, it runs Minimal mode, intended for Dev containers and Lab servers, including:
   - curl, less, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
-  - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins)
+  - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), delta
 
 Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied and its Install mode in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, or has changed since `install.sh` last ran. It checks origin with a background fetch at most once a day.
 

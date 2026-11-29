@@ -48,6 +48,7 @@ export PATH="${HOME}/.local/bin:${PATH}"
 if [ "${INSTALL_MODE}" = 'full' ]; then
   ./bin/dotfiles neovim
   ./bin/dotfiles tmux
+  ./bin/dotfiles delta
 fi
 
 ###

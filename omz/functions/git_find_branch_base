@@ -2,7 +2,7 @@
 # git_find_branch_base - Find base branch name or merge base commit
 #
 # Asks origin/HEAD which branch is the default, and only falls back to guessing
-# from main/master/develop/development/production when the remote does not say.
+# from the trunk names (_is_trunk_branch) when the remote does not say.
 # By default, returns the merge base commit hash.
 # With -n or --name, returns the branch name instead.
 #
@@ -39,8 +39,8 @@ fi
 # the default branch", so it is tried before the hardcoded guesses.
 default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
 [[ -n "$default_branch" ]] && candidates+=("${default_branch#origin/}")
-candidates+=(main master develop development production)
-candidates=("${(@u)candidates}")   # (u) keeps the first occurrence of each
+candidates+=("${(@f)$(_is_trunk_branch --list)}")
+candidates=("${(@u)candidates:#}")   # (u) keeps the first occurrence of each
 
 # base_branch is assigned only once a merge base is actually found, so a
 # candidate that exists but shares no history cannot leave a stale name behind.

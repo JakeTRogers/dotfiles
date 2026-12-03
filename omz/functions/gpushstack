@@ -18,7 +18,7 @@ local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   fold -w "$(tput cols)" -s <<'EOF'
 Usage: gpushstack [--dry-run] [--yes]
-Push every local branch in the current stack, for use after grias, gresign or a plain rebase has rewritten them (with rebase.updateRefs, one rebase moves every branch in the stack).
+Push every local branch in the current stack, for use after they have been rewritten. One rebase moves every branch in the stack only with git rebase --update-refs, or with rebase.updateRefs turned on (it is off by default), which grias and gresign then follow.
 
 The stack is the local branches whose tips lie between the Branch base and HEAD, plus the current branch. The default branch and the other trunk branches (main, master, development, production, develop) are never part of it.
 

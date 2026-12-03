@@ -27,7 +27,7 @@ if [ "$mode" != full ]; then
 fi
 # The Shared Git config sets these defaults, and Git reads them from the XDG config
 git_xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
-for setting in rerere.enabled=true merge.conflictStyle=zdiff3 rebase.updateRefs=true \
+for setting in rerere.enabled=true merge.conflictStyle=zdiff3 \
   diff.algorithm=histogram diff.colorMoved=zebra push.autoSetupRemote=true \
   push.useForceIfIncludes=true fetch.prune=true branch.sort=-committerdate \
   tag.sort=version:refname grep.lineNumber=true; do
@@ -37,8 +37,9 @@ for setting in rerere.enabled=true merge.conflictStyle=zdiff3 rebase.updateRefs=
   [ "$got" = "$want" ] || { echo "git $key: expected '$want', got '$got'"; exit 1; }
 done
 # rerere.autoUpdate stays off so replayed resolutions are reviewed before `git add`;
-# fetch.pruneTags would delete tags that cz bump and git_tag_semver have not pushed yet
-for key in rerere.autoUpdate fetch.pruneTags; do
+# fetch.pruneTags would delete tags that cz bump and git_tag_semver have not pushed yet;
+# rebase.updateRefs would let a rebase move branches other than the one being rebased
+for key in rerere.autoUpdate fetch.pruneTags rebase.updateRefs; do
   if git config --get "$key"; then echo "git $key must stay unset"; exit 1; fi
 done
 # agents links one instruction file to each agent's user-level instruction file

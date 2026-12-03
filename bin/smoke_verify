@@ -42,9 +42,9 @@ done
 for key in rerere.autoUpdate fetch.pruneTags rebase.updateRefs; do
   if git config --get "$key"; then echo "git $key must stay unset"; exit 1; fi
 done
-# agents links one instruction file to each agent's user-level instruction file
+# agents copies one instruction file to each agent's user-level instruction file
 for f in "$HOME/.claude/CLAUDE.md" "$HOME/.copilot/copilot-instructions.md"; do
-  if [ ! -L "$f" ] || [ ! -f "$f" ]; then echo "missing agents instructions link: $f"; exit 1; fi
+  if [ -L "$f" ] || [ "$(cat "$f")" != "$(cat agents/instructions.md)" ]; then echo "not a copy of agents/instructions.md: $f"; exit 1; fi
 done
 # agents merges Claude Code's worktree hooks and attribution into its user settings
 command -v jq || { echo "missing: jq"; exit 1; }

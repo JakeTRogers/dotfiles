@@ -1,3 +1,10 @@
+## v4.6.1 (2026-12-03)
+
+### Fix
+
+- **agents**: copy agent files so dev container mounts keep working
+- **git**: stop rebases from moving other branches by default
+
 ## v4.6.0 (2026-11-29)
 
 ### Feature

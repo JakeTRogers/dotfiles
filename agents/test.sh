@@ -178,7 +178,7 @@ else
 fi
 
 ###
-# Configure step: link the instruction file
+# Configure step: copy the instruction file
 ###
 configure() {
   HOME="${work}/home" DOTFILES_LOCATION="${here%/*}" COPILOT_HOME='' "${here}/configure.sh"
@@ -187,18 +187,23 @@ instructions="${here}/instructions.md"
 claude_md="${work}/home/.claude/CLAUDE.md"
 copilot_md="${work}/home/.copilot/copilot-instructions.md"
 
-# No targets yet: both links are made, parent directories included, and a
-# second run changes nothing and warns of nothing
-for run in first second; do
+# is_copy FILE: FILE is a regular file with the instruction file's content
+is_copy() { [ ! -L "${1}" ] && cmp -s "${instructions}" "${1}"; }
+
+# No targets yet: both copies are made, parent directories included. A second
+# run warns of nothing, and a third updates copies an older version made
+for run in first second update; do
+  if [ "${run}" = update ]; then
+    { head -n 1 "${instructions}"; echo old; } | tee "${claude_md}" >"${copilot_md}"
+  fi
   if ! configure >"${work}/out" 2>&1; then
-    fail "Configure step failed on the ${run} link run: $(cat "${work}/out")"
-  elif [ "$(readlink "${claude_md}")" != "${instructions}" ] ||
-    [ "$(readlink "${copilot_md}")" != "${instructions}" ]; then
-    fail "Configure step did not link both targets on the ${run} run"
+    fail "Configure step failed on the ${run} copy run: $(cat "${work}/out")"
+  elif ! is_copy "${claude_md}" || ! is_copy "${copilot_md}"; then
+    fail "Configure step did not copy to both targets on the ${run} run"
   elif grep -q '⚠️' "${work}/out"; then
-    fail "Configure step warned on the ${run} link run: $(cat "${work}/out")"
+    fail "Configure step warned on the ${run} copy run: $(cat "${work}/out")"
   else
-    pass "Configure step links both targets on the ${run} run"
+    pass "Configure step copies to both targets on the ${run} run"
   fi
 done
 
@@ -236,21 +241,23 @@ else
 fi
 rm -f -- "${claude_md}" "${copilot_md}"
 
-# A link from an earlier run, to a Checkout that has moved (dangling) or to
-# another Checkout's instructions, is re-pointed without a warning
+# A link from when this step made links, to a Checkout at another path
+# (dangling) or to another Checkout's instructions, is replaced by a copy without
+# a warning, and the file it led to is left as it was
 mkdir -p "${work}/other/agents"
 echo old >"${work}/other/agents/instructions.md"
 ln -s "${work}/moved/agents/instructions.md" "${claude_md}"
 ln -s "${work}/other/agents/instructions.md" "${copilot_md}"
 if ! configure >"${work}/out" 2>&1; then
-  fail "Configure step failed with stale links: $(cat "${work}/out")"
-elif [ "$(readlink "${claude_md}")" != "${instructions}" ] ||
-  [ "$(readlink "${copilot_md}")" != "${instructions}" ]; then
-  fail "Configure step did not re-point stale links"
+  fail "Configure step failed with old links: $(cat "${work}/out")"
+elif ! is_copy "${claude_md}" || ! is_copy "${copilot_md}"; then
+  fail "Configure step did not replace its old links with copies"
+elif [ "$(cat "${work}/other/agents/instructions.md")" != old ]; then
+  fail "Configure step wrote through an old link"
 elif grep -q '⚠️' "${work}/out"; then
-  fail "Configure step warned about its own stale links: $(cat "${work}/out")"
+  fail "Configure step warned about its own old links: $(cat "${work}/out")"
 else
-  pass "Configure step re-points its links from a moved or other Checkout"
+  pass "Configure step replaces its old links with copies"
 fi
 rm -f -- "${claude_md}" "${copilot_md}"
 
@@ -276,8 +283,10 @@ EOF
 # The expected result, written out by hand: other keys kept, including
 # worktree.baseRef, a stale entry from an old Checkout path replaced, and
 # commit and PR attribution turned off
-create_cmd="'${here}/hooks/worktree_create.sh'"
-remove_cmd="'${here}/hooks/worktree_remove.sh'"
+# shellcheck disable=SC2016
+create_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_create.sh'
+# shellcheck disable=SC2016
+remove_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_remove.sh'
 expected="$(jq -S . <<EOF
 {
   "model": "opus",
@@ -305,26 +314,22 @@ for run in first second; do
   fi
 done
 
-# A Checkout path with an apostrophe still gives each hook a command the shell
-# reads back as that one path
-quoted_home="${work}/quoted_home"
-quoted_checkout="${work}/Jake's dotfiles"
-if HOME="${quoted_home}" DOTFILES_LOCATION="${quoted_checkout}" COPILOT_HOME='' \
-  "${here}/configure.sh" >"${work}/out" 2>&1; then
-  quoted_ok=1
-  for hook in create remove; do
-    event="Worktree${hook^}"
-    command="$(jq -r --arg event "${event}" '.hooks[$event][0].hooks[0].command' "${quoted_home}/.claude/settings.json")"
-    words="$(eval "set -- ${command}" && printf '%s\n' "$#" "$1")" || words=''
-    if [ "${words}" != "$(printf '1\n%s' "${quoted_checkout}/agents/hooks/worktree_${hook}.sh")" ]; then
-      fail "${event} command for a path with an apostrophe does not parse back: ${command}"
-      quoted_ok=0
-    fi
-  done
-  [ "${quoted_ok}" -eq 1 ] && pass "Configure step shell-quotes a Checkout path with an apostrophe"
-else
-  fail "Configure step failed for a Checkout path with an apostrophe: $(cat "${work}/out")"
-fi
+# A Dev container that bind mounts ~/.claude sees it under another home: the hook
+# commands must run from there too, even when its path needs quoting
+other_home="${work}/Jake's other home"
+mkdir "${other_home}"
+cp -R "${work}/home/.claude" "${other_home}"
+hooks_ok=1
+for hook in create remove; do
+  command="$(jq -r --arg event "Worktree${hook^}" '.hooks[$event][-1].hooks[0].command' "${other_home}/.claude/settings.json")"
+  path="$(HOME="${other_home}" sh -c "printf '%s\n' ${command}")"
+  if [ "${path}" != "${other_home}/.claude/hooks/dotfiles/worktree_${hook}.sh" ] || [ ! -x "${path}" ] ||
+    ! cmp -s "${path}" "${here}/hooks/worktree_${hook}.sh"; then
+    fail "${hook} hook command does not lead to its script in another home: '${path}'"
+    hooks_ok=0
+  fi
+done
+[ "${hooks_ok}" -eq 1 ] && pass "Configure step's hook commands work when ~/.claude is mounted in another home"
 
 # No settings file yet: the Configure step creates one
 rm "${work}/home/.claude/settings.json"
@@ -360,7 +365,7 @@ elif [ -e "${work}/elevated" ]; then
   fail "bin/dotfiles agents ran the package manager: $(cat "${work}/elevated")"
 elif grep -q '⚪' "${work}/out"; then
   fail "bin/dotfiles agents printed an Install step: $(cat "${work}/out")"
-elif ! grep -qx '🔵 Configuring agents' "${work}/out" || [ ! -L "${work}/dotfiles_home/.claude/CLAUDE.md" ]; then
+elif ! grep -qx '🔵 Configuring agents' "${work}/out" || ! is_copy "${work}/dotfiles_home/.claude/CLAUDE.md"; then
   fail "bin/dotfiles agents did not run the Configure step: $(cat "${work}/out")"
 else
   pass "bin/dotfiles agents runs only the Configure step"

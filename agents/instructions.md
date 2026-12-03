@@ -1,3 +1,5 @@
+<!-- Managed by dotfiles: edit agents/instructions.md there. install.sh overwrites copies that have this line. -->
+
 # Global instructions
 
 ## Worktrees

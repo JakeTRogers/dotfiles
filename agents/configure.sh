@@ -2,8 +2,10 @@
 
 set -e
 
-# Link the one instruction file to each agent's user-level instruction file,
-# so every repo and Dev container gets the same rules.
+# Copy the one instruction file to each agent's user-level instruction file,
+# so every repo and Dev container gets the same rules. Copy rather than link: a
+# Dev container may bind mount the Host's ~/.claude and ~/.copilot, and a link to
+# a Checkout on one side dangles on the other.
 #
 # Claude Code reads ~/.claude/CLAUDE.md:
 #   https://code.claude.com/docs/en/memory
@@ -20,24 +22,26 @@ targets=(
   "${COPILOT_HOME:-${HOME}/.copilot}/copilot-instructions.md"
 )
 
-# A symlink to an agents/instructions.md, dangling or not, is ours from an
-# earlier run, perhaps from a Checkout that has since moved, and is re-pointed.
+# A file with the marker, the first line of the instruction file, is a copy from
+# an earlier run and is updated. A symlink to an agents/instructions.md, dangling
+# or not, is ours from when this step made links, and is replaced by a copy.
 # Anything else already at a target, another symlink included, is the user's
 # own and is kept, even a dangling one, such as a link into an unmounted share
+marker='<!-- Managed by dotfiles:'
 for target in "${targets[@]}"; do
   if [ -L "${target}" ]; then
     current="$(readlink "${target}")"
-    [ "${current}" = "${instructions}" ] && continue
     if [[ "${current}" != */agents/instructions.md ]]; then
-      echo "⚠️ ${target} links to ${current}, not ${instructions}; leaving it alone"
+      echo "⚠️ ${target} links to ${current}, which is not ours; leaving it alone"
       continue
     fi
-  elif [ -e "${target}" ]; then
-    echo "⚠️ ${target} exists and is not a symlink to ${instructions}; leaving it alone"
+    rm -- "${target}"
+  elif [ -e "${target}" ] && ! head -n 1 "${target}" | grep -qF -- "${marker}"; then
+    echo "⚠️ ${target} exists and was not written by this repo; leaving it alone"
     continue
   fi
   mkdir -p "${target%/*}"
-  ln -sfn "${instructions}" "${target}"
+  cp -- "${instructions}" "${target}"
 done
 
 # Make Claude Code create its worktrees at <repo root>/.worktrees/<name>, on a
@@ -63,21 +67,26 @@ if ! current="$(jq . "${settings}" 2> /dev/null)"; then
   echo "⚠️ ${settings} is not valid JSON; leaving it alone"
   exit 0
 fi
-# Each hook is replaced by its own entry, matched by script name, so a moved
-# Checkout leaves no stale command behind. Other hooks are kept, even those
+# The hook scripts are copied next to the settings, and the shell that runs a
+# hook expands $HOME, so both work on the Host and in a Dev container that bind
+# mounts ~/.claude.
+hooks_dir="${HOME}/.claude/hooks/dotfiles"
+mkdir -p "${hooks_dir}"
+install -m 755 "${DOTFILES_LOCATION}"/agents/hooks/*.sh "${hooks_dir}"
+# Each hook is replaced by its own entry, matched by script path, which covers
+# the Checkout paths that earlier runs wrote. Other hooks are kept, even those
 # that share an entry with a stale command; an entry left empty is dropped.
-# @sh quotes each script path for the shell that runs the hook, apostrophes
-# included.
+# shellcheck disable=SC2016
 merged="$(jq \
-  --arg create "${DOTFILES_LOCATION}/agents/hooks/worktree_create.sh" \
-  --arg remove "${DOTFILES_LOCATION}/agents/hooks/worktree_remove.sh" '
+  --arg create '"$HOME"/.claude/hooks/dotfiles/worktree_create.sh' \
+  --arg remove '"$HOME"/.claude/hooks/dotfiles/worktree_remove.sh' '
   def ours($event; $script): .hooks[$event] = [
     (.hooks[$event] // [])[]
     | if .hooks then
-        .hooks |= map(select((.command // "") | test("/agents/hooks/worktree_(create|remove)\\.sh\\b") | not))
+        .hooks |= map(select((.command // "") | test("/(agents/hooks|hooks/dotfiles)/worktree_(create|remove)\\.sh\\b") | not))
       else . end
     | select(.hooks != [])
-  ] + [{hooks: [{type: "command", command: ($script | @sh)}]}];
+  ] + [{hooks: [{type: "command", command: $script}]}];
   ours("WorktreeCreate"; $create)
   | ours("WorktreeRemove"; $remove)
   | .attribution = {commit: "", pr: ""}

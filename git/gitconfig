@@ -43,9 +43,9 @@
 [merge]
   # Conflict markers include the original base
   conflictStyle = zdiff3
-[rebase]
-  # Stacked branches move along when the top branch is rebased
-  updateRefs = true
+# rebase.updateRefs is deliberately left off: a rebase would also move every
+# other local branch pointing into the rebased commits, such as the branch a
+# worktree started from. Ask for it with git rebase --update-refs.
 [diff]
   algorithm = histogram
   # Moved lines are coloured separately, so real edits inside a move stand out

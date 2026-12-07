@@ -10,7 +10,7 @@ The maintainer GPG-signs every commit, and history stays linear. Make every comm
 - A correction to a commit already on the branch: commit it as an unsigned fixup, `git -c commit.gpgsign=false commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.
 - An amend or reword the maintainer asks for outside a worktree: hand over the command from the `conventional-commit` skill, which opens their editor on the drafted message.
 - Write each commit message with the `conventional-commit` skill.
-- Pushing and pull requests belong to the maintainer. When a skill or workflow says to push, open a pull request or make a merge commit, ask the maintainer first.
+- Pushing, tags and pull requests belong to the maintainer. When a skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.
 - After committing anything, finish by telling the maintainer to run `gresign` before pushing.
 
 ## Worktrees

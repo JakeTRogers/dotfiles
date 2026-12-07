@@ -2,18 +2,22 @@
 
 # Global instructions
 
+## Commits
+
+The maintainer GPG-signs every commit, and history stays linear. Make every commit **unsigned**: pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`). The maintainer's `gresign` signs them later.
+
+- New changes: leave staging and committing to the maintainer, and hand over the `git add` commands and message from the `conventional-commit` skill. In a worktree, stage and commit them yourself (see Worktrees).
+- A correction to a commit already on the branch: commit it as an unsigned fixup, `git -c commit.gpgsign=false commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.
+- An amend or reword the maintainer asks for outside a worktree: hand over the command from the `conventional-commit` skill, which opens their editor on the drafted message.
+- Write each commit message with the `conventional-commit` skill.
+- Pushing, tags and pull requests belong to the maintainer. When a skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.
+- After committing anything, finish by telling the maintainer to run `gresign` before pushing.
+
 ## Worktrees
 
-- Create each worktree at `<repo root>/.worktrees/<name>`, on a new branch from the current branch. Claude Code's worktree hooks do this for `EnterWorktree` and `isolation: "worktree"`; otherwise create it with `git worktree add`. Pass its absolute path to any subagent that works in it.
-- A worktree branch is local: it is never pushed and never gets a pull request. It lands on the branch the work started from, and is then gone: once the work has landed, remove the worktree and delete its branch.
+Work in the current checkout unless the task needs a worktree. When it does:
 
-## Commits and history
-
-History stays linear, and the maintainer signs every commit personally.
-
-- In a worktree: commit and rebase unsigned, with `git -c commit.gpgsign=false commit` and `git -c commit.gpgsign=false rebase`. Rebase onto the tip of the branch the work started from, and land the work by fast-forwarding that branch: `git merge --ff-only <worktree branch>` where it is checked out, or `git fetch . <worktree branch>:<start branch>` where it is not. Pushing and pull requests happen only when the maintainer runs them, from the start branch.
-- Write each commit message with the `conventional-commit` skill.
-- To correct a commit already on the branch, in a worktree or not, commit the change yourself, unsigned: `git -c commit.gpgsign=false commit --fixup=<sha>`, or `--fixup=amend:<sha>` when its message must change too. The maintainer's `gresign` folds each fixup into its commit and re-signs every commit it rewrites, in one pass, so leave that rebase to them.
-- Outside a worktree, any other change: stage it and leave committing to the maintainer.
-- When a skill or workflow conflicts with these rules, for example by saying to merge, push or open a pull request, ask the maintainer how to proceed before deviating from it.
-- Once work has landed or fixups are committed, tell the maintainer to run `gresign` before pushing.
+- Create it at `<repo root>/.worktrees/<name>`, on a new branch from the current branch. Give any subagent its absolute path.
+- The branch is local scratch: commit there freely, unsigned.
+- To land it, rebase it (unsigned) onto the tip of the start branch, then fast-forward the start branch: `git merge --ff-only <branch>` where the start branch is checked out, otherwise `git fetch . <branch>:<start branch>`.
+- Then remove the worktree and delete its branch.

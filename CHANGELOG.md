@@ -1,3 +1,14 @@
+## v4.6.2 (2026-12-07)
+
+### Fix
+
+- **agents**: leave tags to the maintainer
+- **omz**: keep pagers from blocking agent shells
+- **agents**: hand requested rewords to the maintainer's editor
+- **agents**: write amend! fixup messages by hand
+- **agents**: leave staging and committing to maintainer
+- **agents**: make unsigned commits the rule for every commit
+
 ## v4.6.1 (2026-12-03)
 
 ### Fix

@@ -159,6 +159,11 @@ ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 
 umask 022
 export PAGER='less -i -F -X'
+# Agent shells (Claude Code, VS Code Copilot set AI_AGENT): a pager waits for a
+# key no agent presses. GIT_PAGER overrides core.pager, which is delta.
+if [[ -n ${AI_AGENT-} ]]; then
+  export GIT_PAGER=cat GH_PAGER=cat
+fi
 
 # You may need to manually set your language environment
 export LANG=en_US.UTF-8

@@ -37,6 +37,9 @@ unset ${(f)"$(git rev-parse --local-env-vars)"}
 # override the fixtures' own user.name and dates.
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE \
       GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE
+# An agent shell exports GIT_PAGER=cat (omz/zshrc), which overrides the
+# core.pager the fzf-git preview checks expect to find.
+unset GIT_PAGER
 
 local functions_dir="$repo/omz/functions"
 if [[ ! -d "$functions_dir" ]]; then

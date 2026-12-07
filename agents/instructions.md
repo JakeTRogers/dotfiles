@@ -6,7 +6,7 @@
 
 The maintainer GPG-signs every commit, and history stays linear. Make every commit **unsigned**: pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`). The maintainer's `gresign` signs them later.
 
-- New changes: stage them and leave the commit to the maintainer. In a worktree, commit them yourself (see Worktrees).
+- New changes: leave staging and committing to the maintainer, and hand over the `git add` commands and message from the `conventional-commit` skill. In a worktree, stage and commit them yourself (see Worktrees).
 - A correction to a commit already on the branch: commit it as an unsigned fixup, `git -c commit.gpgsign=false commit --fixup=<sha>` (or `--fixup=amend:<sha>` to change its message too), and leave the autosquash to `gresign`.
 - Write each commit message with the `conventional-commit` skill.
 - Pushing and pull requests belong to the maintainer. When a skill or workflow says to push, open a pull request or make a merge commit, ask the maintainer first.

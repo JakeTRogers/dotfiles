@@ -89,7 +89,7 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 
 ## Git identity
 
-Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
+Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell: a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, turns signing off through `GIT_CONFIG_COUNT` (see [omz/zshrc](omz/zshrc)), and `gresign` signs those commits later. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
 
 ```ini
 [user]

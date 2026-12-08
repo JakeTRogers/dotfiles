@@ -161,8 +161,27 @@ umask 022
 export PAGER='less -i -F -X'
 # Agent shells (Claude Code, VS Code Copilot set AI_AGENT): a pager waits for a
 # key no agent presses. GIT_PAGER overrides core.pager, which is delta.
+#
+# Agent commits are also unsigned: the maintainer signs them later with
+# gresign. Config from GIT_CONFIG_COUNT/KEY/VALUE beats the Shared Git config's
+# commit.gpgsign = true and any repo config, but -S and --gpg-sign on the
+# command line still win, so gresign and ccm keep signing. The pair is appended
+# after any the parent set; a nested shell finds it and adds no second one, and
+# a malformed count, which git rejects, is left as it is.
 if [[ -n ${AI_AGENT-} ]]; then
   export GIT_PAGER=cat GH_PAGER=cat
+  () {
+    [[ ${GIT_CONFIG_COUNT:-0} == <-> ]] || return 0
+    # Read as decimal, as git does, so a count of 01 appends at index 1
+    local -i count=10#${GIT_CONFIG_COUNT:-0} i
+    local key
+    for (( i = 0; i < count; i++ )); do
+      key=GIT_CONFIG_KEY_$i
+      [[ ${(L)${(P)key-}} == commit.gpgsign ]] && return 0
+    done
+    export GIT_CONFIG_KEY_$count=commit.gpgsign GIT_CONFIG_VALUE_$count=false
+    export GIT_CONFIG_COUNT=$(( count + 1 ))
+  }
 fi
 
 # You may need to manually set your language environment

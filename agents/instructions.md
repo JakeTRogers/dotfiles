@@ -4,10 +4,10 @@
 
 ## Commits
 
-The maintainer GPG-signs every commit, and history stays linear. Make every commit **unsigned**: pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`). The maintainer's `gresign` signs them later.
+The maintainer GPG-signs every commit, and history stays linear. Every commit you make is **unsigned**, and the maintainer's `gresign` signs them later. An agent shell that loaded the dotfiles zshrc commits unsigned on its own; when `git config commit.gpgsign` reports `true`, pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`).
 
 - New changes: leave staging and committing to the maintainer, and hand over the `git add` commands and message from the `conventional-commit` skill. In a worktree, stage and commit them yourself (see Worktrees).
-- A correction to a commit already on the branch: commit it as an unsigned fixup, `git -c commit.gpgsign=false commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.
+- A correction to a commit already on the branch: commit it as an unsigned fixup, `git commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.
 - An amend or reword the maintainer asks for outside a worktree: hand over the command from the `conventional-commit` skill, which opens their editor on the drafted message.
 - Write each commit message with the `conventional-commit` skill.
 - Pushing, tags and pull requests belong to the maintainer. When a skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.

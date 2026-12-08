@@ -135,7 +135,7 @@ order. Its commit-first picker (no file arguments) remains newest-first.
 Mixed standard Git Tab completions and branch/tag lists keep their existing
 behavior. Rebase execution order is unchanged.
 
-Generated/vendored completions: `_bat`, `_fd`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
+Generated/vendored completions: `_bat`, `_fd`, `_just`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
 
 #### `scripts/`
 

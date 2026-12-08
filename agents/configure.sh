@@ -51,13 +51,19 @@ done
 #   https://code.claude.com/docs/en/worktrees
 #   https://code.claude.com/docs/en/hooks#worktreecreate
 # Also turn off the attribution Claude Code adds to commit messages and PR
-# descriptions:
+# descriptions, and make its commits unsigned for the maintainer's gresign to
+# sign later:
 #   https://code.claude.com/docs/en/settings
+# Its Bash tool sources a snapshot of the shell that keeps PATH but not the
+# variables omz/zshrc exports for agent shells, so the settings' env carries
+# commit.gpgsign=false as a GIT_CONFIG_COUNT pair. Like omz/zshrc, the pair is
+# appended after any GIT_CONFIG_* pairs already in env, and env is left alone
+# when one of them is a commit.gpgsign key or the count is not a number.
 # Claude Code writes to its user settings too, so merge into the file and keep
 # every other key, rather than link it.
 settings="${HOME}/.claude/settings.json"
 if ! command -v jq > /dev/null; then
-  echo "⚠️ jq is missing; not adding the worktree hooks or attribution settings to ${settings}"
+  echo "⚠️ jq is missing; not adding the worktree hooks, attribution or env settings to ${settings}"
   exit 0
 fi
 if [ ! -s "${settings}" ]; then
@@ -87,9 +93,19 @@ merged="$(jq \
       else . end
     | select(.hooks != [])
   ] + [{hooks: [{type: "command", command: $script}]}];
+  def unsigned: (.GIT_CONFIG_COUNT // "0" | tostring) as $count
+    | if ($count | test("^[0-9]+$") | not) then .
+      elif any(range(0; $count | tonumber) as $i
+          | .["GIT_CONFIG_KEY_\($i)"] // "" | tostring | ascii_downcase; . == "commit.gpgsign") then .
+      else ($count | tonumber) as $n
+        | . + {GIT_CONFIG_COUNT: "\($n + 1)",
+               "GIT_CONFIG_KEY_\($n)": "commit.gpgsign",
+               "GIT_CONFIG_VALUE_\($n)": "false"}
+      end;
   ours("WorktreeCreate"; $create)
   | ours("WorktreeRemove"; $remove)
   | .attribution = {commit: "", pr: ""}
+  | .env = (.env // {} | if type == "object" then unsigned else . end)
   ' <<< "${current}")"
 if [ "${merged}" != "${current}" ]; then
   # Write in place so a settings file that is itself a link stays one

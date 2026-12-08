@@ -51,6 +51,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - Copied to [Claude Code](https://code.claude.com/docs/en/memory)'s `~/.claude/CLAUDE.md` and to [Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/add-custom-instructions)'s `~/.copilot/copilot-instructions.md`, which the Copilot CLI and VS Code both read. They are copies, not links, so they also work in a Dev container that bind mounts the Host's `~/.claude` and `~/.copilot`. Edit `agents/instructions.md` and run `install.sh` again to change them. Each run overwrites a copy that still starts with the "Managed by dotfiles" line, and replaces a link left by an earlier version; anything else already at either path, another symlink included, is left alone, with a warning
   - [Claude Code worktree hooks](agents/hooks/), copied to `~/.claude/hooks/dotfiles/` and merged into `~/.claude/settings.json` with every other key kept, so each worktree Claude Code creates (`claude --worktree`, the `EnterWorktree` tool, subagents with `isolation: worktree`) lands at `<repo root>/.worktrees/<name>` on a new branch `<name>` from the current HEAD, tracking the branch it started from. Removing one keeps it, with its branch, while it has uncommitted or untracked changes, and deletes its branch only once that branch is merged into the branch it started from; otherwise the branch is kept and named
   - Commit and pull request attribution turned off in the same `~/.claude/settings.json` (`attribution.commit` and `attribution.pr` set to empty strings), so Claude Code adds no trailer or footer
+  - Unsigned commits for Claude Code, through `commit.gpgsign=false` as a `GIT_CONFIG_COUNT` pair in the same file's `env`, since its Bash tool does not keep what zshrc exports. The pair goes after any `GIT_CONFIG_*` pairs already there, and `env` is left alone when one of them sets `commit.gpgsign`
 
 This repo also includes a [PowerShell profile for Linux](powershell/profile_linux.ps1), which is not installed by `install.sh`.
 
@@ -89,7 +90,7 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 
 ## Git identity
 
-Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell: a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, turns signing off through `GIT_CONFIG_COUNT` (see [omz/zshrc](omz/zshrc)), and `gresign` signs those commits later. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
+Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell, which turns signing off through `GIT_CONFIG_COUNT`: Claude Code's Bash tool gets it from the agents Tool's `env` in `~/.claude/settings.json`, and a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, from [omz/zshrc](omz/zshrc). `gresign` signs those commits later. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
 
 ```ini
 [user]

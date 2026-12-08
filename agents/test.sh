@@ -277,12 +277,13 @@ cat >"${work}/home/.claude/settings.json" <<'EOF'
     ]
   },
   "attribution": {"commit": "Co-Authored-By: Claude"},
+  "env": {"DISABLE_TELEMETRY": "1"},
   "worktree": {"baseRef": "fresh", "symlinkDirectories": ["node_modules"]}
 }
 EOF
 # The expected result, written out by hand: other keys kept, including
-# worktree.baseRef, a stale entry from an old Checkout path replaced, and
-# commit and PR attribution turned off
+# worktree.baseRef and env's own variables, a stale entry from an old Checkout
+# path replaced, commit and PR attribution turned off, and commits unsigned
 # shellcheck disable=SC2016
 create_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_create.sh'
 # shellcheck disable=SC2016
@@ -300,6 +301,10 @@ expected="$(jq -S . <<EOF
     ]
   },
   "attribution": {"commit": "", "pr": ""},
+  "env": {
+    "DISABLE_TELEMETRY": "1",
+    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "false"
+  },
   "worktree": {"baseRef": "fresh", "symlinkDirectories": ["node_modules"]}
 }
 EOF
@@ -334,10 +339,30 @@ done
 # No settings file yet: the Configure step creates one
 rm "${work}/home/.claude/settings.json"
 if configure >"${work}/out" 2>&1 &&
-  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution]' "${work}/home/.claude/settings.json")" = '[null,["WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""}]' ]; then
+  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
   pass "Configure step creates a missing settings file"
 else
   fail "Configure step did not create the settings file: $(cat "${work}/out")"
+fi
+
+# The commit.gpgsign pair goes after the GIT_CONFIG_* pairs env already has,
+# and env is left as it is when one of them sets commit.gpgsign already
+env_after() { # env_after <env JSON>: env once the Configure step has merged it
+  printf '{"env": %s}\n' "${1}" >"${work}/home/.claude/settings.json"
+  configure >"${work}/out" 2>&1 && jq -cS .env "${work}/home/.claude/settings.json"
+}
+pairs='{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "push.default", "GIT_CONFIG_VALUE_0": "simple"}'
+expected='{"GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"push.default","GIT_CONFIG_KEY_1":"commit.gpgsign","GIT_CONFIG_VALUE_0":"simple","GIT_CONFIG_VALUE_1":"false"}'
+if [ "$(env_after "${pairs}")" = "${expected}" ]; then
+  pass "Configure step appends its pair after the GIT_CONFIG_* pairs in env"
+else
+  fail "env after merging into other GIT_CONFIG_* pairs: $(cat "${work}/home/.claude/settings.json")"
+fi
+pairs='{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgSign", "GIT_CONFIG_VALUE_0": "true"}'
+if [ "$(env_after "${pairs}")" = "$(jq -cS . <<<"${pairs}")" ]; then
+  pass "Configure step keeps a commit.gpgsign pair already in env"
+else
+  fail "env after merging into a commit.gpgsign pair: $(cat "${work}/home/.claude/settings.json")"
 fi
 
 # Settings that are not valid JSON are left alone with a warning

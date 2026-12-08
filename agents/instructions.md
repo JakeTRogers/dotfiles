@@ -4,7 +4,7 @@
 
 ## Commits
 
-The maintainer GPG-signs every commit, and history stays linear. Every commit you make is **unsigned**, and the maintainer's `gresign` signs them later. An agent shell that loaded the dotfiles zshrc commits unsigned on its own; when `git config commit.gpgsign` reports `true`, pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`).
+The maintainer GPG-signs every commit, and history stays linear. Every commit you make is **unsigned**, and the maintainer's `gresign` signs them later. Agent shells commit unsigned on their own: Claude Code through its settings' `env`, others through the dotfiles zshrc. When `git config commit.gpgsign` reports `true`, pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`).
 
 - New changes: leave staging and committing to the maintainer, and hand over the `git add` commands and message from the `conventional-commit` skill. In a worktree, stage and commit them yourself (see Worktrees).
 - A correction to a commit already on the branch: commit it as an unsigned fixup, `git commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.

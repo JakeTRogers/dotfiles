@@ -1,0 +1,241 @@
+#######################################
+# gwtland - Land a linked worktree's branch on the branch it started from, then remove the worktree
+# Arguments:
+#   -n, --dry-run  Check everything and print the plan, then stop
+#   -h, --help     Show help
+#   Start branch (optional, defaults to the branch's upstream when that is a
+#   local branch, as the worktree hooks and git worktree add --track set it)
+# Outputs:
+#   Rebases the current worktree's branch, unsigned, onto the start branch,
+#   fast-forwards the start branch to it, cds the shell out of the worktree,
+#   removes the worktree and deletes the branch. Each refusal or failure says
+#   what to do next and leaves the start branch and worktree as they were.
+# Returns:
+#   0 once the branch has landed and the worktree is gone, 1 otherwise
+#######################################
+
+emulate -L zsh
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: gwtland [--dry-run] [<start branch>]
+Land the branch of the linked worktree you are in on the branch it started from, the way the agent instructions land a worktree, then remove the worktree. Run it from anywhere inside the worktree.
+
+1. Rebase the worktree's branch onto the tip of the start branch, unsigned (git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs), when the start branch has moved on. fixup! and amend! commits are kept for gresign to fold, and no other branch is moved.
+2. Fast-forward the start branch to the rebased branch: with git merge --ff-only in the worktree that has the start branch checked out, or with git fetch . <branch>:<start branch> when none has. Neither can move the start branch anywhere but forward.
+3. cd this shell to the start branch's worktree, or to the main worktree when the start branch is not checked out, then git worktree remove the worktree and delete its branch, once it is merged into the start branch.
+
+The start branch is the argument, or else the branch's upstream when that is a local branch. The worktree hooks in agents/hooks set it, as does git worktree add -b <name> --track <path> <start branch>.
+
+Refuses, changing nothing, in the main worktree, with a detached HEAD, with uncommitted or untracked files, with a rebase, merge, cherry-pick or revert in progress, and in a locked worktree. A rebase that stops on a conflict is left in progress for you to finish; then run gwtland again. If the fast-forward fails, the worktree is kept and the message says why.
+
+The landed commits are unsigned: run gresign on the start branch before pushing it.
+
+Options:
+  -n, --dry-run  Check everything and print the plan, then stop
+  -h, --help     Show this help
+
+Examples:
+  Land a worktree branch that tracks its start branch
+    gwtland
+  Land it on main, whatever its upstream
+    gwtland main
+EOF
+  return 0
+fi
+
+local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge
+local -a wt_lines
+integer dry_run=0 locked=0 behind ahead landed unsigned
+
+for arg in "$@"; do
+  case "$arg" in
+    -n|--dry-run) dry_run=1 ;;
+    # The guard above only sees $1, so catch --help in any other position too
+    -h|--help)    gwtland --help; return 0 ;;
+    -*)
+      pprint "🔴 gwtland: unknown option: $arg" "$fgRed" >&2
+      pprint "Run 'gwtland --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+    *)
+      if [[ -n $start ]]; then
+        pprint "🔴 gwtland: one start branch only, got $start and $arg" "$fgRed" >&2
+        return 1
+      fi
+      start=$arg
+      ;;
+  esac
+done
+
+# --- Where are we ----------------------------------------------------------
+if ! top=$(git rev-parse --show-toplevel 2>/dev/null) || [[ -z $top ]]; then
+  pprint "🔴 gwtland: not inside a git worktree; cd into the linked worktree to land, then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+
+# The main worktree is listed first; the listing also says whether this one is
+# locked, and later which worktree has the start branch checked out. -z keeps
+# a path with a newline in it on one line.
+wt_lines=("${(@0)$(git worktree list --porcelain -z)}")
+wt_lines=("${(@)wt_lines:#}")
+for line in "${wt_lines[@]}"; do
+  if [[ $line == 'worktree '* ]]; then
+    wt_path=${line#worktree }
+    [[ -z $main_wt ]] && main_wt=$wt_path
+  elif [[ $line == locked* && ${wt_path:A} == "${top:A}" ]]; then
+    locked=1
+  fi
+done
+
+if [[ ${top:A} == "${main_wt:A}" ]]; then
+  pprint "🔴 gwtland: $top is the main worktree; run gwtland from inside a linked worktree (git worktree list shows them)" "$fgRed" >&2
+  return 1
+fi
+
+rebase_merge=$(git rev-parse --git-path rebase-merge)
+if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
+  pprint "🔴 gwtland: a rebase is in progress in $top. Resolve the conflicted files and git add them, then run GIT_EDITOR=true git -c commit.gpgsign=false rebase --continue until it finishes, then run gwtland again. To give up instead, run git rebase --abort." "$fgRed" >&2
+  return 1
+fi
+if git rev-parse --quiet --verify MERGE_HEAD >/dev/null; then
+  pprint "🔴 gwtland: a merge is in progress in $top; finish it or run git merge --abort, then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+if git rev-parse --quiet --verify CHERRY_PICK_HEAD >/dev/null; then
+  pprint "🔴 gwtland: a cherry-pick is in progress in $top; finish it with git -c commit.gpgsign=false cherry-pick --continue, or run git cherry-pick --abort, then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+if git rev-parse --quiet --verify REVERT_HEAD >/dev/null; then
+  pprint "🔴 gwtland: a revert is in progress in $top; finish it with git -c commit.gpgsign=false revert --continue, or run git revert --abort, then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+# A sequence of picks or reverts keeps its remaining commits here even after a
+# conflict is resolved with git commit, which removes the two refs above.
+if [[ -d $(git rev-parse --git-path sequencer) ]]; then
+  pprint "🔴 gwtland: a cherry-pick or revert of several commits is paused in $top with commits still to apply; finish it with git -c commit.gpgsign=false cherry-pick --continue (or revert --continue), or run git cherry-pick --abort (or revert --abort), then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+
+if ! branch=$(git symbolic-ref --quiet --short HEAD); then
+  pprint "🔴 gwtland: HEAD is detached in $top; check out the worktree's branch with git switch <branch>, then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+
+# --untracked-files=normal overrides status.showUntrackedFiles=no, which would
+# hide the untracked files that git worktree remove refuses after the landing
+if [[ -n $(git status --porcelain --untracked-files=normal) ]]; then
+  pprint "🔴 gwtland: $top has uncommitted or untracked files; commit them (unsigned) or remove them, then run gwtland again:" "$fgRed" >&2
+  git status --short --untracked-files=normal >&2
+  return 1
+fi
+
+if (( locked )); then
+  pprint "🔴 gwtland: $top is locked, so it cannot be removed; unlock it with git worktree unlock $top, then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+
+# --- The start branch ------------------------------------------------------
+if [[ -z $start ]]; then
+  upstream=$(git for-each-ref --format='%(upstream)' "refs/heads/$branch")
+  if [[ -z $upstream ]]; then
+    pprint "🔴 gwtland: $branch has no upstream, so its start branch is unknown; run gwtland <start branch>, or record it once with git branch --set-upstream-to=<start branch>" "$fgRed" >&2
+    return 1
+  elif [[ $upstream != refs/heads/* ]]; then
+    pprint "🔴 gwtland: $branch's upstream is ${upstream#refs/remotes/}, not a local branch; run gwtland <start branch> with the local branch it started from" "$fgRed" >&2
+    return 1
+  fi
+  start=${upstream#refs/heads/}
+fi
+if ! git show-ref --verify --quiet "refs/heads/$start"; then
+  pprint "🔴 gwtland: $start is not a local branch; run gwtland <start branch> with the local branch $branch started from" "$fgRed" >&2
+  return 1
+fi
+if [[ $start == "$branch" ]]; then
+  pprint "🔴 gwtland: the start branch is $branch itself; run gwtland <start branch> with the branch it started from" "$fgRed" >&2
+  return 1
+fi
+
+for line in "${wt_lines[@]}"; do
+  if [[ $line == 'worktree '* ]]; then
+    wt_path=${line#worktree }
+  elif [[ $line == "branch refs/heads/$start" ]]; then
+    start_wt=$wt_path
+  fi
+done
+dest=${start_wt:-$main_wt}
+behind=$(git rev-list --count "HEAD..refs/heads/$start")
+ahead=$(git rev-list --count "refs/heads/$start..HEAD")
+
+if (( dry_run )); then
+  pprint "🔵 gwtland: dry run, nothing changed. It would:" "$fgBlue"
+  if (( behind )); then
+    print -r -- "  rebase $branch ($ahead commit$( (( ahead == 1 )) || print -n s)) onto $start, which is $behind commit$( (( behind == 1 )) || print -n s) ahead, unsigned"
+  else
+    print -r -- "  keep $branch ($ahead commit$( (( ahead == 1 )) || print -n s)) as it is: it is already on the tip of $start"
+  fi
+  if [[ -n $start_wt ]]; then
+    print -r -- "  fast-forward $start in $start_wt with git merge --ff-only $branch"
+  else
+    print -r -- "  fast-forward $start, which no worktree has checked out, with git fetch . ${branch}:$start"
+  fi
+  print -r -- "  cd to $dest, remove the worktree $top and delete the branch $branch"
+  return 0
+fi
+
+# --- 1. Rebase -------------------------------------------------------------
+# --no-autosquash keeps fixup! commits for gresign, whatever rebase.autoSquash
+# says, and --no-update-refs keeps the rebase from moving any other branch.
+if (( behind )); then
+  pprint "🔄 Rebasing $branch onto $start, unsigned..." "$fgBlue"
+  if ! git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs "refs/heads/$start"; then
+    if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
+      pprint "🔴 gwtland: the rebase of $branch onto $start stopped on a conflict, and is left in progress; $start and the worktree are untouched otherwise. Resolve the conflicted files and git add them, then run GIT_EDITOR=true git -c commit.gpgsign=false rebase --continue until it finishes, then run gwtland again. To give up instead, run git rebase --abort." "$fgRed" >&2
+    else
+      pprint "🔴 gwtland: the rebase of $branch onto $start failed before it started (git says why above); nothing changed" "$fgRed" >&2
+    fi
+    return 1
+  fi
+fi
+
+# --- 2. Fast-forward the start branch ---------------------------------------
+old_start=$(git rev-parse "refs/heads/$start")
+if [[ -n $start_wt ]]; then
+  # --no-verify-signatures: the commits are unsigned until gresign runs, so a
+  # merge.verifySignatures setting would refuse every one of them
+  if ! git -C "$start_wt" merge --ff-only --no-verify-signatures "$branch"; then
+    pprint "🔴 gwtland: could not fast-forward $start in $start_wt (git says why above), most often because uncommitted changes there would be overwritten. $branch is rebased and the worktree is kept. Commit or stash those changes in $start_wt, or ask the maintainer to, then run gwtland again." "$fgRed" >&2
+    return 1
+  fi
+else
+  # No + in the refspec, so fetch refuses anything but a fast-forward
+  if ! git fetch --no-write-fetch-head . "refs/heads/${branch}:refs/heads/$start"; then
+    pprint "🔴 gwtland: could not fast-forward $start with git fetch . ${branch}:$start (git says why above); $branch is rebased and the worktree is kept. Run gwtland again; if $start moved on in the meantime, that rebases $branch onto it first." "$fgRed" >&2
+    return 1
+  fi
+fi
+landed=$(git rev-list --count "$old_start..refs/heads/$start")
+unsigned=$(git log '--format=%G?' "$old_start..refs/heads/$start" | grep -c '^N$')
+
+# --- 3. Leave and remove the worktree ---------------------------------------
+# This is why gwtland is a function: the caller's shell must leave the
+# worktree before git removes it.
+if ! cd -- "$dest"; then
+  pprint "🔴 gwtland: $start has landed, but cd to $dest failed, so the worktree is kept; cd out of $top, then run git worktree remove $top and git branch -d $branch" "$fgRed" >&2
+  return 1
+fi
+if ! git worktree remove -- "$top"; then
+  pprint "🔴 gwtland: $start has landed, but git could not remove $top (git says why above). Remove it with git worktree remove $top, then delete the branch with git branch -d $branch." "$fgRed" >&2
+  return 1
+fi
+# git branch -d checks the branch against its upstream or the current HEAD,
+# neither of which need be the start branch, so check against that instead.
+if ! git merge-base --is-ancestor "refs/heads/$branch" "refs/heads/$start" ||
+  ! git branch -D --quiet -- "$branch"; then
+  pprint "🔴 gwtland: $start has landed and $top is removed, but the branch $branch was kept: it is not merged into $start, or git could not delete it" "$fgRed" >&2
+  return 1
+fi
+
+pprint "✅ Landed $landed commit$( (( landed == 1 )) || print -n s) from $branch on $start, removed $top and deleted $branch. Now in $dest." "$fgGreen"
+if (( unsigned )); then
+  pprint "⚠️ $start has $unsigned new unsigned commit$( (( unsigned == 1 )) || print -n s): the maintainer must run gresign before pushing it." "$fgYellow"
+fi

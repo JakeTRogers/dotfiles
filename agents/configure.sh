@@ -59,11 +59,14 @@ done
 # commit.gpgsign=false as a GIT_CONFIG_COUNT pair. Like omz/zshrc, the pair is
 # appended after any GIT_CONFIG_* pairs already in env, and env is left alone
 # when one of them is a commit.gpgsign key or the count is not a number.
+# A SessionStart hook puts the omz functions back on fpath, which the same
+# snapshot drops, so omz functions such as gwtland run in the Bash tool:
+#   https://code.claude.com/docs/en/hooks#persist-environment-variables
 # Claude Code writes to its user settings too, so merge into the file and keep
 # every other key, rather than link it.
 settings="${HOME}/.claude/settings.json"
 if ! command -v jq > /dev/null; then
-  echo "⚠️ jq is missing; not adding the worktree hooks, attribution or env settings to ${settings}"
+  echo "⚠️ jq is missing; not adding the hooks, attribution or env settings to ${settings}"
   exit 0
 fi
 if [ ! -s "${settings}" ]; then
@@ -85,11 +88,12 @@ install -m 755 "${DOTFILES_LOCATION}"/agents/hooks/*.sh "${hooks_dir}"
 # shellcheck disable=SC2016
 merged="$(jq \
   --arg create '"$HOME"/.claude/hooks/dotfiles/worktree_create.sh' \
-  --arg remove '"$HOME"/.claude/hooks/dotfiles/worktree_remove.sh' '
+  --arg remove '"$HOME"/.claude/hooks/dotfiles/worktree_remove.sh' \
+  --arg start '"$HOME"/.claude/hooks/dotfiles/session_start.sh' '
   def ours($event; $script): .hooks[$event] = [
     (.hooks[$event] // [])[]
     | if .hooks then
-        .hooks |= map(select((.command // "") | test("/(agents/hooks|hooks/dotfiles)/worktree_(create|remove)\\.sh\\b") | not))
+        .hooks |= map(select((.command // "") | test("/(agents/hooks|hooks/dotfiles)/(worktree_create|worktree_remove|session_start)\\.sh\\b") | not))
       else . end
     | select(.hooks != [])
   ] + [{hooks: [{type: "command", command: $script}]}];
@@ -104,6 +108,7 @@ merged="$(jq \
       end;
   ours("WorktreeCreate"; $create)
   | ours("WorktreeRemove"; $remove)
+  | ours("SessionStart"; $start)
   | .attribution = {commit: "", pr: ""}
   | .env = (.env // {} | if type == "object" then unsigned else . end)
   ' <<< "${current}")"

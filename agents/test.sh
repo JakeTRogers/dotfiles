@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Check the agents Tool's Claude Code worktree hooks, its Configure step and
-# its bin/dotfiles run. Pre-commit does not run this; run it by hand from the
+# Check the agents Tool's Claude Code hooks, its Configure step and its
+# bin/dotfiles run. Pre-commit does not run this; run it by hand from the
 # Checkout after changing agents/ or bin/dotfiles:
 #
 #   agents/test.sh
 #
 # Pipes the JSON Claude Code sends into each hook, in throwaway repos, and runs
-# the Configure step against a throwaway HOME. Needs git and jq.
+# the Configure step against a throwaway HOME. Needs git, jq and zsh.
 
 set -euo pipefail
 
@@ -18,6 +18,7 @@ unset $(git rev-parse --local-env-vars)
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 create="${here}/hooks/worktree_create.sh"
 remove="${here}/hooks/worktree_remove.sh"
+start="${here}/hooks/session_start.sh"
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "${work}"' EXIT
@@ -178,6 +179,107 @@ else
 fi
 
 ###
+# SessionStart
+###
+# A home whose omz functions directory links to this Checkout's, as
+# omz/configure.sh makes it, with a quote in its path
+start_home="${work}/Jake's start home"
+functions_dir="${start_home}/.oh-my-zsh/custom/functions"
+mkdir -p "${functions_dir%/*}"
+ln -s "${here%/*}/omz/functions" "${functions_dir}"
+env_file="${work}/claude_env"
+
+# run_start HOME: run the hook as Claude Code does, appending to env_file, with
+# ZSH and ZSH_CUSTOM unset as in a shell that did not export them
+run_start() {
+  jq -n '{session_id: "s", transcript_path: "/t.jsonl", cwd: "/", hook_event_name: "SessionStart", source: "startup"}' |
+    env -u ZSH -u ZSH_CUSTOM HOME="${1}" CLAUDE_ENV_FILE="${env_file}" "${start}"
+}
+
+# The Bash tool's shell: the snapshot's autoload stubs, then the env file, then
+# the command. Stubs only, like the snapshot: the functions need fpath to load.
+stub_shell() {
+  zsh -f -c "gwtland () { builtin autoload -XUz }
+pprint () { builtin autoload -XUz }
+source ${env_file@Q}
+${1}" 2>&1
+}
+
+echo 'export OTHER=1' >"${env_file}"
+if ! out="$(run_start "${start_home}" 2>"${work}/err")" || [ -n "${out}" ] || [ -s "${work}/err" ]; then
+  fail "SessionStart hook failed or printed something: ${out} $(cat "${work}/err")"
+elif [ "$(head -n 1 "${env_file}")" != 'export OTHER=1' ] || [ "$(wc -l <"${env_file}")" -ne 2 ]; then
+  fail "SessionStart hook did not append one line to the env file: $(cat "${env_file}")"
+else
+  pass "SessionStart hook appends one line to the env file, silently"
+fi
+run_start "${start_home}"
+if [ "$(wc -l <"${env_file}")" -ne 2 ]; then
+  fail "SessionStart hook appended its line again on a second run: $(cat "${env_file}")"
+else
+  pass "SessionStart hook does not append its line twice"
+fi
+
+# The stubs load from the functions directory: gwtland's help, and pprint
+# printing plain text, since the snapshot has no colour variables
+if ! out="$(stub_shell 'gwtland --help')" || [[ "${out}" != 'Usage: gwtland '* ]]; then
+  fail "gwtland --help after the env file: ${out}"
+else
+  pass "gwtland --help works from an autoload stub after the env file"
+fi
+if out="$(stub_shell 'gwtland --bogus')" || [ "${out}" != "🔴 gwtland: unknown option: --bogus
+Run 'gwtland --help' for usage." ]; then
+  fail "gwtland --bogus after the env file did not fail through pprint in plain text: ${out}"
+else
+  pass "pprint loads from its stub and prints plain text without colour variables"
+fi
+
+# Sourcing the env file again leaves the functions directory first on fpath,
+# and on it once
+if ! out="$(stub_shell "source ${env_file@Q}; print -rl -- \"\${fpath[@]}\"")" ||
+  [ "$(head -n 1 <<<"${out}")" != "${functions_dir}" ] ||
+  [ "$(grep -cxF -- "${functions_dir}" <<<"${out}")" -ne 1 ]; then
+  fail "fpath after sourcing the env file twice: ${out}"
+else
+  pass "sourcing the env file twice puts the functions directory on fpath once"
+fi
+
+# bash and sh source the env file without an error, and keep its other lines.
+# sh may be bash, so try a stricter POSIX shell too when there is one.
+shells=(bash sh)
+command -v dash >/dev/null && shells+=(dash)
+command -v busybox >/dev/null && shells+=('busybox sh')
+for shell in "${shells[@]}"; do
+  read -ra cmd <<<"${shell}"
+  if ! out="$("${cmd[@]}" -c ". ${env_file@Q} && printf '%s|%s' \"\${OTHER-}\" \"\${FPATH-}\"" 2>&1)" ||
+    [ "${out}" != '1|' ]; then
+    fail "${shell} sourcing the env file: ${out}"
+  else
+    pass "${shell} sources the env file harmlessly"
+  fi
+done
+
+# No functions directory, as in a Dev container without the omz Tool, or no
+# env file: nothing written, nothing printed, exit 0
+mkdir "${work}/bare_home"
+: >"${env_file}"
+if ! out="$(run_start "${work}/bare_home" 2>&1)" || [ -n "${out}" ] || [ -s "${env_file}" ]; then
+  fail "SessionStart hook without a functions directory: ${out} $(cat "${env_file}")"
+else
+  pass "SessionStart hook writes nothing without a functions directory"
+fi
+if ! out="$(env -u CLAUDE_ENV_FILE HOME="${start_home}" "${start}" </dev/null 2>&1)" || [ -n "${out}" ]; then
+  fail "SessionStart hook without CLAUDE_ENV_FILE: ${out}"
+else
+  pass "SessionStart hook does nothing without CLAUDE_ENV_FILE"
+fi
+if ! out="$(HOME="${start_home}" CLAUDE_ENV_FILE="${work}/missing/env" "${start}" </dev/null 2>&1)" || [ -n "${out}" ]; then
+  fail "SessionStart hook with an env file it cannot write: ${out}"
+else
+  pass "SessionStart hook exits 0 silently when it cannot write the env file"
+fi
+
+###
 # Configure step: copy the instruction file
 ###
 configure() {
@@ -271,6 +373,7 @@ cat >"${work}/home/.claude/settings.json" <<'EOF'
   "permissions": {"allow": ["Bash(git status)"]},
   "hooks": {
     "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}],
+    "SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "echo hello"}]}],
     "WorktreeRemove": [
       {"hooks": [{"type": "command", "command": "'/old/checkout/agents/hooks/worktree_remove.sh'"}]},
       {"hooks": [{"type": "command", "command": "'/older/checkout/agents/hooks/worktree_remove.sh'"}, {"type": "command", "command": "echo cleanup"}]}
@@ -282,18 +385,25 @@ cat >"${work}/home/.claude/settings.json" <<'EOF'
 }
 EOF
 # The expected result, written out by hand: other keys kept, including
-# worktree.baseRef and env's own variables, a stale entry from an old Checkout
-# path replaced, commit and PR attribution turned off, and commits unsigned
+# worktree.baseRef, env's own variables and the user's own SessionStart hook, a
+# stale entry from an old Checkout path replaced, commit and PR attribution
+# turned off, and commits unsigned
 # shellcheck disable=SC2016
 create_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_create.sh'
 # shellcheck disable=SC2016
 remove_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_remove.sh'
+# shellcheck disable=SC2016
+start_cmd='\"$HOME\"/.claude/hooks/dotfiles/session_start.sh'
 expected="$(jq -S . <<EOF
 {
   "model": "opus",
   "permissions": {"allow": ["Bash(git status)"]},
   "hooks": {
     "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}],
+    "SessionStart": [
+      {"matcher": "startup", "hooks": [{"type": "command", "command": "echo hello"}]},
+      {"hooks": [{"type": "command", "command": "${start_cmd}"}]}
+    ],
     "WorktreeCreate": [{"hooks": [{"type": "command", "command": "${create_cmd}"}]}],
     "WorktreeRemove": [
       {"hooks": [{"type": "command", "command": "echo cleanup"}]},
@@ -325,11 +435,12 @@ other_home="${work}/Jake's other home"
 mkdir "${other_home}"
 cp -R "${work}/home/.claude" "${other_home}"
 hooks_ok=1
-for hook in create remove; do
-  command="$(jq -r --arg event "Worktree${hook^}" '.hooks[$event][-1].hooks[0].command' "${other_home}/.claude/settings.json")"
+for hook in WorktreeCreate:worktree_create WorktreeRemove:worktree_remove SessionStart:session_start; do
+  command="$(jq -r --arg event "${hook%%:*}" '.hooks[$event][-1].hooks[0].command' "${other_home}/.claude/settings.json")"
+  hook="${hook#*:}"
   path="$(HOME="${other_home}" sh -c "printf '%s\n' ${command}")"
-  if [ "${path}" != "${other_home}/.claude/hooks/dotfiles/worktree_${hook}.sh" ] || [ ! -x "${path}" ] ||
-    ! cmp -s "${path}" "${here}/hooks/worktree_${hook}.sh"; then
+  if [ "${path}" != "${other_home}/.claude/hooks/dotfiles/${hook}.sh" ] || [ ! -x "${path}" ] ||
+    ! cmp -s "${path}" "${here}/hooks/${hook}.sh"; then
     fail "${hook} hook command does not lead to its script in another home: '${path}'"
     hooks_ok=0
   fi
@@ -339,7 +450,7 @@ done
 # No settings file yet: the Configure step creates one
 rm "${work}/home/.claude/settings.json"
 if configure >"${work}/out" 2>&1 &&
-  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
+  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
   pass "Configure step creates a missing settings file"
 else
   fail "Configure step did not create the settings file: $(cat "${work}/out")"

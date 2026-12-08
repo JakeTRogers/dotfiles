@@ -49,7 +49,7 @@ as a shell function in `omz/*.zsh` or `fzf/*.zsh` instead of `functions/`.
 
 ### Core Configuration Files
 
-- **`zshrc`** - Main Zsh configuration file, symlinked to `~/.zshrc`
+- **`zshrc`** - Main Zsh configuration file, symlinked to `~/.zshrc`. In an agent shell, one with `AI_AGENT` set, it sets `GIT_PAGER` and `GH_PAGER` to `cat`, since no agent presses a key to leave a pager, and makes commits unsigned for `gresign` to sign later; `-S` and `--gpg-sign` still sign
 - **`p10k.zsh`** - Powerlevel10k theme configuration, symlinked to `~/.p10k.zsh`
 - **`checkout_reminder.zsh`** - Sourced by `zshrc` at shell start. On the Checkout's default branch, it prints one line naming the command to run when the Checkout is behind origin or has changed since `install.sh` last ran. It never waits on the network: a background fetch runs at most once a day
 - **`variables.zsh`** - Shell variables, symlinked to `$ZSH_CUSTOM/variables.zsh`
@@ -91,6 +91,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`grias`** - `git rebase --interactive --autosquash` from the Rewrite boundary (the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the rebase starts at the root commit)
 - **`gswt`** - Fuzzy-select a linked worktree and `cd` into it
 - **`gundo`** - Undo the last commit (soft reset, keeps changes staged); on a branch's first commit, deletes the branch ref instead, which leaves the changes staged
+- **`gwtland`** - Land the branch of the linked worktree you are in on the branch it started from (its upstream when that is a local branch, as the worktree hooks set it, or the branch given): rebase it there unsigned, keeping `fixup!` commits for `gresign`, fast-forward the start branch, `cd` out, then remove the worktree and delete the branch (`--dry-run` supported); refuses, changing nothing, in the main worktree, with uncommitted or untracked files, or with a rebase, merge, cherry-pick or revert in progress, and a rebase that conflicts is left for you to finish
 - **`install_it`** - Use Linux `install` to install binaries in `/usr/local/bin`
 - **`install_kubectl`** - Install or upgrade kubectl to a specific version (checksum-verified)
 - **`joincsv`** - Join two CSV files by their first column
@@ -112,7 +113,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the third argument of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -134,7 +135,7 @@ order. Its commit-first picker (no file arguments) remains newest-first.
 Mixed standard Git Tab completions and branch/tag lists keep their existing
 behavior. Rebase execution order is unchanged.
 
-Generated/vendored completions: `_bat`, `_fd`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
+Generated/vendored completions: `_bat`, `_fd`, `_just`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
 
 #### `scripts/`
 

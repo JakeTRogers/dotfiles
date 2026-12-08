@@ -4,10 +4,10 @@
 
 ## Commits
 
-The maintainer GPG-signs every commit, and history stays linear. Make every commit **unsigned**: pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`). The maintainer's `gresign` signs them later.
+The maintainer GPG-signs every commit, and history stays linear. Every commit you make is **unsigned**, and the maintainer's `gresign` signs them later. Agent shells commit unsigned on their own: Claude Code through its settings' `env`, others through the dotfiles zshrc. When `git config commit.gpgsign` reports `true`, pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`).
 
 - New changes: leave staging and committing to the maintainer, and hand over the `git add` commands and message from the `conventional-commit` skill. In a worktree, stage and commit them yourself (see Worktrees).
-- A correction to a commit already on the branch: commit it as an unsigned fixup, `git -c commit.gpgsign=false commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.
+- A correction to a commit already on the branch: commit it as an unsigned fixup, `git commit --fixup=<sha>`, and leave the autosquash to `gresign`. To change its message too, write the `amend!` fixup's message file yourself, since `--fixup=amend:` refuses `-F`: the line `amend! <target's subject>`, a blank line, then the complete new message. Commit it with `-F`, adding `--allow-empty` when nothing is staged.
 - An amend or reword the maintainer asks for outside a worktree: hand over the command from the `conventional-commit` skill, which opens their editor on the drafted message.
 - Write each commit message with the `conventional-commit` skill.
 - Pushing, tags and pull requests belong to the maintainer. When a skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.
@@ -17,7 +17,6 @@ The maintainer GPG-signs every commit, and history stays linear. Make every comm
 
 Work in the current checkout unless the task needs a worktree. When it does:
 
-- Create it at `<repo root>/.worktrees/<name>`, on a new branch from the current branch. Give any subagent its absolute path.
+- Create it at `<repo root>/.worktrees/<name>`, on a new branch that tracks the current branch: `git worktree add -b <name> --track <path> <current branch>`. Claude Code's worktree hooks do this for you. Give any subagent its absolute path.
 - The branch is local scratch: commit there freely, unsigned.
-- To land it, rebase it (unsigned) onto the tip of the start branch, then fast-forward the start branch: `git merge --ff-only <branch>` where the start branch is checked out, otherwise `git fetch . <branch>:<start branch>`.
-- Then remove the worktree and delete its branch.
+- To land it, run `gwtland` from inside the worktree. It rebases the branch onto the start branch, fast-forwards the start branch, then removes the worktree and deletes the branch. If it stops, follow its message.

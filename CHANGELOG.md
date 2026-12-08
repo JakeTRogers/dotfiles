@@ -1,3 +1,17 @@
+## v4.7.0 (2026-12-07)
+
+### Feature
+
+- **just**: add just as a Full mode Tool
+- **agents**: land worktrees with gwtland
+- **omz**: add gwtland to land a worktree branch on its start branch
+- **agents**: make Claude Code commit unsigned
+- **omz**: make agent shells commit unsigned
+
+### Fix
+
+- **agents**: load omz functions in Claude Code's Bash tool
+
 ## v4.6.2 (2026-12-07)
 
 ### Fix

@@ -39,7 +39,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
-  - getRelease, bat, fd, fzf, ripgrep and delta install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies with sudo, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - getRelease, bat, fd, fzf, ripgrep and delta (and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies with sudo, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p`, `git add -p`, `git blame` and `git grep`
   - Linked to `delta.gitconfig` next to the XDG git config, which [git/gitconfig](git/gitconfig) includes when the file exists, so a machine without the link keeps `less -F -X` as its pager. It uses the same Tokyo Night theme as bat
@@ -50,7 +50,9 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
 - agents - one set of global instructions for coding agents, in [agents/instructions.md](agents/instructions.md)
   - Copied to [Claude Code](https://code.claude.com/docs/en/memory)'s `~/.claude/CLAUDE.md` and to [Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/add-custom-instructions)'s `~/.copilot/copilot-instructions.md`, which the Copilot CLI and VS Code both read. They are copies, not links, so they also work in a Dev container that bind mounts the Host's `~/.claude` and `~/.copilot`. Edit `agents/instructions.md` and run `install.sh` again to change them. Each run overwrites a copy that still starts with the "Managed by dotfiles" line, and replaces a link left by an earlier version; anything else already at either path, another symlink included, is left alone, with a warning
   - [Claude Code worktree hooks](agents/hooks/), copied to `~/.claude/hooks/dotfiles/` and merged into `~/.claude/settings.json` with every other key kept, so each worktree Claude Code creates (`claude --worktree`, the `EnterWorktree` tool, subagents with `isolation: worktree`) lands at `<repo root>/.worktrees/<name>` on a new branch `<name>` from the current HEAD, tracking the branch it started from. Removing one keeps it, with its branch, while it has uncommitted or untracked changes, and deletes its branch only once that branch is merged into the branch it started from; otherwise the branch is kept and named
+  - A Claude Code SessionStart hook, copied and merged the same way, that puts the omz functions directory back on `fpath` for every command the Bash tool runs. That tool sources a snapshot of the shell that keeps each omz function as an autoload stub but drops `fpath`, so without the hook every omz function, `gwtland` included, fails with "function definition file not found". The hook appends one line, guarded to change nothing outside zsh, to the file Claude Code names in `CLAUDE_ENV_FILE`, and writes nothing when `$ZSH_CUSTOM/functions` does not exist, as in a Dev container without the omz Tool
   - Commit and pull request attribution turned off in the same `~/.claude/settings.json` (`attribution.commit` and `attribution.pr` set to empty strings), so Claude Code adds no trailer or footer
+  - Unsigned commits for Claude Code, through `commit.gpgsign=false` as a `GIT_CONFIG_COUNT` pair in the same file's `env`, since its Bash tool does not keep what zshrc exports. The pair goes after any `GIT_CONFIG_*` pairs already there, and `env` is left alone when one of them sets `commit.gpgsign`
 
 This repo also includes a [PowerShell profile for Linux](powershell/profile_linux.ps1), which is not installed by `install.sh`.
 
@@ -72,6 +74,8 @@ The following are only installed when using `./install.sh full`:
     - [tmux-sensible](https://github.com/tmux-plugins/tmux-sensible)
     - [tmux-yank](https://github.com/tmux-plugins/tmux-yank)
 - Vim configuration - `.vimrc` symlink, pathogen, and plugins (Minimal mode installs the vim package only)
+- [just](https://github.com/casey/just) - A command runner for project-specific recipes, installed by getRelease into `~/.local/bin`
+  - Its upstream zsh completion completes recipe names from the nearest `justfile`
 
 ## Installation
 
@@ -80,7 +84,7 @@ The installation process is handled by the `install.sh` script. It has 2 Install
 - `./install.sh` - without any arguments, it runs Minimal mode, intended for Dev containers and Lab servers, including:
   - curl, less, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
-  - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins)
+  - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
 
 Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied and its Install mode in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, or has changed since `install.sh` last ran. It checks origin with a background fetch at most once a day.
 
@@ -89,7 +93,7 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 
 ## Git identity
 
-Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
+Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell, which turns signing off through `GIT_CONFIG_COUNT`: Claude Code's Bash tool gets it from the agents Tool's `env` in `~/.claude/settings.json`, and a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, from [omz/zshrc](omz/zshrc). `gresign` signs those commits later. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
 
 ```ini
 [user]

@@ -18,8 +18,12 @@ for c in getRelease bat fd fzf rg delta; do
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
 TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
-if [ "$mode" != full ]; then
+if [ "$mode" = full ]; then
+  # just is a Full mode Tool that getRelease installs, so it belongs there too
+  test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }
+else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
+  if command -v just; then echo "Minimal mode installed just"; exit 1; fi
   zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"
   if printf '%s\n' "$zsh_stderr" | grep -i tmux; then echo "zsh startup warned about tmux"; exit 1; fi
   # Minimal mode has no nvim, so Git must open vim rather than a missing editor

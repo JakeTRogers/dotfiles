@@ -1,0 +1,20 @@
+#compdef gwtland
+
+# Completion for "gwtland" - land a linked worktree's branch on the branch it
+# started from, then remove the worktree. The start branch is a local branch
+# other than the current one.
+function _gwtland() {
+  local current
+  local -a branches
+
+  if git rev-parse --git-dir >/dev/null 2>&1; then
+    current=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+    branches=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)"})
+    branches=("${(@)branches:#$current}")
+  fi
+
+  _arguments -s -S \
+    '(-n --dry-run)'{-n,--dry-run}'[Check everything and print the plan, then stop]' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '1:start branch:compadd -a branches'
+}

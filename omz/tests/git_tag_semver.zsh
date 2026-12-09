@@ -16,3 +16,106 @@ expect "git_tag_semver completes HEAD and newest-first hashes on the first call"
        print -rl -- "${(@P)argv[-1]}"
      }
      _git_tag_semver' | cut -d: -f1)"
+
+# In a commitizen repo the versions come from .cz.yaml on origin's default
+# branch, and each goes on the commit that brought it in. _czt_fixture builds
+# that history on the bare $cz_up, as GitHub would after three pull requests:
+#   R1  version 0.1.0, never tagged, older than the newest tag
+#   R2  version 1.0.0, tagged v1.0.0
+#   M1  merges a feature and the bump to 1.1.0
+#   M2  merges the bump to 1.1.1
+#   M3  merges a docs change, no bump
+# $cz_w is a clone made at R2, left on a branch of its own: nothing in it knows
+# about the merges until git_tag_semver fetches.
+local cz_up cz_w cz_seed
+local fake_gpg="$sandbox/fake-gpg"
+# git signs through gpg.program and wants SIG_CREATED on its status fd
+printf '#!/bin/sh\nprintf "\\n[GNUPG:] SIG_CREATED D 1 8 00 0 X\\n" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\nfake\\n-----END PGP SIGNATURE-----\\n"\n' > "$fake_gpg"
+chmod +x "$fake_gpg"
+_czt_fixture() {  # _czt_fixture <name>: a fresh copy of that history in $sandbox/<name>
+  cz_up="$sandbox/$1/up.git" cz_w="$sandbox/$1/w" cz_seed="$sandbox/$1/seed"
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    set -e
+    _cz_yaml() { printf -- '---\ncommitizen:\n  name: cz_conventional_commits\n  tag_format: v$version\n  version: %s\n  version_scheme: semver\n' "$1" > .cz.yaml }
+    _pr() {  # _pr <branch> <version or ""> : a branch off main, merged with a merge commit
+      git checkout -qb "$1" main
+      print "$1" > "$1.txt"; git add -A; git commit -qm "feat: $1"
+      if [[ -n $2 ]]; then _cz_yaml "$2"; git add -A; git commit -qm "bump: version $2"; fi
+      git checkout -q main
+      git merge -q --no-ff "$1" -m "Merge pull request from $1"
+    }
+    git init -q --bare -b main "$cz_up"
+    git init -q -b main "$cz_seed"
+    cd "$cz_seed"
+    _fixture_identity "$cz_seed"
+    git remote add origin "$cz_up"
+    _cz_yaml 0.1.0; git add -A; git commit -qm R1
+    _cz_yaml 1.0.0; git add -A; git commit -qm R2
+    git tag -a v1.0.0 -m v1.0.0
+    git push -q origin main v1.0.0
+    git clone -q "$cz_up" "$cz_w"
+    _fixture_identity "$cz_w"
+    git -C "$cz_w" checkout -qb work
+    _pr a 1.1.0
+    _pr b 1.1.1
+    _pr c ''
+    git push -q origin main
+  ) >"$setup_log" 2>&1 || _fixture_failed "commitizen repo"
+}
+_czt() {  # $1 = snippet; its combined output, run in $cz_w with no ambient git config
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gpg.program GIT_CONFIG_VALUE_0="$fake_gpg"
+    TESTCWD="$cz_w" _isolated "$1" 2>&1
+  )
+}
+_origin_tag() {  # the commit tag $1 names on origin, or "missing"
+  git -C "$cz_up" rev-parse --verify --quiet "refs/tags/$1^{commit}" || print missing
+}
+_seed_rev() { git -C "$cz_seed" rev-parse "$1" }
+local cz_out cz_rc
+
+_czt_fixture backfill
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags a commitizen repo's versions and pushes them" 0 "$cz_rc"
+[[ $cz_rc == 0 ]] || print -r -- "$cz_out" | sed 's/^/       /'
+expect "git_tag_semver tags the newest version on the merge that brought it in, not the tip" \
+  "$(_seed_rev main~1)" "$(_origin_tag v1.1.1)"
+expect "git_tag_semver backfills an older untagged version on its own merge" \
+  "$(_seed_rev main~2)" "$(_origin_tag v1.1.0)"
+expect "git_tag_semver leaves versions older than the newest tag alone" \
+  missing "$(_origin_tag v0.1.0)"
+expect "git_tag_semver leaves no globals behind" '' \
+  "$(export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+     TESTCWD="$cz_w" _leak_diff 'git_tag_semver --dry-run')"
+
+_czt_fixture one
+cz_out="$(_czt "git_tag_semver $(_seed_rev main~2) --yes")"; cz_rc=$?
+expect "git_tag_semver given a commit tags the version it brought in" \
+  "0 $(_seed_rev main~2) missing" "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1)"
+cz_out="$(_czt "git_tag_semver $(_seed_rev main) --yes")"; cz_rc=$?
+expect "git_tag_semver refuses a commit that brought in no version" \
+  "1 missing" "$cz_rc $(_origin_tag v1.1.1)"
+
+# A single-branch clone of another branch never fetches the default branch,
+# whose remote-tracking ref stays wherever the clone left it
+_czt_fixture single
+_fixture_git -C "$cz_w" config remote.origin.fetch '+refs/heads/feature/*:refs/remotes/origin/feature/*'
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver fetches the default branch that a single-branch clone leaves out" \
+  "0 $(_seed_rev main~1)" "$cz_rc $(_origin_tag v1.1.1)"
+
+# An empty origin has no default branch, but major/minor/patch needs none
+cz_up="$sandbox/empty/up.git" cz_w="$sandbox/empty/w"
+_fixture_git init -q --bare -b main "$cz_up"
+_root_repo "$cz_w" 1
+_fixture_git -C "$cz_w" remote add origin "$cz_up"
+cz_out="$(_czt 'git_tag_semver patch --yes')"; cz_rc=$?
+expect "git_tag_semver tags and pushes the first version to an empty origin" \
+  "0 $(git -C "$cz_w" rev-parse HEAD)" "$cz_rc $(_origin_tag 0.0.1)"
+
+_czt_fixture side
+cz_out="$(_czt "git_tag_semver $(_seed_rev a) --yes")"; cz_rc=$?
+expect "git_tag_semver refuses a pull request's bump commit, which is off the first-parent history" \
+  "1 missing" "$cz_rc $(_origin_tag v1.1.0)"

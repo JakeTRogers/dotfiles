@@ -181,7 +181,8 @@ with paths to check only those.
 
 - **Declare every variable `local`.** Autoloaded functions run in the caller's scope, so an
   undeclared name becomes a global that outlives the command. The check snapshots the shell's
-  namespace, runs the function, and diffs.
+  namespace, runs a code path listed in the test, and diffs. It never runs a function it has
+  no case for, so add a leak case when a new function has logic past its `--help` guard.
 - **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
   (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
   The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.

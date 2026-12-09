@@ -46,12 +46,15 @@ repos:
         # `zsh -n` above only parses. This runs the functions: it catches
         # variables leaked into the caller's shell, source patterns that are
         # always wrong, and regressions in the shared helpers' behaviour.
-        # Its unit checks also start a shell on zshrc, so zshrc triggers it too,
-        # and they run fzf-git.sh's previews with the Shared Git config and the
-        # delta Tool's, so those trigger it as well.
+        # Its unit checks also start a shell on zshrc, and check the --no-sort
+        # this repo added to fzf-git.sh's history pickers, so those trigger it too.
         language: system
         entry: bin/zsh_function_test
-        files: ^(omz/functions/[^/]+|omz/zshrc|omz/checkout_reminder\.zsh|fzf/fzf-git\.sh|git/(gitconfig|configure\.sh)|delta/(gitconfig|configure\.sh))$
+        # The unit checks run on every invocation whatever the files, so the
+        # parallel batches pre-commit would otherwise start (one per CPU on
+        # --all-files) each repeat the whole suite at once.
+        require_serial: true
+        files: ^(omz/functions/[^/]+|omz/zshrc|omz/checkout_reminder\.zsh|fzf/fzf-git\.sh)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

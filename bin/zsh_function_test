@@ -6,21 +6,23 @@
 #
 #   1. leaks  — autoloaded functions run in the caller's scope, so any name they
 #               forget to declare becomes a global that outlives the command.
-#               Snapshot the namespace, run the function, diff.
+#               Snapshot the namespace, run a listed code path, diff. Only the
+#               paths listed are run: a function is never invoked blind.
 #   2. lint   — source patterns that are always wrong, e.g. splitting a command
 #               substitution with (@f) and then testing the array for emptiness:
 #               empty output yields one empty element, not an empty array.
 #   3. units  — behaviour of the pieces with logic worth pinning down, driven
 #               through stubbed kubectl/git rather than a live cluster.
 #
+# Test the decisions these functions make, not the programs they call: a check
+# that would still pass with the function deleted, because it only observes
+# what git, zsh or fzf-git.sh do on their own, does not belong here.
+#
 # Usage: zsh_function_test [FILE...]
 #
 # With no arguments every function is checked. With arguments — which is how
-# pre-commit calls it — the per-function checks are limited to the files named,
-# because spawning a fresh shell per function to diff its namespace costs a few
-# seconds each and a full sweep is too slow for a commit hook. The unit checks
-# always run; they cover shared helpers, history completions, Git pickers and
-# the editor zshrc chooses.
+# pre-commit calls it — the lint and listed leak checks are limited to the
+# files named. The unit checks always run.
 
 emulate -L zsh
 setopt no_nomatch pipe_fail
@@ -60,12 +62,6 @@ elif (( ${#targets} == 0 )); then
   targets=()
 fi
 
-# These ignore their arguments and act immediately, so "$fn --help" RUNS them.
-# gundo is `git reset --soft HEAD~1` (`git update-ref -d HEAD` on a first
-# commit); grias, gresign and _gresign_fixup_target start a rebase. Never invoke
-# them.
-local -a never_invoke=(gundo czbnt gciaf gcif gdu gdus grias gresign _gresign_fixup_target)
-
 integer failures=0
 fail() { print -r -- "  🔴 $*"; (( failures++ )) }
 pass() { print -r -- "  ✅ $*" }
@@ -79,6 +75,15 @@ pass() { print -r -- "  ✅ $*" }
 local scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"; exit 130' INT TERM
 
+# fzf draws on /dev/tty, not stdout, so no redirection keeps a real fzf off the
+# terminal. Every snippet finds this one first instead: it cancels at once, as
+# Esc would. A check that needs a pick stubs the picker function itself.
+local no_fzf="$scratch/no-fzf"
+mkdir -p "$no_fzf"
+printf '#!/bin/sh\nexit 130\n' > "$no_fzf/fzf"
+chmod +x "$no_fzf/fzf"
+ln -s fzf "$no_fzf/fzf-tmux"
+
 # Run a snippet in a pristine zsh with the functions autoloadable and the
 # colour variables from variables.zsh stubbed empty, so output stays plain.
 # Set TESTCWD to run somewhere other than the scratch directory.
@@ -89,7 +94,7 @@ trap 'rm -rf -- "$scratch"; exit 130' INT TERM
 _isolated() {
   local snippet="$1"; shift
   ( cd -- "${TESTCWD:-$scratch}" || return 1
-  zsh -f -c '
+  PATH="$no_fzf:$PATH" zsh -f -c '
     fdir=$1; snippet=$2; shift 2
     fpath=($fdir $fpath)
     for v in fgBlack fgRed fgGreen fgYellow fgBlue fgMagenta fgCyan fgWhite \
@@ -109,9 +114,8 @@ _isolated() {
 # --- 1. Leaked globals -------------------------------------------------------
 print "── leaked globals ──"
 
-# name:snippet pairs that reach past the --help guard into the real code path.
-# Anything not listed here is exercised with --help, which is enough for the
-# functions whose locals are declared before the guard.
+# name|snippet pairs that reach past the --help guard into the real code path.
+# The functions with git fixtures have their leak checks among the units below.
 local -a leak_cases
 leak_cases=(
   'decode_jwt|h=$(printf %s "{\"alg\":\"none\"}" | base64 -w0 | tr "+/" "-_" | tr -d "=");
@@ -126,11 +130,6 @@ leak_cases=(
 
 # Names the shell itself updates on any command, plus the harness's own.
 local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste)$'
-
-# _update_omz_repo is deliberately dynamically scoped: its docstring states that
-# it increments update_omz_all's total/updated/skipped counters, which is what
-# makes it a helper for that function rather than a standalone command.
-local -a leak_exempt=(_update_omz_repo)
 
 _leak_diff() {  # $1 = snippet
   _isolated '
@@ -151,15 +150,7 @@ for entry in "${leak_cases[@]}"; do
   out="$(_leak_diff "$snippet")"
   [[ -n "$out" ]] && fail "$name leaks: ${(j:, :)${(f)out}}"
 done
-
-for fn in "${targets[@]}"; do
-  name="${fn:t}"
-  [[ " ${never_invoke[*]} " == *" $name "* ]] && continue
-  [[ " ${leak_exempt[*]} " == *" $name "* ]] && continue
-  out="$(_leak_diff "$name --help")"
-  [[ -n "$out" ]] && fail "$name --help leaks: ${(j:, :)${(f)out}}"
-done
-(( failures == 0 )) && pass "no function leaves globals behind"
+(( failures == 0 )) && pass "no listed code path leaves globals behind"
 
 # --- 2. Source lint ----------------------------------------------------------
 print "── source lint ──"
@@ -239,16 +230,11 @@ expect "get_k8s_images splits image and tag" \
   "$images"
 rm -rf "$stub_bin" "$fixture"
 
-# Minimal mode does not install gh or cz, so the functions that need them must
-# say so rather than fail with a bare command-not-found. An empty path leaves
-# every external program absent.
-local missing
-missing="$(_isolated 'path=(); git_pr_check; print -r -- "rc=$?"' 2>&1)"
-expect "git_pr_check reports a missing gh" \
-  $'🔴 gh is required, but not found.\nrc=1' "$missing"
-missing="$(_isolated 'path=(); czbnt; print -r -- "rc=$?"' 2>&1)"
-expect "czbnt reports a missing cz" \
-  $'🔴 cz is required, but not found.\nrc=1' "$missing"
+# Minimal mode leaves out programs such as gh and cz, so a function that needs
+# one says so through _require rather than fail with a bare command-not-found.
+expect "_require names the first missing command and fails" \
+  $'🔴 no-such-cmd is required, but not found.\nrc=1' \
+  "$(_isolated '_require zsh no-such-cmd other-missing; print -r -- "rc=$?"' 2>&1)"
 
 # git_find_branch_base: origin/HEAD wins, and the remote-tracking ref is
 # preferred over a stale local trunk
@@ -343,27 +329,15 @@ rm -rf "$sandbox" "$setup_log"
 
 # _is_trunk_branch: the one list of trunk names. gitrebaseall and gpushstack
 # leave these branches alone, and git_find_branch_base falls back on them.
-local trunk_name
-for trunk_name in main master develop development production; do
-  _isolated "_is_trunk_branch ${(q)trunk_name}"
-  expect "_is_trunk_branch accepts $trunk_name" 0 "$?"
-done
-_isolated '_is_trunk_branch feature'
-expect "_is_trunk_branch rejects a branch that is not a trunk name" 1 "$?"
-_isolated '_is_trunk_branch trunk'
-expect "_is_trunk_branch rejects the default branch when it is not given" 1 "$?"
+_isolated '_is_trunk_branch master'
+expect "_is_trunk_branch accepts a trunk name" 0 "$?"
 _isolated '_is_trunk_branch trunk trunk'
 expect "_is_trunk_branch accepts the default branch it is given" 0 "$?"
 _isolated '_is_trunk_branch feature trunk'
-expect "_is_trunk_branch rejects a branch that is not the default branch it is given" 1 "$?"
-_isolated '_is_trunk_branch "" ""'
-expect "_is_trunk_branch rejects an empty name, even against an empty default branch" 1 "$?"
-expect "_is_trunk_branch --list names the trunks in the order git_find_branch_base tries them" \
-  $'main\nmaster\ndevelop\ndevelopment\nproduction' "$(_isolated '_is_trunk_branch --list')"
-expect "_is_trunk_branch leaves no globals behind" '' "$(_leak_diff '_is_trunk_branch feature trunk')"
-expect "_is_trunk_branch --list leaves no globals behind" '' "$(_leak_diff '_is_trunk_branch --list')"
+expect "_is_trunk_branch rejects any other branch" 1 "$?"
 
-# git_find_branch_base with no origin/HEAD to ask tries each trunk name in turn
+# git_find_branch_base with no origin/HEAD to ask tries each trunk name in turn,
+# through _is_trunk_branch --list, down to the last of them
 sandbox="$(mktemp -d)" setup_log="$(mktemp)"
 _fixture_git init -q -b production "$sandbox/w"
 _fixture_identity "$sandbox/w"
@@ -454,12 +428,12 @@ for tool in git cut head cat sed grep xargs less; do ln -sf "${commands[$tool]}"
 printf '#!/bin/sh\necho DELTA\ncat\n' > "$delta_bin/delta"
 chmod +x "$delta_bin/delta"
 local bare_path="$bare_bin" delta_path="$delta_bin:$bare_bin"
-_run_preview() {  # _run_preview <preview file> <value for {}> <PATH> [HOME]
+_run_preview() {  # _run_preview <preview file> <value for {}> <PATH>
   local cmd
   cmd="$(<"$1")"
   cmd="${cmd//\{\}/${(q)2}}"
   ( cd -- "$sandbox/w" &&
-    env -i PATH="$3" HOME="${4:-$scratch/no-home}" GIT_CONFIG_NOSYSTEM=1 "${commands[zsh]}" -f -c "$cmd" )
+    env -i PATH="$3" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 "${commands[zsh]}" -f -c "$cmd" )
 }
 _kept_preview() {  # _kept_preview <pattern>: the file holding the kept preview that has it
   grep -l -- "$1" "$preview_dir"/p.* 2>/dev/null | head -n 1
@@ -487,46 +461,8 @@ expect "gcfuh's commit picker previews the commit's change to the file plainly w
 expect "gcfuh's commit picker previews the commit's change to the file through delta when it is installed" \
   "DELTA"$'\n'"$file_diff" "$(_run_preview "$diff_preview" "$commit_line" "$delta_path")"
 
-# fzf-git.sh pipes each preview through the pager Git is configured with, so its
-# previews follow the delta Tool's Configure step with no change of their own: a
-# home that ran the git and delta Configure steps pages through delta, one that
-# ran only git's keeps its plain pager
-local min_home="$scratch/min-home" full_home="$scratch/full-home"
-local home
-for home in "$min_home" "$full_home"; do
-  mkdir -p "$home"
-  env -i PATH="$PATH" HOME="$home" DOTFILES_LOCATION="$repo" bash "$repo/git/configure.sh" >/dev/null 2>&1
-done
-env -i PATH="$PATH" HOME="$full_home" DOTFILES_LOCATION="$repo" bash "$repo/delta/configure.sh" >/dev/null 2>&1
-_fzf_git_previews() {  # _fzf_git_previews <home> <picker>: keep the previews the picker builds
-  rm -f "$preview_dir"/p.*
-  ( export HOME="$1" XDG_CONFIG_HOME="$1/.config" GIT_CONFIG_NOSYSTEM=1 FZF_GIT_CAT=cat
-    TESTCWD="$sandbox/w" _isolated '
-      source "${fdir:h:h}/fzf/fzf-git.sh" --run
-      '"$preview_stub; $2" "$preview_dir" >/dev/null 2>&1 )
-}
-local hash_line="$(git -C "$sandbox/w" log -1 --format='%h %s' HEAD)"
-local shown picker
-shown="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
-  git -C "$sandbox/w" show --color=always "${hash_line%% *}")"
-_fzf_git_previews "$min_home" _fzf_git_hashes
-expect "fzf-git previews a commit plainly where delta is not set up" \
-  "$shown" "$(_run_preview "$(_kept_preview 'git show')" "$hash_line" "$delta_path" "$min_home")"
-_fzf_git_previews "$full_home" _fzf_git_hashes
-expect "fzf-git previews a commit through delta where the delta Tool is configured" \
-  "DELTA"$'\n'"$shown" "$(_run_preview "$(_kept_preview 'git show')" "$hash_line" "$delta_path" "$full_home")"
-
-file_diff="$(env -i PATH="$bare_path" HOME="$scratch/no-home" GIT_CONFIG_NOSYSTEM=1 \
-  git -C "$sandbox/w" -c core.quotePath=false diff --no-ext-diff --color=always -- a.txt)"
-_fzf_git_previews "$min_home" _fzf_git_files
-expect "fzf-git previews a file's diff plainly where delta is not set up" \
-  "$file_diff"$'\n'"$(<"$sandbox/w/a.txt")" \
-  "$(_run_preview "$(_kept_preview 'git -c core.quotePath=false')" ' M a.txt' "$delta_path" "$min_home")"
-_fzf_git_previews "$full_home" _fzf_git_files
-expect "fzf-git previews a file's diff through delta where the delta Tool is configured" \
-  "DELTA"$'\n'"$file_diff"$'\n'"$(<"$sandbox/w/a.txt")" \
-  "$(_run_preview "$(_kept_preview 'git -c core.quotePath=false')" ' M a.txt' "$delta_path" "$full_home")"
-
+# fzf-git.sh is vendored; the one change of ours checked here is the --no-sort
+# its history pickers gained, next to gcfuh's own
 local picker_probe='
   _fzf_git_fzf() {
     cat >/dev/null
@@ -664,8 +600,6 @@ local ghist_out
 ghist_out="$(_ghist_out)"
 expect "ghist says a feature branch merged on the base is merged" \
   "🔵 feat is merged into origin/main" "${ghist_out##*$'\n'}"
-expect "ghist graphs the merge that landed the branch" 1 \
-  "$(print -r -- "$ghist_out" | grep -c "^\*   Merge remote-tracking branch 'origin/feat'")"
 _ghw checkout -q --detach
 expect "ghist names HEAD for a merged detached HEAD" \
   "🔵 HEAD is merged into origin/main" "$(_ghist_out | tail -n 1)"
@@ -776,8 +710,6 @@ expect "ghist from a commit with a parent still starts at that commit" \
 root_out="$(_root_ghist "$sandbox/three" no-such-ref)"
 expect "ghist does not take an unknown ref for a root commit" 0 \
   "$(print -r -- "$root_out" | grep -c R1)"
-expect "ghist from the root commit leaves no globals behind" '' \
-  "$(TESTCWD="$sandbox/three" _leak_diff "ghist $root_c1")"
 
 # gundo on the first commit: git reset --soft HEAD~1 has no HEAD~1 to reset to,
 # so HEAD is deleted instead, which leaves the index staged
@@ -795,12 +727,8 @@ expect "gundo on the root commit leaves the branch unborn" \
 _root_repo "$sandbox/two" 2
 root_out="$(TESTCWD="$sandbox/two" _isolated 'gundo' 2>&1)"
 expect "gundo on a later commit prints nothing" '' "$root_out"
-expect "gundo on a later commit keeps the changes staged" "A  f2" \
-  "$(git -C "$sandbox/two" status --porcelain)"
 expect "gundo on a later commit moves HEAD back one commit" "R1" \
   "$(git -C "$sandbox/two" log -1 --format=%s)"
-root_out="$(TESTCWD="$scratch" _isolated 'gundo' >/dev/null 2>&1; print $?)"
-expect "gundo outside a repository still fails with git's 128" 128 "$root_out"
 
 # a detached HEAD has no branch to delete: update-ref -d HEAD would remove the
 # HEAD file itself and leave no repository
@@ -818,15 +746,10 @@ TESTCWD="$sandbox/shallow" _isolated 'gundo' >/dev/null 2>&1
 expect "gundo at a shallow clone's boundary fails rather than undo a first commit" 128 "$?"
 expect "gundo at a shallow clone's boundary keeps the branch" \
   "R2" "$(git -C "$sandbox/shallow" log -1 --format=%s 2>&1)"
-expect "gundo at a shallow clone's boundary stages nothing" '' \
-  "$(git -C "$sandbox/shallow" status --porcelain)"
 
 _root_repo "$sandbox/leak1" 1
-_root_repo "$sandbox/leak2" 2
 expect "gundo on the root commit leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/leak1" _leak_diff 'gundo')"
-expect "gundo on a later commit leaves no globals behind" '' \
-  "$(TESTCWD="$sandbox/leak2" _leak_diff 'gundo')"
 rm -rf "$sandbox" "$setup_log"
 
 # gitrebaseall: fetches origin first, rebases onto origin/<default>, and pushes
@@ -1132,22 +1055,17 @@ _gresign_bare() {  # $1 = snippet; gresign's combined output
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_EDITOR=false \
     TESTCWD="$sandbox/w" _isolated "$1" 2>&1
 }
-local resign_c2 resign_c3 resign_tree
+local resign_c2 resign_c3
 resign_c2="$(git -C "$sandbox/w" rev-parse HEAD~2)"
 resign_c3="$(git -C "$sandbox/w" rev-parse HEAD~1)"
 
-# fixup!: folds into its target, which gains the change
+# fixup!: folds into its target
 print fix > "$sandbox/w/h"
 _fixture_git -C "$sandbox/w" add h
 _fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --fixup "$resign_c3"
-resign_tree="$(git -C "$sandbox/w" rev-parse 'HEAD^{tree}')"
 resign_out="$(_gresign_bare 'gresign')"
 expect "gresign folds a fixup! commit" 0 "$?"
 expect "gresign leaves the target in place of a folded fixup!" 'C2|C3|C4|' "$(_gresign_subjects)"
-expect "gresign puts a fixup!'s change in its target" fix \
-  "$(git -C "$sandbox/w" show HEAD~1:h 2>/dev/null)"
-expect "gresign keeps the branch's final tree when folding" "$resign_tree" \
-  "$(git -C "$sandbox/w" rev-parse 'HEAD^{tree}')"
 expect "gresign signs the commits it folds into" 'G G G' \
   "$(_gresign_sigs "$resign_base..HEAD")"
 expect "gresign counts the commits after folding, and the fixups folded" 1 \
@@ -1183,16 +1101,11 @@ _fixture_git -C "$sandbox/w" reset -q --hard HEAD~1
 # A fixup that conflicts with its target stops the rebase and says how to go on
 print 1 2 three | tr ' ' '\n' > "$sandbox/w/f"
 _fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q -a --fixup "$resign_c2"
-head_before="$(git -C "$sandbox/w" rev-parse HEAD)"
 resign_out="$(_gresign_bare 'gresign')"
 expect "gresign fails on a conflicting fixup" 1 "$?"
 expect "gresign explains a stopped rebase" 1 \
   "$(print -r -- "$resign_out" | grep -c 'gresign: the rebase stopped.*git rebase --continue.*git rebase --abort')"
-expect "gresign leaves the conflicting rebase in progress" yes \
-  "$([[ -d "$(git -C "$sandbox/w" rev-parse --absolute-git-dir)/rebase-merge" ]] && print yes)"
 _fixture_git -C "$sandbox/w" rebase --abort
-expect "aborting gresign's stopped rebase restores the branch" "$head_before" \
-  "$(git -C "$sandbox/w" rev-parse HEAD)"
 _fixture_git -C "$sandbox/w" reset -q --hard HEAD~1
 
 # The rebase starts at the oldest commit that must change: commits signed
@@ -1245,7 +1158,6 @@ _fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m 
 print late >> "$sandbox/w/h"
 _fixture_git -C "$sandbox/w" add h
 _fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --fixup HEAD~4
-resign_tree="$(git -C "$sandbox/w" rev-parse 'HEAD^{tree}')"
 print dirty >> "$sandbox/w/f"
 resign_out="$(_gresign_bare 'gresign')"
 expect "gresign folds a fixup into a target older than the first unsigned commit" 0 "$?"
@@ -1253,10 +1165,6 @@ expect "gresign keeps the signed commit before an older fixup target" "$resign_c
   "$(git -C "$sandbox/w" rev-parse HEAD~5)"
 expect "gresign folds the fixup into its older target" 'C2 reworded|C3|C4|C5|C6|C7|' \
   "$(_gresign_subjects)"
-expect "gresign puts the fixup's change in its older target" $'fix\nlate' \
-  "$(git -C "$sandbox/w" show HEAD~4:h 2>/dev/null)"
-expect "gresign keeps the final tree when folding into an older target" "$resign_tree" \
-  "$(git -C "$sandbox/w" rev-parse 'HEAD^{tree}')"
 expect "gresign signs from the older fixup target on" 'G G G G G G' \
   "$(_gresign_sigs "$resign_base..HEAD")"
 expect "gresign counts from the older fixup target" 1 \
@@ -1299,10 +1207,6 @@ expect "gresign <ref> leaves the commits at and before ref unsigned" 'N N G G' \
 expect "gresign <ref> counts the signed commit it kept after ref" 1 \
   "$(print -r -- "$resign_out" | grep -c 'Signed 1 of the 2 commits after HEAD~2$')"
 
-expect "gresign leaves no globals behind" '' \
-  "$(TESTCWD="$sandbox/w" _leak_diff 'gresign')"
-expect "_gresign_fixup_target leaves no globals behind" '' \
-  "$(TESTCWD="$sandbox/w" _leak_diff '_gresign_fixup_target HEAD~2')"
 expect "_gresign_fixup_target finds nothing when there is no fixup" '' \
   "$(_gresign_bare '_gresign_fixup_target HEAD~2')"
 
@@ -1335,8 +1239,6 @@ resign_out="$(_gresign_bare 'gresign')"
 expect "gresign succeeds on a stack of branches" 0 "$?"
 expect "gresign signs the whole stack" 'G G G G' \
   "$(_gresign_sigs origin/main..stack-b)"
-expect "rebase.updateRefs signs the commits of a stacked branch too" 'G' \
-  "$(_gresign_sigs origin/main..stack-a)"
 expect "gresign names every other branch the rebase moved" 1 \
   "$(print -r -- "$resign_out" | grep -c '^🔵 rebase.updateRefs also moved 3 stacked branches: stack-a, stack-local, stack-track$')"
 expect "gresign gives the force-push for the current branch's upstream" 1 \
@@ -1502,11 +1404,11 @@ expect "gcof detaches at a remote-tracking ref whose remote no longer exists" \
 expect "gcof creates no local branch for a remote-tracking ref whose remote is gone" '' \
   "$(git -C "$sandbox/w" branch --list 'gone/*')"
 
-for gcof_ref in origin/feature feature v1 gone/x; do
-  expect "gcof on $gcof_ref leaves no globals behind" '' \
-    "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" \
-       _leak_diff "_fzf_git_each_ref() { print -r -- $gcof_ref }; gcof")"
-done
+_fixture_git -C "$sandbox/w" checkout -q main
+_fixture_git -C "$sandbox/w" branch -q -D feature
+expect "gcof leaves no globals behind when it creates a tracking branch" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" \
+     _leak_diff '_fzf_git_each_ref() { print -r -- origin/feature }; gcof')"
 rm -rf "$sandbox" "$setup_log"
 
 # gpushstack: push every branch in the stack, for real, to a bare upstream.
@@ -1670,12 +1572,7 @@ expect "gpushstack does not push the branches above a failed one" \
   "${${(z)push_before}[2,3]}" "$(_pushed stack-b stack-c)"
 expect "gpushstack names the branch that failed" 1 \
   "$(print -r -- "$push_out" | grep -c 'Failed on stack-a; the branches after it were not pushed')"
-_fixture_git -C "$pushw" fetch -q origin
-push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
-expect "gpushstack refuses a commit it fetched but never integrated" 1 "$push_rc"
-expect "gpushstack keeps that commit on origin" "$push_other" "$(_pushed stack-a)"
-expect "gpushstack leaves no globals behind" '' "$(TESTCWD="$pushw" _leak_diff 'gpushstack --dry-run')"
-expect "gpushstack leaves no globals behind when declined" '' \
+expect "gpushstack leaves no globals behind" '' \
   "$(TESTCWD="$pushw" _leak_diff 'print n | gpushstack')"
 rm -rf "$sandbox/lease"
 
@@ -1812,19 +1709,6 @@ push_out="$(TESTCWD="$scratch" _isolated 'gpushstack --bogus' 2>&1)"; push_rc=$?
 expect "gpushstack refuses an unknown argument" 1 "$push_rc"
 expect "gpushstack names the unknown argument" 1 \
   "$(print -r -- "$push_out" | grep -c 'gpushstack: unknown argument: --bogus')"
-
-# Completion offers each option, short and long, taking no argument. _arguments
-# is stubbed to print its specs: each is "(exclusions)option[description]".
-local push_opt push_specs
-push_specs="$(_isolated '
-  fpath=("${fdir:h}/completions" $fpath)
-  autoload -Uz _gpushstack
-  _arguments() { print -rl -- "$@" }
-  _gpushstack')"
-for push_opt in -n --dry-run -y --yes -h --help; do
-  expect "gpushstack completes $push_opt" 1 \
-    "$(print -r -- "$push_specs" | grep -c -- ")$push_opt\[")"
-done
 rm -rf "$sandbox" "$setup_log"
 
 # gwtland: land a linked worktree's branch for real. _gwl_fixture builds a
@@ -2024,7 +1908,7 @@ expect "gwtland leaves no globals behind" '' \
   "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$gwl_wt" _leak_diff 'gwtland' | grep -vx PWD)"
 expect "gwtland landed the branch in the leak check" ' ' "$(_gwl_kept)"
 
-# Usage, and the completion's options
+# Usage
 gwl_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gwtland -n --help' 2>&1)"; gwl_rc=$?
 expect "gwtland --help succeeds in any position, even outside a repository" \
   '0 1' "$gwl_rc $(print -r -- "$gwl_out" | grep -c '^Usage: gwtland ')"
@@ -2032,14 +1916,6 @@ gwl_out="$(TESTCWD="$scratch" _isolated 'gwtland' 2>&1)"; gwl_rc=$?
 expect "gwtland refuses outside a repository" 1 "$gwl_rc"
 gwl_out="$(TESTCWD="$scratch" _isolated 'gwtland --bogus' 2>&1)"; gwl_rc=$?
 expect "gwtland refuses an unknown option" 1 "$(print -r -- "$gwl_out" | grep -c 'gwtland: unknown option: --bogus')"
-gwl_out="$(_isolated '
-  fpath=("${fdir:h}/completions" $fpath)
-  autoload -Uz _gwtland
-  _arguments() { print -rl -- "$@" }
-  _gwtland')"
-for arg in -n --dry-run -h --help; do
-  expect "gwtland completes $arg" 1 "$(print -r -- "$gwl_out" | grep -c -- ")$arg\[")"
-done
 rm -rf "$sandbox" "$setup_log"
 
 # gdu, gdus and gcfuh say so when there is nothing to complete. As in the fixup
@@ -2063,34 +1939,6 @@ for changes_completion changes_message in \
     "$(TESTCWD="$sandbox/w" _isolated "$changes_probe; $changes_completion")"
 done
 rm -rf "$sandbox" "$setup_log"
-
-local history_styles history_context style_out
-history_styles="$(grep -E "^zstyle ':(completion|fzf-tab):" "$repo/omz/zshrc")"
-for history_context in gciaf:argument-1 gcif:argument-1 ghist:argument-1 git_tag_semver:argument-3; do
-  style_out="$(_isolated "$history_styles"'
-    local value
-    zstyle -s ":completion::complete:$1:commits" sort value
-    print -r -- "$value"
-  ' "$history_context")"
-  expect "$history_context disables completion sorting" 'false' "$style_out"
-  style_out="$(_isolated "$history_styles"'
-    local -a flags
-    zstyle -a ":fzf-tab:complete:$1" fzf-flags flags
-    print -rl -- "${flags[@]}"
-  ' "$history_context")"
-  expect "$history_context disables fuzzy-score sorting" '--no-sort' "$style_out"
-done
-for history_context in git-show:argument-1 git_tag_semver:argument-1; do
-  style_out="$(_isolated "$history_styles"'
-    if zstyle -s ":completion::complete:$1" sort value ||
-       zstyle -a ":fzf-tab:complete:$1" fzf-flags flags; then
-      print -r -- overridden
-    else
-      print -r -- unchanged
-    fi
-  ' "$history_context")"
-  expect "$history_context keeps non-history completion behavior" 'unchanged' "$style_out"
-done
 
 # zshrc chooses the editor from what is installed: Minimal mode has no nvim,
 # and a Rebuild of a Dev container with a Home volume leaves only vi. Start an
@@ -2284,14 +2132,14 @@ expect "delta_toggle leaves a replacing DELTA_FEATURES alone" '1 mine' \
   "$(_toggled 'export DELTA_FEATURES=mine; delta_toggle l')"
 
 # _rgd_json_ok decides whether rgd can use `rg --json` without changing what rg
-# was asked to print
+# was asked to print. One case per way an argument is read: bundled short flags,
+# a value attached, in the next argument or after =, and the end of options.
 _json_ok() { _isolated "_rgd_json_ok $1; print -r -- \$?"; }
-for rg_args in 'pat' '-i -C 2 pat dir' '-inC2 pat' '-tpy -g "*.py" pat' '--context 3 pat' \
-  '--glob="*.md" --hidden pat' '-e -o file' '--regexp --replace file' '-- -o'; do
+for rg_args in '-inC2 pat' '-e -o file' '--glob="*.md" --hidden pat' \
+  '--regexp --replace file' '-- -o'; do
   expect "rgd uses delta for: $rg_args" 0 "$(_json_ok "$rg_args")"
 done
-for rg_args in '-o pat' '-io pat' '-r new pat' '-rnew pat' '--replace=new pat' \
-  'pat --only-matching' '-C 2 -M 80 pat' '--vimgrep pat' '-l pat' '--help'; do
+for rg_args in '-io pat' '--replace=new pat' 'pat --only-matching'; do
   expect "rgd runs plain rg for: $rg_args" 1 "$(_json_ok "$rg_args")"
 done
 

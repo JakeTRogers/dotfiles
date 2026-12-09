@@ -22,10 +22,10 @@ repos:
     hooks:
       - id: shellcheck
         # shellcheck cannot parse zsh; zsh files are covered by the zsh-syntax hook.
-        # omz/{install,configure}.sh are zsh, fzf-git.sh is vendored, git-template
-        # hooks are pre-commit-generated shims
+        # omz/{install,configure}.sh are zsh, fzf-git.sh is vendored, and the
+        # git-template hooks listed are pre-commit-generated shims (post-merge is not)
         exclude_types: [ zsh ]
-        exclude: ^(omz/(install|configure)\.sh|fzf/fzf-git\.sh|git/git-template/hooks/.*)$
+        exclude: ^(omz/(install|configure)\.sh|fzf/fzf-git\.sh|git/git-template/hooks/(commit-msg|pre-commit|pre-push|prepare-commit-msg))$
   - repo: https://github.com/rhysd/actionlint
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:

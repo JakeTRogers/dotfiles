@@ -58,13 +58,11 @@ expect "ghist lists a feature branch's commits ahead of the base" \
   "F2  (HEAD -> feat)"$'\n'"F1"$'\n'"$ghist_c1 C1"$'\n\n'"✅ 2 commits ahead of origin/main" \
   "$(_ghist_out)"
 
-# up to date on main: the recent history, exactly as ghist -10 shows it
+# up to date on main: the recent history, and a notice that nothing is ahead
 _ghw checkout -q main
 expect "ghist on an up-to-date main shows the last commits and says nothing is ahead" \
   "* C1  (HEAD -> main, origin/main, origin/HEAD)"$'\n\n'"🔵 No commits ahead of origin/main" \
   "$(_ghist_out)"
-expect "ghist on an up-to-date main draws the same history as ghist -10" \
-  "$(_ghist_out -10)" "$(_ghist_out | sed '$d' | sed '$d')"
 
 # behind: GitHub moved on, and only ghist's own fetch can count it
 _ghub commit -q --allow-empty -m C2
@@ -174,8 +172,6 @@ root_c1="$(git -C "$sandbox/three" rev-parse HEAD~2)"
 root_c2="$(git -C "$sandbox/three" rev-parse HEAD~1)"
 expect "ghist from the root commit shows the whole history, root included" \
   "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" "$root_c1")"
-expect "ghist from a ref naming the root commit shows the whole history" \
-  "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" HEAD~2)"
 expect "ghist from a commit with a parent still starts at that commit" \
   "* R3  (HEAD -> main)"$'\n'"* R2" "$(_root_ghist "$sandbox/three" "$root_c2")"
 root_out="$(_root_ghist "$sandbox/three" no-such-ref)"

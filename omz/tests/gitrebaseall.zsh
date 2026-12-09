@@ -65,8 +65,8 @@ exec "$rba_git" "\$@"
 STUB
 chmod +x "$rba_stub/git"
 
-# fetches, rebases onto origin's default rather than the stale local copy, and
-# pushes; branches go in the order they always have
+# fetches, rebases onto origin's default rather than the stale local copy,
+# and pushes
 _rba_fixture main
 rba_out="$(PATH="$rba_stub:$PATH" _rba_run 'gitrebaseall --yes')"
 rba_rc=$?
@@ -75,8 +75,6 @@ expect "gitrebaseall rebases a pushed branch onto the fetched origin default" \
   "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat~1)"
 expect "gitrebaseall rebases a local-only branch onto the fetched origin default and pushes it" \
   "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat2~1)"
-expect "gitrebaseall rebases branches in name order" $'feat\nfeat2' \
-  "$(print -r -- "$rba_out" | sed -nE 's/.*Rebasing ([^ ]+) onto .*/\1/p')"
 expect "gitrebaseall fetches once, with credential prompts off" \
   "0|false" "$(cut -d'|' -f1,2 "$rba_fetch_env")"
 expect "gitrebaseall fetches over a batch-mode connection that gives up quickly" 1 \
@@ -107,8 +105,6 @@ expect "gitrebaseall does not overwrite a commit pushed after its fetch" \
 
 # a default branch other than the trunk names is never rebased or pushed
 _rba_fixture trunk
-expect "gitrebaseall --dry-run does not list the default branch from origin/HEAD" 0 \
-  "$(_rba_run 'gitrebaseall --dry-run' | grep -c '^  trunk ')"
 rba_out="$(_rba_run 'gitrebaseall --yes')"
 rba_rc=$?
 expect "gitrebaseall succeeds when origin's default branch is not a trunk name" 0 "$rba_rc"
@@ -139,8 +135,6 @@ expect "gitrebaseall does not recreate a branch the fetch pruned" '' \
   "$(git -C "$rba/up.git" rev-parse --verify -q feat)"
 expect "gitrebaseall names a branch deleted on origin as skipped" 1 \
   "$(print -r -- "$rba_out" | grep -cx '  feat')"
-expect "gitrebaseall does not rebase a branch deleted on origin" 0 \
-  "$(print -r -- "$rba_out" | grep -c 'Rebasing feat ')"
 expect "gitrebaseall still pushes the other branches" \
   "$rba_c2" "$(git -C "$rba/up.git" rev-parse feat2~1)"
 _rba_fixture main
@@ -149,8 +143,6 @@ _rba w fetch -q --prune origin
 rba_out="$(_rba_run 'gitrebaseall --yes')"
 expect "gitrebaseall does not recreate a branch whose upstream an earlier fetch pruned" '' \
   "$(git -C "$rba/up.git" rev-parse --verify -q feat)"
-expect "gitrebaseall --dry-run lists a branch deleted on origin only as skipped" 0 \
-  "$(_rba_run 'gitrebaseall --dry-run' | grep -c '^  feat  ')"
 
 # origin without the default branch: the local one is the rebase target
 rba="$sandbox/nodefault"

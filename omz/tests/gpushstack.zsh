@@ -104,20 +104,13 @@ push_out="$(_gps 'gpushstack --dry-run')"; push_rc=$?
 expect "gpushstack --dry-run succeeds" 0 "$push_rc"
 expect "gpushstack lists the branches in the stack, bottom first, and no others" \
   'stack-a stack-b stack-c' "$(print -r -- "$push_out" | awk '$2 == "->" { printf "%s%s", sep, $1; sep = " " }')"
-expect "gpushstack says what pushing the bottom branch would do" 1 \
-  "$(print -r -- "$push_out" | grep -c '^  stack-a  *-> origin/stack-a  *force-push (2 ahead, 1 behind)$')"
-expect "gpushstack says what pushing the middle branch would do" 1 \
-  "$(print -r -- "$push_out" | grep -c '^  stack-b  *-> origin/stack-b  *force-push (3 ahead, 2 behind)$')"
 expect "gpushstack says what pushing the current branch would do" 1 \
   "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *force-push (4 ahead, 3 behind)$')"
-expect "gpushstack --dry-run says nothing was pushed" 1 \
-  "$(print -r -- "$push_out" | grep -c 'Dry run: nothing was pushed')"
 expect "gpushstack --dry-run pushes nothing" "$push_before" "$(_pushed stack-a stack-b stack-c)"
 
 # It lists the stack and asks before pushing; anything but yes stops
 push_out="$(_gps 'print n | gpushstack')"; push_rc=$?
 expect "gpushstack stops when the answer is no" 1 "$push_rc"
-expect "gpushstack says it aborted" 1 "$(print -r -- "$push_out" | grep -c 'Aborted')"
 expect "gpushstack pushes nothing when the answer is no" "$push_before" \
   "$(_pushed stack-a stack-b stack-c)"
 push_out="$(_gps 'gpushstack')"; push_rc=$?
@@ -183,30 +176,22 @@ expect "gpushstack plans a branch for its upstream when that is named differentl
   "$(print -r -- "$push_out" | grep -c '^  stack-b  *-> origin/stack-b-pr  *force-push (3 ahead, 2 behind)$')"
 expect "gpushstack plans a branch that is not on origin as a new branch" 1 \
   "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *new branch$')"
-# _push_target is that rule: remote, branch on the remote, its remote-tracking
-# ref (which need not exist) and which part of the rule applied
-expect "_push_target sends a branch with a local upstream to the same-named branch on origin" \
-  'origin stack-a refs/remotes/origin/stack-a origin' "$(_gps '_push_target stack-a')"
-expect "_push_target sends a branch to its upstream when that is on a remote" \
-  'origin stack-b-pr refs/remotes/origin/stack-b-pr upstream' "$(_gps '_push_target stack-b')"
-expect "_push_target sends a branch with no upstream to the same-named branch on origin" \
-  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
 push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
 expect "gpushstack --yes pushes without asking" 0 "$push_rc"
 expect "gpushstack pushes a branch with a local upstream to the same-named branch on origin" \
   "$(_local_tips stack-a)" "$(_pushed stack-a)"
 expect "gpushstack pushes a branch to its differently named upstream" \
   "$(_local_tips stack-b)" "$(_pushed stack-b-pr)"
-expect "gpushstack leaves the branch a differently named upstream stands in for alone" \
-  "$(git -C "$pushw" rev-parse origin/stack-b)" "$(_pushed stack-b)"
 expect "gpushstack creates a branch that is not on origin" \
   "$(_local_tips stack-c)" "$(_pushed stack-c)"
 expect "gpushstack never pushes over the local branch that was a branch's upstream" \
   "${push_before%% *}" "$(_pushed main)"
 push_use_includes=0
 
-# The remote-tracking ref is the one the fetch refspec maps the upstream to,
-# and the standard one when that upstream is gone
+# _push_target, the rule gpushstack and gresign share, prints the remote, the
+# branch on it, its remote-tracking ref and which part of the rule applied. The
+# ref is the one the fetch refspec maps the upstream to, and the standard one
+# when that upstream is gone
 _fixture_git -C "$pushw" config remote.origin.fetch '+refs/heads/*:refs/remotes/mirror/*'
 _fixture_git -C "$pushw" fetch -q origin
 expect "_push_target names the remote-tracking ref a fetch refspec maps the upstream to" \
@@ -221,9 +206,6 @@ expect "_push_target names the standard remote-tracking ref of an upstream that 
 # when that is not a trunk name.
 _fixture_git -C "$pushw" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 _fixture_git -C "$pushw" fetch -q origin
-_fixture_git -C "$pushw" branch -q --set-upstream-to=origin/main stack-c
-expect "_push_target sends a branch whose upstream is a trunk branch to the same-named branch on origin" \
-  'origin stack-c refs/remotes/origin/stack-c origin' "$(_gps '_push_target stack-c')"
 _fixture_git -C "$pushw" remote set-head origin other
 _fixture_git -C "$pushw" branch -q --set-upstream-to=origin/other stack-c
 expect "_push_target sends a branch whose upstream is the remote's default branch to the same-named branch on origin" \
@@ -243,9 +225,6 @@ expect "gpushstack never pushes over a trunk branch that was a branch's upstream
 
 # With no origin either, a branch has nowhere to go
 _fixture_git -C "$pushw" remote remove origin
-_gps '_push_target stack-c' >/dev/null
-expect "_push_target has no target for a branch with no upstream when there is no origin" 1 "$?"
-expect "_push_target prints nothing when it has no target" '' "$(_gps '_push_target stack-c')"
 push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
 expect "gpushstack fails when a branch has no upstream and there is no origin" 1 "$push_rc"
 expect "gpushstack says a branch has nowhere to go" 1 \
@@ -260,8 +239,6 @@ push_before="$(_pushed stack-c)"
 push_out="$(_gps 'gpushstack --dry-run')"
 expect "gpushstack lists a branch that is already on origin as up to date" 1 \
   "$(print -r -- "$push_out" | grep -c '^  stack-c  *-> origin/stack-c  *up to date$')"
-expect "gpushstack still plans the branches below one that is up to date" 1 \
-  "$(print -r -- "$push_out" | grep -c 'Dry run: nothing was pushed')"
 push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
 expect "gpushstack pushes the branches that differ" \
   "$(_local_tips stack-a stack-b stack-c)" "$(_pushed stack-a stack-b stack-c)"

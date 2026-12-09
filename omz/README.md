@@ -143,6 +143,16 @@ Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` put
 
 - **`merge_kube_configs.zsh`** - Merge multiple kubeconfig files
 
+#### `tests/`
+
+One `<function>.zsh` per function with logic worth pinning down, run by
+`bin/zsh_function_test` through `tests/harness.zsh`, which defines the helpers they use and
+explains how to write one. A test file checks the decisions its function makes, not what git,
+zsh or a vendored script do on their own. A `# covers:` line in its first lines names the other
+files whose changes should run it, such as the completions it drives; the function itself, and
+every function or completion the covered files name, are found without one. Nothing here is
+installed.
+
 ## Sharp Edges
 
 A few commands are deliberately powerful — know what they do before running them:
@@ -165,6 +175,9 @@ shows the plan and stops, `--yes` skips the prompt for scripted use.
    symlink it (the `functions/` directory is a single symlink and needs no re-run)
 4. Add a bullet for it under [`functions/`](#functions) in this README
 5. The function will be automatically available after reloading Zsh
+6. If it has logic worth pinning down, add `tests/<name>.zsh` (see [`tests/`](#tests)); a
+   function with logic past its `--help` guard gets at least a check that it leaves no globals
+   behind (`expect "..." '' "$(_leak_diff '<name> ...')"`)
 
 Run `bin/cheatsheet_audit` to confirm steps 2 and 4 are satisfied; pre-commit runs it for you.
 
@@ -175,14 +188,14 @@ message rather than a bare command-not-found.
 
 ## Function Conventions
 
-`bin/zsh_function_test` enforces these on every commit, and `zsh -n` cannot: it runs the
-functions rather than just parsing them. Run it with no arguments to check everything, or
-with paths to check only those.
+`bin/zsh_function_test` enforces these on every commit, and `zsh -n` cannot. Run it with no
+arguments to check everything, or with paths to lint only those and run only the tests they
+affect.
 
 - **Declare every variable `local`.** Autoloaded functions run in the caller's scope, so an
-  undeclared name becomes a global that outlives the command. The check snapshots the shell's
-  namespace, runs a code path listed in the test, and diffs. It never runs a function it has
-  no case for, so add a leak case when a new function has logic past its `--help` guard.
+  undeclared name becomes a global that outlives the command. A test's `_leak_diff` snapshots
+  the shell's namespace, runs a code path, and diffs; functions are never run without a test
+  that calls them.
 - **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
   (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
   The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.

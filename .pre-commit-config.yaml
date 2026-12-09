@@ -43,18 +43,15 @@ repos:
         files: ^(omz/(functions|completions)/[^/]+|omz/zshrc|omz/(install|configure)\.sh|.*\.zsh)$
       - id: zsh-function-test
         name: zsh function correctness checks
-        # `zsh -n` above only parses. This runs the functions: it catches
-        # variables leaked into the caller's shell, source patterns that are
-        # always wrong, and regressions in the shared helpers' behaviour.
-        # Its unit checks also start a shell on zshrc, and check the --no-sort
-        # this repo added to fzf-git.sh's history pickers, so those trigger it too.
+        # `zsh -n` above only parses. This lints the functions and runs the
+        # omz/tests files that the changed files affect, which drive the
+        # functions, their completions, zshrc and fzf-git.sh's history pickers.
         language: system
         entry: bin/zsh_function_test
-        # The unit checks run on every invocation whatever the files, so the
-        # parallel batches pre-commit would otherwise start (one per CPU on
-        # --all-files) each repeat the whole suite at once.
+        # One run with every file: it picks the test files itself, and runs
+        # them side by side. pre-commit's own batches would each start a share.
         require_serial: true
-        files: ^(omz/functions/[^/]+|omz/zshrc|omz/checkout_reminder\.zsh|fzf/fzf-git\.sh)$
+        files: ^(omz/(functions|completions|tests)/[^/]+|omz/zshrc|omz/checkout_reminder\.zsh|fzf/fzf-git\.sh|bin/zsh_function_test)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

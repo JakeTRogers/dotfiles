@@ -2,23 +2,20 @@
 
 # Completion for the "git_tag_semver" command.
 function _git_tag_semver() {
-  local -a version_types
-  version_types=(
-    'major:Increment the major version (X.0.0)'
-    'minor:Increment the minor version (x.Y.0)'
-    'patch:Increment the patch version (x.y.Z)'
-  )
-
-  local -a float_options
-  float_options=(
-    'float:Create floating tags for major and minor versions'
-    '-:Skip floating tags'
-  )
-
   _arguments -s -S \
-    '1:version type:(($version_types))' \
-    '2::float option:(($float_options))' \
-    '3::commit:__git_tag_semver_commits'
+    '(- *)'{-h,--help}'[show help]' \
+    '--float[also move the floating major and minor tags]' \
+    '(-n --dry-run)'{-n,--dry-run}'[print the plan, then stop]' \
+    '(-y --yes)'{-y,--yes}'[skip the confirmation prompt]' \
+    '1::version part or commit:__git_tag_semver_first' \
+    '2::commit:__git_tag_semver_commits'
+}
+
+# A commitizen repo takes a commit first; any other repo takes the version part
+function __git_tag_semver_first() {
+  _alternative \
+    'parts:version part (not in a commitizen repo):((major\:"increment the major version (X.0.0)" minor\:"increment the minor version (x.Y.0)" patch\:"increment the patch version (x.y.Z)"))' \
+    'commits:commit:__git_tag_semver_commits'
 }
 
 # Helper function to show recent commits

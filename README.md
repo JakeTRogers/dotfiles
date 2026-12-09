@@ -7,6 +7,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [gitconfig](https://git-scm.com/book/en/v2/Customizing-Git-Git-Configuration) - shared settings, linked to `~/.config/git/config`; your identity lives in a per-machine `~/.gitconfig` (see [Git identity](#git-identity))
   - [.gitignore_global](https://git-scm.com/docs/gitignore)
   - [pre-commit hooks template](https://pre-commit.com/) - copied into new repositories so repo-local hook installs cannot modify the shared template
+  - A `post-merge` hook in the same template: after a pull on the default branch of a commitizen repo, it names `czt` when the version in `.cz.yaml` has no tag on that branch yet
 - [GnuPG](https://gnupg.org/)
   - [gpg-agent.conf](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html)
 - [Less](https://github.com/gwsw/less)

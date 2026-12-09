@@ -1,0 +1,175 @@
+#!/usr/bin/env zsh
+# Runs one test file from this directory: zsh -f harness.zsh <test file>
+#
+# bin/zsh_function_test calls this once per test file, each in a process of its
+# own, so the files share no state and can run side by side. It defines the
+# helpers below, sources the test file, and exits with the number of failed
+# checks (255 at most).
+#
+# A test file is named after the function it tests and checks behaviour through
+# _isolated. Its `# covers:` line names any other files whose changes should run
+# it, such as the completions it drives; the runner adds the function itself and
+# every function and completion that the covered files name. Test the decisions
+# a function makes, not the programs it calls: a check that would still pass
+# with the function deleted, because it only observes what git, zsh or
+# fzf-git.sh do on their own, does not belong here.
+
+emulate -L zsh
+setopt no_nomatch pipe_fail
+
+local test_file="${1:?usage: harness.zsh <test file>}"
+local repo="${0:A:h:h:h}"
+local functions_dir="$repo/omz/functions"
+
+integer failures=0
+fail() { print -r -- "  🔴 $*"; (( failures++ )) }
+pass() { print -r -- "  ✅ $*" }
+expect() {  # expect <label> <expected> <actual>
+  if [[ "$2" == "$3" ]]; then
+    pass "$1"
+  else
+    fail "$1"
+    print -r -- "       expected: $2"
+    print -r -- "       actual:   $3"
+  fi
+}
+
+# Functions run from a scratch directory, never the Checkout: many reach for
+# git. Cleaned up explicitly at the end rather than with an EXIT trap: zsh runs
+# an EXIT trap when a *subshell* exits too, and every check runs in one.
+local scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"; exit 130' INT TERM
+
+# fzf draws on /dev/tty, not stdout, so no redirection keeps a real fzf off the
+# terminal. Every snippet finds this one first instead: it cancels at once, as
+# Esc would. A check that needs a pick stubs the picker function itself.
+local no_fzf="$scratch/no-fzf"
+mkdir -p "$no_fzf"
+printf '#!/bin/sh\nexit 130\n' > "$no_fzf/fzf"
+chmod +x "$no_fzf/fzf"
+ln -s fzf "$no_fzf/fzf-tmux"
+
+# Run a snippet in a pristine zsh with the functions autoloadable and the
+# colour variables from variables.zsh stubbed empty, so output stays plain.
+# Set TESTCWD to run somewhere other than the scratch directory.
+#
+# stdin comes from /dev/null: the filter functions (_cheat_render, _cheat_fzf)
+# read their input from stdin, so invoking them with an inherited terminal makes
+# them block forever rather than fail.
+_isolated() {
+  local snippet="$1"; shift
+  ( cd -- "${TESTCWD:-$scratch}" || return 1
+  PATH="$no_fzf:$PATH" zsh -f -c '
+    fdir=$1; snippet=$2; shift 2
+    fpath=($fdir $fpath)
+    for v in fgBlack fgRed fgGreen fgYellow fgBlue fgMagenta fgCyan fgWhite \
+             fgPurple fgPink fgOrange fgDkGrey fgGrey fgLtGrey \
+             bgRed bgGreen bgYellow bgBlue \
+             txBold txHalf txUnderline txReverse txStandout txReset; do
+      typeset -g $v=""
+    done
+    typeset -g _FP_CONTAINER_FORMAT=$'"'"'{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'"'"'
+    typeset -g _FP_IMAGE_FORMAT=$'"'"'{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedSince}}\t{{.Size}}'"'"'
+    local fn
+    for fn in $(ls -- "$fdir"); do autoload -Uz -- "$fn"; done
+    eval "$snippet"
+  ' zsh "$functions_dir" "$snippet" "$@" < /dev/null )
+}
+
+# The globals a snippet leaves behind, one per line. Autoloaded functions run
+# in the caller's scope, so a name they forget to declare local outlives them.
+# Ignored: names the shell itself updates on any command, and _isolated's own.
+local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste)$'
+_leak_diff() {  # $1 = snippet
+  _isolated '
+    __before=$(typeset +g | sort)
+    { '"$1"' } >/dev/null 2>&1
+    __after=$(typeset +g | sort)
+    comm -13 <(print -r -- "$__before") <(print -r -- "$__after") |
+      sed "s/=.*//; s/'"'"'//g" | awk "{print \$NF}" | sort -u
+  ' 2>/dev/null | grep -vE "$ignore_re"
+}
+
+# --- Git fixtures ------------------------------------------------------------
+# Every fixture repo is built with the ambient global and system config
+# bypassed, so commit signing and hooks cannot get in the way. That also leaves
+# init.defaultBranch unset: name every branch explicitly. Setup output goes to
+# $setup_log, which a test file creates along with $sandbox.
+
+_fixture_git() {  # git as in a fixture's setup: no ambient config, output to its log
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git "$@" >>"$setup_log" 2>&1
+}
+_fixture_identity() {  # _fixture_identity <repo>: commit there as t, unsigned
+  _fixture_git -C "$1" config user.email t@t
+  _fixture_git -C "$1" config user.name t
+  _fixture_git -C "$1" config commit.gpgsign false
+}
+_fixture_failed() {  # _fixture_failed <name>: report a setup that failed, with its log
+  fail "$1 fixture setup failed"
+  sed 's/^/       /' "$setup_log"
+}
+
+# $1/w on feat (C3), branched from main (C1 C2) on the bare $1/up.git, whose
+# HEAD names main. The local main is left behind at C1, so only origin/main is
+# the real branch base.
+_fixture_feature_branch() {  # _fixture_feature_branch <dir>
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    set -e
+    git init -q --bare -b main "$1/up.git"
+    git clone -q "$1/up.git" "$1/w"
+    cd "$1/w" || exit 1
+    git config user.email t@t; git config user.name t; git config commit.gpgsign false
+    git checkout -q -b main
+    print 1 > f; git add -A; git commit -qm C1
+    print 2 >> f; git add -A; git commit -qm C2
+    git push -q -u origin main
+    git remote set-head origin main
+    git checkout -qb feat
+    print 3 >> f; git add -A; git commit -qm C3
+    git branch -f main HEAD~2
+  ) >>"$setup_log" 2>&1 || _fixture_failed "feature branch"
+}
+
+# $1/w on main with no remote and no tag: "feat: add a" (a.txt), "feat: add b"
+# (b.txt) and "feat: extend a", which changes a.txt's last line. The tree is
+# left dirty: a.txt changes a line from the first commit and one from the last,
+# b.txt one from the second, and new.txt is untracked.
+_fixture_default_branch() {  # _fixture_default_branch <dir>
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    set -e
+    git init -q -b main "$1/w"
+    cd "$1/w" || exit 1
+    git config user.email t@t; git config user.name t; git config commit.gpgsign false
+    printf 'a1\na2\na3\n' > a.txt; git add -A; git commit -qm "feat: add a"
+    printf 'b1\nb2\n' > b.txt;     git add -A; git commit -qm "feat: add b"
+    printf 'a1\na2\nA3\n' > a.txt; git add -A; git commit -qm "feat: extend a"
+    printf 'X1\na2\nX3\n' > a.txt
+    printf 'b1\nB2\n' > b.txt
+    print new > new.txt
+  ) >>"$setup_log" 2>&1 || _fixture_failed "default branch"
+}
+
+_root_repo() {  # _root_repo <dir> <n>: a fresh main of commits R1..Rn, each adding a file
+  local dir="$1" n
+  _fixture_git init -q -b main "$dir"
+  _fixture_identity "$dir"
+  for n in {1..$2}; do
+    print -r -- "$n" > "$dir/f$n"
+    _fixture_git -C "$dir" add -- "f$n"
+    _fixture_git -C "$dir" commit -qm "R$n"
+  done
+}
+
+# --- run ---------------------------------------------------------------------
+# Each test file builds its fixtures under $sandbox, logging their setup to
+# $setup_log; both go with the scratch directory.
+local sandbox="$scratch/sandbox" setup_log="$scratch/setup.log"
+mkdir -p "$sandbox"
+: > "$setup_log"
+
+print -r -- "── ${test_file:t:r} ──"
+source "$test_file"
+rm -rf -- "$scratch"
+exit $(( failures > 255 ? 255 : failures ))

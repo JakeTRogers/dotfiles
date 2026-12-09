@@ -66,7 +66,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`cheat`** - Searchable reference for every key binding, alias, and function below (see [Cheatsheet](#cheatsheet))
 - **`copipe`** - Pipe stdin or a file to the `copilot` CLI with a prompt
 - **`countdown`** - Timer countdown utility
-- **`czbnt`** - `cz bump`, then strip the semver tag it leaves on HEAD
+- **`czbnt`** - `cz bump`, then strip the semver tag it leaves on HEAD; once the pull request is merged, `czt` tags the merge
 - **`decode_cert`** - Decode SSL/TLS certificates
 - **`decode_jwt`** - Decode JWT tokens
 - **`delta_toggle`** - Switch a delta view on or off for the current shell: `l` line numbers, `s` side-by-side, `k` the `+`/`-` markers, `r` back to the config; with no argument, shows what is on
@@ -84,7 +84,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`git_delete_head_semver_tags`** - Delete local semver tags pointing at HEAD (e.g. the one `cz bump` creates)
 - **`git_find_branch_base`** - Find the base branch name or merge-base commit (main/master/develop/...)
 - **`git_pr_check`** - Check subdirectories for GitHub pull requests
-- **`git_tag_semver`** - Semantically tag a git repository with major/minor/patch versions
+- **`git_tag_semver`** (alias `czt`) - Tag release versions with signed tags and push them after showing the plan (`--dry-run` and `--yes` supported). In a commitizen repo, every version `cz bump` wrote on the default branch since its newest version tag is tagged on the commit that brought it in, usually the pull request's merge, so it works with `czbnt` and catches a forgotten tag; elsewhere it counts up `major`/`minor`/`patch` from the newest tag. A tag origin already has on another commit stops it; a local one origin lacks is pushed or moved. `--float` also moves the floating major and minor tags
 - **`gitrebaseall`** - ⚠ Fetch origin (no prompts, 30-second limit; a failed fetch stops the run), rebase every local branch onto `origin/<default>`, and push each with `--force-with-lease --force-if-includes`; the default branch and the trunk names are never rebased, and a branch deleted on origin is skipped rather than recreated (`--dry-run` supported)
 - **`gpushstack`** - ⚠ Push every local branch in the current stack (the branches between the Branch base and `HEAD`, as a rebase with `--update-refs` or `rebase.updateRefs`, off by default, moves them) with `--force-with-lease --force-if-includes`, to its upstream (never a local or trunk branch) or the same-named branch on origin; lists the branches and what each push would do, then asks (`--dry-run` and `--yes` supported); refuses on the default branch or another trunk branch, with a detached `HEAD`, or mid-rebase
 - **`gresign`** - Sign the commits after the Rewrite boundary, the same one `gcfuh` and `grias` use, or after a given ref, folding `fixup!`/`squash!`/`amend!` commits into their targets in the same pass (`--no-squash` signs only); the rewrite starts at the oldest unsigned commit or fixup target, so signed commits before it keep their SHAs, and a fully signed branch is left alone; refuses a range with merge commits; warns with the `git push --force-with-lease` command for every branch whose remote still has the old commits, including the stacked branches moved along with the current one when `rebase.updateRefs` is on (off by default); when one of those is a stacked branch, it also points to `gpushstack`, which pushes the whole stack in one go
@@ -115,7 +115,7 @@ deliberately have no file.
 
 Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
-Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the third argument of
+Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
 completion and fzf-tab, including when filtering: matches are not re-ranked by fuzzy
 score. `gciaf` and `gcif` exclude `fixup!` commits, and when nothing is in scope, as on
@@ -143,6 +143,16 @@ Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` put
 
 - **`merge_kube_configs.zsh`** - Merge multiple kubeconfig files
 
+#### `tests/`
+
+One `<function>.zsh` per function with logic worth pinning down, run by
+`bin/zsh_function_test` through `tests/harness.zsh`, which defines the helpers they use and
+explains how to write one. A test file checks the decisions its function makes, not what git,
+zsh or a vendored script do on their own. A `# covers:` line in its first lines names the other
+files whose changes should run it, such as the completions it drives; the function itself, and
+every function or completion the covered files name, are found without one. Nothing here is
+installed.
+
 ## Sharp Edges
 
 A few commands are deliberately powerful — know what they do before running them:
@@ -165,6 +175,9 @@ shows the plan and stops, `--yes` skips the prompt for scripted use.
    symlink it (the `functions/` directory is a single symlink and needs no re-run)
 4. Add a bullet for it under [`functions/`](#functions) in this README
 5. The function will be automatically available after reloading Zsh
+6. If it has logic worth pinning down, add `tests/<name>.zsh` (see [`tests/`](#tests)); a
+   function with logic past its `--help` guard gets at least a check that it leaves no globals
+   behind (`expect "..." '' "$(_leak_diff '<name> ...')"`)
 
 Run `bin/cheatsheet_audit` to confirm steps 2 and 4 are satisfied; pre-commit runs it for you.
 
@@ -175,13 +188,14 @@ message rather than a bare command-not-found.
 
 ## Function Conventions
 
-`bin/zsh_function_test` enforces these on every commit, and `zsh -n` cannot: it runs the
-functions rather than just parsing them. Run it with no arguments to check everything, or
-with paths to check only those.
+`bin/zsh_function_test` enforces these on every commit, and `zsh -n` cannot. Run it with no
+arguments to check everything, or with paths to lint only those and run only the tests they
+affect.
 
 - **Declare every variable `local`.** Autoloaded functions run in the caller's scope, so an
-  undeclared name becomes a global that outlives the command. The check snapshots the shell's
-  namespace, runs the function, and diffs.
+  undeclared name becomes a global that outlives the command. A test's `_leak_diff` snapshots
+  the shell's namespace, runs a code path, and diffs; functions are never run without a test
+  that calls them.
 - **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
   (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
   The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.

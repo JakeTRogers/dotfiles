@@ -1,3 +1,10 @@
+## v4.8.0 (2026-12-08)
+
+### Feature
+
+- **git**: remind to run czt after pulling an untagged version
+- **omz**: tag the versions cz bump wrote on their merges
+
 ## v4.7.0 (2026-12-07)
 
 ### Feature

@@ -1,4 +1,6 @@
 # general stuff
+# Tag and push the versions cz bump wrote on the default branch (git_tag_semver)
+alias czt='git_tag_semver'
 # Short-form DNS lookup honoring the search domain
 alias digg='dig +short +search '
 # Long listing

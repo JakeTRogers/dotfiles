@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Written by hand, not by pre-commit.
+#
+# czbnt bumps a pull request's version without tagging it, so the tag goes on
+# the merge after it lands. After a pull or merge on the default branch of a
+# commitizen repo, print one line naming czt when the version in .cz.yaml has
+# no tag on this branch yet. It reads only local refs, which a pull has just
+# updated, and never fails the merge.
+
+branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
+[ "$branch" = "${default#origin/}" ] || exit 0
+
+# The committed config, as czt reads it: a pull can keep a local edit to the
+# working tree's copy, naming a version no merged commit brought in
+config=
+for name in .cz.yaml cz.yaml; do
+  git cat-file -e "HEAD:$name" 2>/dev/null && { config=$name; break; }
+done
+[ -n "$config" ] || exit 0
+
+get() {  # get <key>: its value in the commitizen config, unquoted
+  git show "HEAD:$config" | awk -v k="$1" '$1 == k":" { v = $2; gsub(/["'\'']/, "", v); print v; exit }'
+}
+provider=$(get version_provider)
+[ -z "$provider" ] || [ "$provider" = commitizen ] || exit 0
+version=$(get version)
+[ -n "$version" ] || exit 0
+# Single quotes: these are commitizen's placeholders, not shell variables
+# shellcheck disable=SC2016
+{
+  format=$(get tag_format)
+  format=${format:-'$version'}
+  format=${format//'${version}'/'$version'}
+  tag=${format//'$version'/$version}
+}
+
+# A tag left on a bump commit that was later rebased is not on this branch
+git merge-base --is-ancestor "refs/tags/$tag" HEAD 2>/dev/null && exit 0
+echo "🏷️  $tag is not tagged on $branch yet: run czt to tag it and push it"
+exit 0

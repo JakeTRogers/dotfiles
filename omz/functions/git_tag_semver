@@ -1,70 +1,344 @@
 #######################################
-# git_tag_semver - Semantically tag a git repository
+# git_tag_semver - Tag and push release versions: the ones commitizen wrote on the default branch, or the next major/minor/patch
+# Arguments:
+#   major|minor|patch  Outside commitizen repos: the part of the version to increment
+#   commit             The commit to tag (default: every untagged version, or HEAD)
+#   --float            Also move the floating major and minor tags to the newest version
+#   -n, --dry-run      Print the plan, then stop
+#   -y, --yes          Skip the confirmation prompt
+#   -h, --help         Show help
+# Outputs:
+#   The tags and what happens to each, then progress
+# Returns:
+#   0 on success or when everything is already tagged, 1 on failure or if the user declined
 #######################################
 
 emulate -L zsh
-if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
-Usage: git_tag_semver <major | minor | patch> [float] [commit]
-Semantically tag a git repository.
 
-Arguments:
-  major|minor|patch  The part of the version to increment.
-  float              Optional. If provided, create floating tags for major and minor versions.
-  commit             The commit to tag. Defaults to HEAD if not provided.
+# [[ =~ ]] writes its capture variables into the enclosing scope unless
+# they are declared local first.
+local MATCH MBEGIN MEND
+local -a match mbegin mend
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols)" -s <<'EOF'
+Usage: git_tag_semver [major|minor|patch] [--float] [<commit>] [--dry-run] [--yes]
+Tag release versions with signed annotated tags and push them to origin. czt is an alias for it.
+
+In a commitizen repo (one with .cz.yaml or cz.yaml on the default branch), the versions come from what cz bump wrote there, so no major/minor/patch is given. origin is fetched, and every version that appeared on the default branch since its newest version tag is tagged on the commit that brought it in: the merge of its pull request, or the squash or rebased commit. That runs from any branch or worktree and covers a version someone forgot to tag. Given a commit, only the version that commit brought in is tagged.
+
+In any other repo, give major, minor or patch: the next version is counted up from the newest semver tag, and HEAD or the given commit is tagged.
+
+The tags are listed with what happens to each, and you are asked before anything is tagged or pushed. A tag that origin already has on another commit stops the run, changing nothing. A local tag that origin lacks is pushed when it is on the right commit, and moved when it is not, as the tag cz bump left on a bump commit that was later rebased.
+
+--float also points the floating major and minor tags (v4 and v4.7 for v4.7.0) at the newest version, and force-pushes them; on its own, once that version is tagged, it moves only them. Without an origin, tags are created locally only.
+
+Options:
+  --float        Also move the floating major and minor tags
+  -n, --dry-run  Print the plan, then stop
+  -y, --yes      Skip the confirmation prompt
+  -h, --help     Show this help
+
+The older positional form still works: git_tag_semver <major|minor|patch> [float|-] [commit]
 
 Examples:
-  bump the patch version, no floating tags
-    git_tag_semver patch
-  bump the minor version, with floating tags
-    git_tag_semver minor float
-  bump the major version, without floating tags on commit 123abc
-    git_tag_semver major - 123abc
+  After merging a pull request bumped with czbnt, tag what is new
+    czt
+  Tag the version one merge brought in
+    git_tag_semver 1a2b3c4
+  Outside commitizen, bump the minor version, with floating tags
+    git_tag_semver minor --float
 EOF
   return 0
 fi
 
-git fetch --tags                                 # Fetch tags from remote before calculating latest tag
-local latest_tag=$(git tag -l | grep -E '^v?([0-9]+\.){2}[0-9]+$' | sort -V | tail -n 1)
-latest_tag=${latest_tag:-0.0.0}                  # Set default tag if no tags are found
-local prefix=''                                  # Default to no prefix
-[[ $latest_tag == v* ]] && prefix='v'            # enable version prefix
-latest_tag=${latest_tag#v}                       # Remove 'v' prefix for version incrementing
+local arg kind commit commit_arg response def cfg rev v p name prefix suffix tag_format provider latest action line
+local newest newest_rev float_tag refs
+# The action for a tag already where it belongs: listed, but neither tagged nor pushed
+local done_action="already tagged"
+local get_key='$1 == k":" { v = $2; gsub(/["'"'"']/, "", v); print v; exit }'
+local semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+local -a revs versions targets names actions exclude refspecs parts pending
+local -A remote_tag seen heads
+integer float=0 dry_run=0 assume_yes=0 has_origin=0 i width=0
 
-pprint "🔵 Latest tag: $latest_tag" "$fgBlue"
-local major=$(echo $latest_tag | cut -d. -f1)
-local minor=$(echo $latest_tag | cut -d. -f2)
-local patch=$(echo $latest_tag | cut -d. -f3)
-case $1 in
-  major)
-    major=$((major + 1))
-    minor=0
-    patch=0
-    ;;
-  minor)
-    minor=$((minor + 1))
-    patch=0
-    ;;
-  patch)
-    patch=$((patch + 1))
-    ;;
-  *)
-    pprint "🔴 invalid argument: $1" "$fgRed" >&2
+for arg in "$@"; do
+  case "$arg" in
+    major|minor|patch) kind=$arg ;;
+    float|--float)     float=1 ;;
+    -)                 ;;  # the old positional placeholder for "no float"
+    -n|--dry-run)      dry_run=1 ;;
+    -y|--yes)          assume_yes=1 ;;
+    -h|--help)         git_tag_semver --help; return 0 ;;
+    -*)
+      pprint "🔴 git_tag_semver: unknown option: $arg" "$fgRed" >&2
+      pprint "Run 'git_tag_semver --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+    *)
+      if [[ -n $commit ]]; then
+        pprint "🔴 git_tag_semver: more than one commit given: $commit and $arg" "$fgRed" >&2
+        return 1
+      fi
+      commit=$arg commit_arg=$arg
+      ;;
+  esac
+done
+
+git rev-parse --git-dir &>/dev/null || {
+  pprint "🔴 git_tag_semver: not a git repository" "$fgRed" >&2
+  return 1
+}
+# The tags origin has, by the commit each names. Without an origin the local
+# tags stand in, so nothing is pushed and the same rules hold.
+if git remote get-url origin &>/dev/null; then
+  has_origin=1
+  # Asked of origin itself: a local origin/HEAD can be unset or stale, and the
+  # local default branch is no stand-in for what has been merged. A failed
+  # request is no empty list of tags, so it stops the run.
+  if ! refs=$(git ls-remote --symref origin HEAD 'refs/heads/*' 'refs/tags/*'); then
+    pprint "🔴 git_tag_semver: could not list origin's branches and tags" "$fgRed" >&2
     return 1
-    ;;
-esac
-major=${prefix}${major}                          # add v to major version if prefix is enabled
-local commit=${3:-HEAD}                          # Default to HEAD if no commit is provided
-pprint "🏷️  tagging version: $major.$minor.$patch on $commit" "$fgGreen"
-git rev-parse $major.$minor.$patch &>/dev/null && git tag -d $major.$minor.$patch
-git tag -sa $major.$minor.$patch -m "$major.$minor.$patch" $commit
-
-# handle floating tags
-if [[ $2 == 'float' ]]; then
-  pprint "🏷️  tagging version: $major.$minor on $commit" "$fgGreen"
-  git rev-parse $major.$minor &>/dev/null && git tag -d $major.$minor
-  git tag -sa $major.$minor -m "$major.$minor" $commit
-  pprint "🏷️  tagging version: $major on $commit" "$fgGreen"
-  git rev-parse $major &>/dev/null && git tag -d $major
-  git tag -sa $major -m "$major" $commit
+  fi
+  for line in ${(f)refs}; do
+    case $line in
+      'ref: refs/heads/'*$'\t'HEAD) def=${${line#ref: refs/heads/}%%$'\t'*} ;;
+      *$'\t'refs/heads/*)           heads[${line#*$'\t'refs/heads/}]=1 ;;
+      # An annotated tag is listed twice; its peeled ^{} line, which follows, names the commit
+      *$'\t'refs/tags/*)
+        name=${${line#*$'\t'refs/tags/}%'^{}'}
+        remote_tag[$name]=${line%%$'\t'*}
+        ;;
+    esac
+  done
+  # An empty origin has no default branch yet; only major/minor/patch can tag
+  # without one
+  if (( ${#heads} )); then
+    if [[ -z $def || -z $heads[$def] ]]; then
+      pprint "🔴 git_tag_semver: could not tell origin's default branch" "$fgRed" >&2
+      return 1
+    fi
+    # Named rather than left to the fetch refspecs, which in a single-branch
+    # clone of another branch leave it out
+    if ! git fetch --quiet --no-tags origin "+refs/heads/${def}:refs/remotes/origin/${def}"; then
+      pprint "🔴 git_tag_semver: could not fetch origin" "$fgRed" >&2
+      return 1
+    fi
+    def=origin/$def
+  else
+    def=
+  fi
+else
+  # The peeled commit comes first for an annotated tag; a lightweight one has only its own
+  for line in ${(f)"$(git for-each-ref --format='%(refname:short) %(*objectname) %(objectname)' refs/tags)"}; do
+    parts=(${=line})
+    remote_tag[$parts[1]]=$parts[2]
+  done
+  def=$(git_find_branch_base -n)
 fi
+# Resolved after the fetch: a merge commit copied from GitHub is often not here before it
+if [[ -n $commit ]] && ! commit=$(git rev-parse --verify --quiet "$commit^{commit}"); then
+  pprint "🔴 git_tag_semver: not a commit: $commit_arg" "$fgRed" >&2
+  return 1
+fi
+
+for p in .cz.yaml cz.yaml; do
+  [[ -n $def ]] && git cat-file -e "$def:$p" 2>/dev/null && { cfg=$p; break; }
+done
+if [[ -z $cfg && -n $def ]]; then
+  for p in .cz.toml cz.toml .cz.json cz.json; do
+    if git cat-file -e "$def:$p" 2>/dev/null; then
+      pprint "🔴 git_tag_semver: $p is the commitizen config here; only .cz.yaml and cz.yaml are read" "$fgRed" >&2
+      return 1
+    fi
+  done
+  if git show "${def}:pyproject.toml" 2>/dev/null | grep -q '^\[tool\.commitizen\]'; then
+    pprint "🔴 git_tag_semver: pyproject.toml holds the commitizen config here; only .cz.yaml and cz.yaml are read" "$fgRed" >&2
+    return 1
+  fi
+fi
+
+if [[ -n $cfg ]]; then
+  # --- commitizen: tag the versions cz wrote on the default branch ---------
+  if [[ -n $kind ]]; then
+    pprint "🔴 git_tag_semver: $kind: in a commitizen repo the version comes from $cfg; bump on the branch with czbnt" "$fgRed" >&2
+    return 1
+  fi
+  provider=$(git show "$def:$cfg" | awk -v k=version_provider "$get_key")
+  if [[ -n $provider && $provider != commitizen ]]; then
+    pprint "🔴 git_tag_semver: the version is kept by $provider, not in $cfg" "$fgRed" >&2
+    return 1
+  fi
+  tag_format=$(git show "$def:$cfg" | awk -v k=tag_format "$get_key")
+  tag_format=${${tag_format:-'$version'}//'${version}'/'$version'}
+  if [[ $tag_format != *'$version'* ]]; then
+    pprint "🔴 git_tag_semver: tag_format $tag_format has no \$version" "$fgRed" >&2
+    return 1
+  fi
+  prefix=${tag_format%%'$version'*}
+  suffix=${tag_format#*'$version'}
+
+  if [[ -n $commit ]]; then
+    revs=($commit)
+  else
+    # Only what came after the newest version tag on the default branch: a
+    # version from before that has been released, or predates tagging
+    for name in ${(k)remote_tag}; do
+      [[ $name == ${prefix}*${suffix} && ${${name#$prefix}%$suffix} =~ $semver_re ]] || continue
+      git merge-base --is-ancestor "$remote_tag[$name]" "$def" 2>/dev/null && exclude+=("^$remote_tag[$name]")
+    done
+    revs=(${(f)"$(git rev-list --first-parent --reverse "$def" "${exclude[@]}" -- "$cfg")"})
+  fi
+  # A version is brought in by the first commit, along the default branch's
+  # first parents, whose config names it while its first parent's does not
+  for rev in "${revs[@]}"; do
+    v=$(git show "$rev:$cfg" 2>/dev/null | awk -v k=version "$get_key")
+    p=$(git show "$rev^:$cfg" 2>/dev/null | awk -v k=version "$get_key")
+    [[ -n $v && $v != "$p" && -z ${seen[$v]} ]] || continue
+    seen[$v]=1
+    versions+=("$v")
+    targets+=("$rev")
+  done
+  if [[ -n $commit ]]; then
+    # An ancestor is not enough: a pull request's own bump commit is one, and
+    # the version goes on the merge that brought it in
+    if ! git rev-list --first-parent "$def" | grep -qxF "$commit"; then
+      pprint "🔴 git_tag_semver: ${commit[1,7]} is not on $def's first-parent history; give the merge that brought it in" "$fgRed" >&2
+      return 1
+    fi
+    if (( ! ${#versions} )); then
+      pprint "🔴 git_tag_semver: ${commit[1,7]} brought in no new version in $cfg" "$fgRed" >&2
+      return 1
+    fi
+  fi
+else
+  # --- no commitizen: count up from the newest semver tag ------------------
+  if [[ -z $kind ]]; then
+    pprint "🔴 git_tag_semver: no commitizen config on ${def:-the default branch}; give major, minor or patch" "$fgRed" >&2
+    pprint "Run 'git_tag_semver --help' for usage." "$fgYellow" >&2
+    return 1
+  fi
+  latest=$( { print -rl -- ${(k)remote_tag}; git tag -l } | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | tail -n 1)
+  [[ $latest == v* ]] && prefix=v
+  parts=(${(s:.:)${${latest#v}:-0.0.0}})
+  case $kind in
+    major) parts=($(( parts[1] + 1 )) 0 0) ;;
+    minor) parts=($parts[1] $(( parts[2] + 1 )) 0) ;;
+    patch) parts[3]=$(( parts[3] + 1 )) ;;
+  esac
+  pprint "🔵 Latest tag: ${latest:-none}" "$fgBlue"
+  versions=(${(j:.:)parts})
+  targets=($(git rev-parse --verify "${commit:-HEAD}"))
+fi
+
+# --- what happens to each tag -----------------------------------------------
+for (( i = 1; i <= ${#versions}; i++ )); do
+  name=$prefix$versions[i]$suffix
+  rev=$targets[i]
+  v=$(git rev-parse --verify --quiet "refs/tags/$name^{commit}")
+  if [[ -n $remote_tag[$name] && $remote_tag[$name] != "$rev" ]]; then
+    pprint "🔴 git_tag_semver: origin has $name on ${remote_tag[$name][1,7]}, not ${rev[1,7]}; changing nothing" "$fgRed" >&2
+    return 1
+  elif [[ -n $remote_tag[$name] ]]; then
+    action=$done_action
+  elif (( ! has_origin )) || [[ -z $v ]]; then
+    action="create"
+  elif [[ $v == "$rev" ]]; then
+    action="push"
+  else
+    action="move from ${v[1,7]}"
+  fi
+  names+=("$name")
+  actions+=("$action")
+done
+# The floating tags follow the newest version: the one on the default branch
+# now, or the one counted up, whichever commit this run tags. Run on their
+# own, once that version is tagged, they catch up with it.
+if (( float )); then
+  if [[ -n $cfg ]]; then
+    newest=$(git show "$def:$cfg" | awk -v k=version "$get_key")
+  else
+    newest=$versions[-1]
+  fi
+  newest_rev=
+  (( ${versions[(Ie)$newest]} )) && newest_rev=$targets[${versions[(Ie)$newest]}]
+  [[ -n $newest_rev ]] || newest_rev=$remote_tag[$prefix$newest$suffix]
+  if [[ -z $newest_rev ]]; then
+    pprint "⚠ $prefix$newest$suffix is not tagged yet, so the floating tags stay where they are" "$fgYellow"
+  else
+    parts=(${(s:.:)${newest%%-*}})
+    for float_tag in $prefix$parts[1]$suffix $prefix$parts[1].$parts[2]$suffix; do
+      names+=("$float_tag")
+      targets+=("$newest_rev")
+      if [[ $remote_tag[$float_tag] == "$newest_rev" ]]; then
+        actions+=("$done_action")
+      else
+        actions+=("float")
+      fi
+    done
+  fi
+fi
+
+pending=(${actions:#$done_action})
+if (( ! ${#pending} )); then
+  pprint "🔵 Every version is already tagged." "$fgBlue"
+  return 0
+fi
+
+for name in "${names[@]}"; do (( ${#name} > width )) && width=${#name}; done
+if (( has_origin )); then
+  pprint "These tags will be signed and pushed to origin:" "$fgCyan" "$txBold"
+else
+  pprint "These tags will be signed (there is no origin to push to):" "$fgCyan" "$txBold"
+fi
+echo
+for (( i = 1; i <= ${#names}; i++ )); do
+  printf "  %-${width}s  %s  %s  (%s)\n" "$names[i]" "${targets[i][1,7]}" \
+    "$(git log -1 --format=%s "$targets[i]")" "$actions[i]"
+done
+echo
+
+if (( dry_run )); then
+  pprint "🔵 Dry run: nothing was tagged or pushed." "$fgBlue"
+  return 0
+fi
+if (( ! assume_yes )); then
+  printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
+  read -r response
+  if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+    pprint "⚠️  Aborted." "$fgYellow"
+    return 1
+  fi
+  echo
+fi
+
+for (( i = 1; i <= ${#names}; i++ )); do
+  name=$names[i]
+  case $actions[i] in
+    $done_action) continue ;;
+    push) ;;
+    *)
+      pprint "🏷️  Tagging $name on ${targets[i][1,7]}" "$fgGreen"
+      git tag --force --sign -m "$name" "$name" "$targets[i]" >/dev/null || {
+        pprint "🔴 git_tag_semver: could not create $name" "$fgRed" >&2
+        return 1
+      }
+      ;;
+  esac
+  # A floating tag already on origin points at an older version: force it
+  if [[ $actions[i] == float ]]; then
+    refspecs+=("+refs/tags/${name}:refs/tags/${name}")
+  else
+    refspecs+=("refs/tags/${name}:refs/tags/${name}")
+  fi
+done
+
+# A bare git push would push the current branch instead
+(( has_origin && ${#refspecs} )) || return 0
+pprint "🔄 Pushing ${#refspecs} tag(s) to origin..." "$fgBlue"
+if ! git push --quiet origin "${refspecs[@]}"; then
+  # Not "run it again": outside commitizen that counts up from these tags
+  pprint "🔴 git_tag_semver: the push failed; the tags are still here. Once it can, push them with:" "$fgRed" >&2
+  print -r -- "  git push origin ${(j: :)${(@q-)refspecs}}" >&2
+  return 1
+fi
+pprint "✅ Pushed ${(j:, :)names}" "$fgGreen"

@@ -109,8 +109,8 @@ plugins=(
 # Keep dedicated commit-history completions newest-first when filtering.
 zstyle ':completion:*:(gciaf|gcif|ghist):*' sort false
 zstyle ':fzf-tab:complete:(gciaf|gcif|ghist):*' fzf-flags --no-sort
-zstyle ':completion:*:git_tag_semver:argument-3*' sort false
-zstyle ':fzf-tab:complete:git_tag_semver:argument-3' fzf-flags --no-sort
+zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
+zstyle ':fzf-tab:complete:git_tag_semver:argument-[12]' fzf-flags --no-sort
 
 # ssh-agent config. zstyle sets one style per call.
 zstyle :omz:plugins:ssh-agent agent-forwarding yes

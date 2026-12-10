@@ -29,8 +29,15 @@ expect "git_tag_semver completes HEAD and newest-first hashes on the first call"
 # about the merges until git_tag_semver fetches.
 local cz_up cz_w cz_seed
 local fake_gpg="$sandbox/fake-gpg"
-# git signs through gpg.program and wants SIG_CREATED on its status fd
-printf '#!/bin/sh\nprintf "\\n[GNUPG:] SIG_CREATED D 1 8 00 0 X\\n" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\nfake\\n-----END PGP SIGNATURE-----\\n"\n' > "$fake_gpg"
+# git signs through gpg.program and wants SIG_CREATED on its status fd. It
+# writes the tag to the program's stdin, and a stub that exits without reading
+# it can close the pipe first: git then fails the signing on EPIPE.
+cat > "$fake_gpg" <<'GPG'
+#!/bin/sh
+cat >/dev/null
+printf '\n[GNUPG:] SIG_CREATED D 1 8 00 0 X\n' >&2
+printf -- '-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----\n'
+GPG
 chmod +x "$fake_gpg"
 _czt_fixture() {  # _czt_fixture <name>: a fresh copy of that history in $sandbox/<name>
   cz_up="$sandbox/$1/up.git" cz_w="$sandbox/$1/w" cz_seed="$sandbox/$1/seed"

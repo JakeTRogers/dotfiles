@@ -62,7 +62,7 @@
   # anything above 1 is an error, which says nothing about being behind.
   command git -C $checkout merge-base --is-ancestor $origin_default HEAD 2>/dev/null
   if (( $? == 1 )); then
-    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Update with: cd $checkout_display && git pull && $install_cmd"
+    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Update with: cd $checkout_display && git pull --ff-only && $install_cmd"
   elif [[ $head != $installed[commit] ]]; then
     print -ru2 -- "dotfiles: $checkout_display has changed since install.sh last ran. Apply with: cd $checkout_display && $install_cmd"
   fi

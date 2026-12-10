@@ -1,3 +1,13 @@
+## v4.9.0 (2026-12-10)
+
+### Feature
+
+- **agents**: add a rule for asking the maintainer questions
+
+### Fix
+
+- **omz**: suggest a fast-forward pull in the checkout reminder
+
 ## v4.8.0 (2026-12-08)
 
 ### Feature

@@ -40,7 +40,7 @@ _fixture_git -C "$sandbox/seed" commit -q --allow-empty -m C2
 _fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
 _fixture_git -C "$checkout" fetch -q origin
 expect "checkout_reminder: a Checkout behind origin prints the pull-and-install command" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: cd ~/dotfiles && git pull && ./install.sh' \
+  'dotfiles: ~/dotfiles is behind origin/main. Update with: cd ~/dotfiles && git pull --ff-only && ./install.sh' \
   "$(_start_shell)"
 
 # pulled, but the Installer has not run since

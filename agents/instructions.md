@@ -20,3 +20,12 @@ Work in the current checkout unless the task needs a worktree. When it does:
 - Create it at `<repo root>/.worktrees/<name>`, on a new branch that tracks the current branch: `git worktree add -b <name> --track <path> <current branch>`. Claude Code's worktree hooks do this for you. Give any subagent its absolute path.
 - The branch is local scratch: commit there freely, unsigned.
 - To land it, run `gwtland` from inside the worktree. It rebases the branch onto the start branch, fast-forwards the start branch, then removes the worktree and deletes the branch. If it stops, follow its message.
+
+## Asking
+
+Put each decision that is the maintainer's to make through the question tool, one decision per question:
+
+- Make the recommended answer the first option, its label ending in "(Recommended)", and say in its description why you recommend it; set the tool's recommended flag where it has one.
+- Offer only the alternatives you would argue for, and at least the strongest one you weighed; the tool's free-text answer covers the rest.
+- Make each question stand on its own: name the decision and the context it depends on, since the dialog can hide what you wrote before it.
+- Stop and wait for the answers before acting on them.

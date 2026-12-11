@@ -24,7 +24,7 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: git_tag_semver [major|minor|patch] [--float] [<commit>] [--dry-run] [--yes]
 Tag release versions with signed annotated tags and push them to origin. czt is an alias for it.
 
-In a commitizen repo (one with .cz.yaml or cz.yaml on the default branch), the versions come from what cz bump wrote there, so no major/minor/patch is given. origin is fetched, and every version that appeared on the default branch since its newest version tag is tagged on the commit that brought it in: the merge of its pull request, or the squash or rebased commit. That runs from any branch or worktree and covers a version someone forgot to tag. Given a commit, only the version that commit brought in is tagged.
+In a commitizen repo (one with .cz.yaml, cz.yaml or a pyproject.toml with a [tool.commitizen] table on the default branch), the versions come from what cz bump wrote there, so no major/minor/patch is given. origin is fetched, and every version that appeared on the default branch since its newest version tag is tagged on the commit that brought it in: the merge of its pull request, or the squash or rebased commit. That runs from any branch or worktree and covers a version someone forgot to tag. Given a commit, only the version that commit brought in is tagged.
 
 In any other repo, give major, minor or patch: the next version is counted up from the newest semver tag, and HEAD or the given commit is tagged.
 
@@ -55,7 +55,34 @@ local arg kind commit commit_arg response def cfg rev v p name prefix suffix tag
 local newest newest_rev float_tag refs
 # The action for a tag already where it belongs: listed, but neither tagged nor pushed
 local done_action="already tagged"
+# Prints key k of a commitizen config: this one reads .cz.yaml and cz.yaml
 local get_key='$1 == k":" { v = $2; gsub(/["'"'"']/, "", v); print v; exit }'
+# The same for pyproject.toml, whose other tables can have a version too. The
+# second block follows each value to its end, since a line inside a multi-line
+# string or an array can look like a table's header or a key. \047 is a '
+local get_toml_key='
+  !quote && !depth {
+    if (/^[ \t]*\[/) { in_cz = /^\[tool\.commitizen\]/; next }
+    if (in_cz && $0 ~ "^[ \t]*" k "[ \t]*=") {
+      sub(/^[^=]*=[ \t]*/, "")
+      if (match($0, /^("[^"]*"|\047[^\047]*\047)/)) print substr($0, 2, RLENGTH - 2)
+      exit
+    }
+  }
+  {
+    for (s = $0; s != ""; s = substr(s, n + 1)) {
+      n = 1
+      if (quote) {
+        if (index(s, quote) == 1) { n = 3; quote = "" }
+        else if (quote ~ /"/ && s ~ /^\\/) n = 2
+      }
+      else if (s ~ /^("""|\047\047\047)/) { n = 3; quote = substr(s, 1, 3) }
+      else if (match(s, /^("([^"\\]|\\.)*"|\047[^\047]*\047)/)) n = RLENGTH
+      else if (s ~ /^#/) next
+      else if (s ~ /^\[/) depth++
+      else if (s ~ /^\]/) depth--
+    }
+  }'
 local semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 local -a revs versions targets names actions exclude refspecs parts pending
 local -A remote_tag seen heads
@@ -147,13 +174,12 @@ done
 if [[ -z $cfg && -n $def ]]; then
   for p in .cz.toml cz.toml .cz.json cz.json; do
     if git cat-file -e "$def:$p" 2>/dev/null; then
-      pprint "🔴 git_tag_semver: $p is the commitizen config here; only .cz.yaml and cz.yaml are read" "$fgRed" >&2
+      pprint "🔴 git_tag_semver: $p is the commitizen config here; only .cz.yaml, cz.yaml and pyproject.toml are read" "$fgRed" >&2
       return 1
     fi
   done
   if git show "${def}:pyproject.toml" 2>/dev/null | grep -q '^\[tool\.commitizen\]'; then
-    pprint "🔴 git_tag_semver: pyproject.toml holds the commitizen config here; only .cz.yaml and cz.yaml are read" "$fgRed" >&2
-    return 1
+    cfg=pyproject.toml get_key=$get_toml_key
   fi
 fi
 
@@ -165,6 +191,7 @@ if [[ -n $cfg ]]; then
   fi
   provider=$(git show "$def:$cfg" | awk -v k=version_provider "$get_key")
   if [[ -n $provider && $provider != commitizen ]]; then
+    [[ $cfg == pyproject.toml ]] && cfg+="'s [tool.commitizen]"
     pprint "🔴 git_tag_semver: the version is kept by $provider, not in $cfg" "$fgRed" >&2
     return 1
   fi

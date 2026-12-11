@@ -28,7 +28,7 @@ In a commitizen repo (one with .cz.yaml or cz.yaml on the default branch), the v
 
 In any other repo, give major, minor or patch: the next version is counted up from the newest semver tag, and HEAD or the given commit is tagged.
 
-The tags are listed with what happens to each, and you are asked before anything is tagged or pushed. A tag that origin already has on another commit stops the run, changing nothing. A local tag that origin lacks is pushed when it is on the right commit, and moved when it is not, as the tag cz bump left on a bump commit that was later rebased.
+The tags are listed with what happens to each, and you are asked before anything is tagged or pushed. A version whose tag origin has on an ancestor of the commit that brought it in, as plain cz bump leaves it on the bump commit, counts as already tagged. One that origin has on any other commit stops the run, changing nothing. A local tag that origin lacks is pushed when it is on the right commit, and moved when it is not, as the tag cz bump left on a bump commit that was later rebased.
 
 --float also points the floating major and minor tags (v4 and v4.7 for v4.7.0) at the newest version, and force-pushes them; on its own, once that version is tagged, it moves only them. Without an origin, tags are created locally only.
 
@@ -195,6 +195,14 @@ if [[ -n $cfg ]]; then
     p=$(git show "$rev^:$cfg" 2>/dev/null | awk -v k=version "$get_key")
     [[ -n $v && $v != "$p" && -z ${seen[$v]} ]] || continue
     seen[$v]=1
+    # Its tag can be on an ancestor instead: the bump commit that plain cz bump
+    # tags, or the release from before the config moved to this file
+    name=$prefix$v$suffix
+    if [[ -n $remote_tag[$name] ]] &&
+      git merge-base --is-ancestor "$remote_tag[$name]" "$rev" 2>/dev/null; then
+      [[ -n $commit ]] || continue
+      rev=$remote_tag[$name]
+    fi
     versions+=("$v")
     targets+=("$rev")
   done
@@ -280,7 +288,11 @@ fi
 
 pending=(${actions:#$done_action})
 if (( ! ${#pending} )); then
-  pprint "🔵 Every version is already tagged." "$fgBlue"
+  if [[ -n $commit ]]; then
+    pprint "🔵 $names[1] is already tagged on ${targets[1][1,7]}." "$fgBlue"
+  else
+    pprint "🔵 Every version is already tagged." "$fgBlue"
+  fi
   return 0
 fi
 

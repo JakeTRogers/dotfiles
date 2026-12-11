@@ -126,3 +126,43 @@ _czt_fixture side
 cz_out="$(_czt "git_tag_semver $(_seed_rev a) --yes")"; cz_rc=$?
 expect "git_tag_semver refuses a pull request's bump commit, which is off the first-parent history" \
   "1 missing" "$cz_rc $(_origin_tag v1.1.0)"
+
+# Plain cz bump tags the bump commit, and that tag can reach origin before the
+# pull request merges. The merge then brings in a version that is tagged on one
+# of its ancestors, which is released, not in conflict.
+_czt_fixture bumped
+_fixture_git -C "$cz_seed" tag -a v1.1.0 -m v1.1.0 a
+_fixture_git -C "$cz_seed" push -q origin v1.1.0
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags the next version when the last one is tagged on its bump commit" \
+  "0 $(_seed_rev main~1) $(_seed_rev a)" "$cz_rc $(_origin_tag v1.1.1) $(_origin_tag v1.1.0)"
+cz_out="$(_czt "git_tag_semver $(_seed_rev main~2) --yes")"; cz_rc=$?
+expect "git_tag_semver given a commit says where its version is already tagged" \
+  "0 🔵 v1.1.0 is already tagged on ${$(_seed_rev a)[1,7]}." "$cz_rc $cz_out"
+
+# A renamed config names its version for the first time on the renaming commit,
+# though the release before it is what brought that version in
+_czt_fixture moved
+(
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+  set -e
+  cd "$cz_seed"
+  git tag -a v1.1.1 -m v1.1.1 main~1
+  git mv .cz.yaml cz.yaml; git commit -qm "refactor: rename the config"
+  sed -i 's/version: 1.1.1/version: 1.2.0/' cz.yaml; git commit -qam "bump: version 1.2.0"
+  print d > d.txt; git add -A; git commit -qm "docs: d"
+  git push -q origin main v1.1.1
+) >>"$setup_log" 2>&1 || _fixture_failed "renamed config"
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags the next version after the config was renamed" \
+  "0 $(_seed_rev main~1) $(_seed_rev main~4)" "$cz_rc $(_origin_tag v1.2.0) $(_origin_tag v1.1.1)"
+
+# A tag on a commit the merge does not contain is a real conflict
+_czt_fixture stray
+_fixture_git -C "$cz_seed" checkout -q -b stray main~3
+_fixture_git -C "$cz_seed" commit -q --allow-empty -m stray
+_fixture_git -C "$cz_seed" tag -a v1.1.0 -m v1.1.0 stray
+_fixture_git -C "$cz_seed" push -q origin v1.1.0
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver stops when origin has a version's tag outside that history" \
+  "1 $(_seed_rev stray) missing" "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1)"

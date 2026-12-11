@@ -1,3 +1,13 @@
+## v4.10.0 (2026-12-11)
+
+### Feature
+
+- **omz**: add ghdr to ask Dependabot to rebase a pull request
+
+### Fix
+
+- **omz**: stop delta_toggle completing -h after a view
+
 ## v4.9.0 (2026-12-10)
 
 ### Feature

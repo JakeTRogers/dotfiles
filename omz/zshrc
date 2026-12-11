@@ -106,9 +106,10 @@ plugins=(
 # Full mode installs tmux.
 (( $+commands[tmux] )) || plugins=("${(@)plugins:#tmux}")
 
-# Keep dedicated commit-history completions newest-first when filtering.
-zstyle ':completion:*:(gciaf|gcif|ghist):*' sort false
-zstyle ':fzf-tab:complete:(gciaf|gcif|ghist):*' fzf-flags --no-sort
+# Keep dedicated commit-history and Dependabot pull request completions
+# newest-first when filtering.
+zstyle ':completion:*:(gciaf|gcif|ghdr|ghist):*' sort false
+zstyle ':fzf-tab:complete:(gciaf|gcif|ghdr|ghist):*' fzf-flags --no-sort
 zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
 zstyle ':fzf-tab:complete:git_tag_semver:argument-[12]' fzf-flags --no-sort
 

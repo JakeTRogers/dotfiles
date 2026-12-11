@@ -1,0 +1,58 @@
+#######################################
+# ghdr - Ask Dependabot to rebase one of its open pull requests in the current repo
+# Arguments:
+#   The pull request: a number, URL or branch name, passed to gh unchanged
+# Outputs:
+#   The URL of the "@dependabot rebase" comment
+# Returns:
+#   0 once the comment is posted, 1 on a usage error, a missing gh, a URL in
+#   another repo, or a pull request that is not an open Dependabot one, and
+#   gh's status when it fails
+#######################################
+
+emulate -L zsh
+
+local usage="Usage: ghdr <pull request>"
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols)" -s <<EOF
+$usage
+Ask Dependabot to rebase one of its open pull requests in the current repo, by commenting "@dependabot rebase" on it.
+It refuses a pull request that Dependabot did not open, that is not open, or that is in another repo.
+
+Arguments:
+  pull request  A pull request number, URL or branch name.
+EOF
+  return 0
+fi
+# With no argument, or an empty one, gh pr comment would pick the current
+# branch's pull request
+[[ $# -eq 1 && -n $1 ]] || { pprint "$usage" "$fgRed" >&2; return 1; }
+
+_require gh || return 1
+
+# Given a URL, gh acts on the repo it names, not on the current one
+if [[ $1 == *://* ]]; then
+  local repo_url
+  repo_url=$(gh repo view --json url --jq .url) || return
+  # GitHub ignores case in owner and repo names
+  if [[ ${(L)1} != ${(L)repo_url}/pull/* ]]; then
+    pprint "🔴 ghdr: $1 is not a pull request in $repo_url" "$fgRed" >&2
+    return 1
+  fi
+fi
+
+# "--" keeps an argument that starts with "-" from reaching gh as a flag
+local pr_info
+pr_info=$(gh pr view --json author,state --jq '.author.login + " " + .state' -- "$1") || return
+local author=${pr_info% *}
+if [[ $author != app/dependabot ]]; then
+  pprint "🔴 ghdr: pull request $1 was opened by $author, not Dependabot" "$fgRed" >&2
+  return 1
+fi
+local state=${pr_info##* }
+if [[ $state != OPEN ]]; then
+  pprint "🔴 ghdr: pull request $1 is ${(L)state}, not open" "$fgRed" >&2
+  return 1
+fi
+
+gh pr comment --body '@dependabot rebase' -- "$1"

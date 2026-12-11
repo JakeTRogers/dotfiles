@@ -9,9 +9,10 @@ function _delta_toggle() {
     'keep-plus-minus-markers:the + and - column'
     'reset:go back to the config'
   )
+  # Once the view is given, -h would be a second argument: a usage error
   _arguments -s -S \
     '(- 1)'{-h,--help}'[Show help]' \
-    '1:view:{_describe -t views "delta view" views}'
+    '(-h --help)1:view:{_describe -t views "delta view" views}'
 }
 
 _delta_toggle "$@"

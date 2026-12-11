@@ -39,16 +39,44 @@ printf '\n[GNUPG:] SIG_CREATED D 1 8 00 0 X\n' >&2
 printf -- '-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----\n'
 GPG
 chmod +x "$fake_gpg"
-_czt_fixture() {  # _czt_fixture <name>: a fresh copy of that history in $sandbox/<name>
+
+# _czt_fixture <name> [pyproject]: a fresh copy of that history in $sandbox/<name>,
+# with the config in .cz.yaml, or in pyproject.toml among tables that hold keys
+# of the same names, below values whose lines look like a table's header or a key
+_czt_fixture() {
   cz_up="$sandbox/$1/up.git" cz_w="$sandbox/$1/w" cz_seed="$sandbox/$1/seed"
+  local format=${2:-yaml}
   (
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
     set -e
     _cz_yaml() { printf -- '---\ncommitizen:\n  name: cz_conventional_commits\n  tag_format: v$version\n  version: %s\n  version_scheme: semver\n' "$1" > .cz.yaml }
+    _cz_pyproject() {
+      cat > pyproject.toml <<TOML
+[project]
+name = "demo"
+version = "9.9.9"
+
+[tool.commitizen]
+style = [
+    ["qmark"]
+]
+bump_message = """
+bump: version \$current_version → \$new_version
+
+version = "8.8.8"
+[skip ci]
+"""
+tag_format = 'v\$version'
+version="$1"  # cz bump writes this
+
+[tool.other]
+version_provider = "uv"
+TOML
+    }
     _pr() {  # _pr <branch> <version or ""> : a branch off main, merged with a merge commit
       git checkout -qb "$1" main
       print "$1" > "$1.txt"; git add -A; git commit -qm "feat: $1"
-      if [[ -n $2 ]]; then _cz_yaml "$2"; git add -A; git commit -qm "bump: version $2"; fi
+      if [[ -n $2 ]]; then _cz_$format "$2"; git add -A; git commit -qm "bump: version $2"; fi
       git checkout -q main
       git merge -q --no-ff "$1" -m "Merge pull request from $1"
     }
@@ -57,8 +85,8 @@ _czt_fixture() {  # _czt_fixture <name>: a fresh copy of that history in $sandbo
     cd "$cz_seed"
     _fixture_identity "$cz_seed"
     git remote add origin "$cz_up"
-    _cz_yaml 0.1.0; git add -A; git commit -qm R1
-    _cz_yaml 1.0.0; git add -A; git commit -qm R2
+    _cz_$format 0.1.0; git add -A; git commit -qm R1
+    _cz_$format 1.0.0; git add -A; git commit -qm R2
     git tag -a v1.0.0 -m v1.0.0
     git push -q origin main v1.0.0
     git clone -q "$cz_up" "$cz_w"
@@ -79,6 +107,9 @@ _czt() {  # $1 = snippet; its combined output, run in $cz_w with no ambient git 
 }
 _origin_tag() {  # the commit tag $1 names on origin, or "missing"
   git -C "$cz_up" rev-parse --verify --quiet "refs/tags/$1^{commit}" || print missing
+}
+_origin_tags() {  # every tag on origin, lowest version first whatever tag.sort says
+  print -r -- ${(f)"$(git -C "$cz_up" for-each-ref --sort=version:refname --format='%(refname:short)' refs/tags)"}
 }
 _seed_rev() { git -C "$cz_seed" rev-parse "$1" }
 local cz_out cz_rc
@@ -126,3 +157,75 @@ _czt_fixture side
 cz_out="$(_czt "git_tag_semver $(_seed_rev a) --yes")"; cz_rc=$?
 expect "git_tag_semver refuses a pull request's bump commit, which is off the first-parent history" \
   "1 missing" "$cz_rc $(_origin_tag v1.1.0)"
+
+# Plain cz bump tags the bump commit, and that tag can reach origin before the
+# pull request merges. The merge then brings in a version that is tagged on one
+# of its ancestors, which is released, not in conflict.
+_czt_fixture bumped
+_fixture_git -C "$cz_seed" tag -a v1.1.0 -m v1.1.0 a
+_fixture_git -C "$cz_seed" push -q origin v1.1.0
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags the next version when the last one is tagged on its bump commit" \
+  "0 $(_seed_rev main~1) $(_seed_rev a)" "$cz_rc $(_origin_tag v1.1.1) $(_origin_tag v1.1.0)"
+cz_out="$(_czt "git_tag_semver $(_seed_rev main~2) --yes")"; cz_rc=$?
+expect "git_tag_semver given a commit says where its version is already tagged" \
+  "0 🔵 v1.1.0 is already tagged on ${$(_seed_rev a)[1,7]}." "$cz_rc $cz_out"
+
+# A renamed config names its version for the first time on the renaming commit,
+# though the release before it is what brought that version in
+_czt_fixture moved
+(
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+  set -e
+  cd "$cz_seed"
+  git tag -a v1.1.1 -m v1.1.1 main~1
+  git mv .cz.yaml cz.yaml; git commit -qm "refactor: rename the config"
+  sed -i 's/version: 1.1.1/version: 1.2.0/' cz.yaml; git commit -qam "bump: version 1.2.0"
+  print d > d.txt; git add -A; git commit -qm "docs: d"
+  git push -q origin main v1.1.1
+) >>"$setup_log" 2>&1 || _fixture_failed "renamed config"
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags the next version after the config was renamed" \
+  "0 $(_seed_rev main~1) $(_seed_rev main~4)" "$cz_rc $(_origin_tag v1.2.0) $(_origin_tag v1.1.1)"
+
+# A tag on a commit the merge does not contain is a real conflict
+_czt_fixture stray
+_fixture_git -C "$cz_seed" checkout -q -b stray main~3
+_fixture_git -C "$cz_seed" commit -q --allow-empty -m stray
+_fixture_git -C "$cz_seed" tag -a v1.1.0 -m v1.1.0 stray
+_fixture_git -C "$cz_seed" push -q origin v1.1.0
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver stops when origin has a version's tag outside that history" \
+  "1 $(_seed_rev stray) missing" "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1)"
+
+# The same history with the config in pyproject.toml. The last commit changes
+# that file, but not the version commitizen keeps in it.
+_czt_fixture pyproject pyproject
+_fixture_git -C "$cz_seed" checkout -q main
+sed -i 's/9\.9\.9/9.9.10/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "build: change another version"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags the versions in pyproject.toml's [tool.commitizen], and no others" \
+  "0 $(_seed_rev main~3) $(_seed_rev main~2) v1.0.0 v1.1.0 v1.1.1" \
+  "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1) $(_origin_tags)"
+
+# uv keeps the version in this same file, but in [project]
+_fixture_git -C "$cz_seed" checkout -q main
+sed -i 's/^version=.*/&\nversion_provider = "uv"/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "build: let uv keep the version"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver refuses a version another provider keeps, naming the table it reads" \
+  "1 🔴 git_tag_semver: the version is kept by uv, not in pyproject.toml's [tool.commitizen]" "$cz_rc $cz_out"
+
+# Commitizen reads pyproject.toml only when there is no config file of its own
+_czt_fixture both
+_fixture_git -C "$cz_seed" checkout -q main
+printf '[tool.commitizen]\ntag_format = "$version"\nversion = "5.0.0"\n' > "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" add pyproject.toml
+_fixture_git -C "$cz_seed" commit -qm "build: add pyproject.toml"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver reads .cz.yaml rather than pyproject.toml when both have a config" \
+  "0 v1.0.0 v1.1.0 v1.1.1" "$cz_rc $(_origin_tags)"

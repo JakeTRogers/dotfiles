@@ -1,3 +1,13 @@
+## v4.11.0 (2026-12-11)
+
+### Feature
+
+- **omz**: read the commitizen config from pyproject.toml in czt
+
+### Fix
+
+- **omz**: accept a version tagged on its bump commit in git_tag_semver
+
 ## v4.10.0 (2026-12-11)
 
 ### Feature

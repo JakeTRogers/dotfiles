@@ -3,9 +3,9 @@
 #
 # czbnt bumps a pull request's version without tagging it, so the tag goes on
 # the merge after it lands. After a pull or merge on the default branch of a
-# commitizen repo, print one line naming czt when the version in .cz.yaml has
-# no tag on this branch yet. It reads only local refs, which a pull has just
-# updated, and never fails the merge.
+# commitizen repo, print one line naming czt when the version in .cz.yaml or
+# pyproject.toml has no tag on this branch yet. It reads only local refs, which
+# a pull has just updated, and never fails the merge.
 
 branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
@@ -14,13 +14,50 @@ default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
 # The committed config, as czt reads it: a pull can keep a local edit to the
 # working tree's copy, naming a version no merged commit brought in
 config=
-for name in .cz.yaml cz.yaml; do
+for name in .cz.yaml cz.yaml .cz.toml cz.toml .cz.json cz.json; do
   git cat-file -e "HEAD:$name" 2>/dev/null && { config=$name; break; }
 done
-[ -n "$config" ] || exit 0
+case $config in
+  *.yaml) ;;
+  '')
+    git show HEAD:pyproject.toml 2>/dev/null | grep -q '^\[tool\.commitizen\]' || exit 0
+    config=pyproject.toml
+    ;;
+  *) exit 0 ;;  # czt does not read these
+esac
 
 get() {  # get <key>: its value in the commitizen config, unquoted
-  git show "HEAD:$config" | awk -v k="$1" '$1 == k":" { v = $2; gsub(/["'\'']/, "", v); print v; exit }'
+  if [ "$config" = pyproject.toml ]; then
+    # Only from [tool.commitizen]: other tables can have a version too. The
+    # second block follows each value to its end, since a line inside a
+    # multi-line string or an array can look like a table's header or a key.
+    # \047 is a '
+    git show "HEAD:$config" | awk -v k="$1" '
+      !quote && !depth {
+        if (/^[ \t]*\[/) { in_cz = /^\[tool\.commitizen\]/; next }
+        if (in_cz && $0 ~ "^[ \t]*" k "[ \t]*=") {
+          sub(/^[^=]*=[ \t]*/, "")
+          if (match($0, /^("[^"]*"|\047[^\047]*\047)/)) print substr($0, 2, RLENGTH - 2)
+          exit
+        }
+      }
+      {
+        for (s = $0; s != ""; s = substr(s, n + 1)) {
+          n = 1
+          if (quote) {
+            if (index(s, quote) == 1) { n = 3; quote = "" }
+            else if (quote ~ /"/ && s ~ /^\\/) n = 2
+          }
+          else if (s ~ /^("""|\047\047\047)/) { n = 3; quote = substr(s, 1, 3) }
+          else if (match(s, /^("([^"\\]|\\.)*"|\047[^\047]*\047)/)) n = RLENGTH
+          else if (s ~ /^#/) next
+          else if (s ~ /^\[/) depth++
+          else if (s ~ /^\]/) depth--
+        }
+      }'
+  else
+    git show "HEAD:$config" | awk -v k="$1" '$1 == k":" { v = $2; gsub(/["'\'']/, "", v); print v; exit }'
+  fi
 }
 provider=$(get version_provider)
 [ -z "$provider" ] || [ "$provider" = commitizen ] || exit 0

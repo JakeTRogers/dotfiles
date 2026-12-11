@@ -80,6 +80,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`gdu`** - `git diff` with 0 lines of context
 - **`gdus`** - `git diff --cached` with 0 lines of context
 - **`get_k8s_images`** - Extract container images from Kubernetes pods with filtering and parsing options
+- **`ghdr`** - Ask Dependabot to rebase one of its open pull requests in the current repo by commenting `@dependabot rebase` on it; takes a pull request number, URL or branch name, and refuses one that Dependabot did not open, that is not open, or that is in another repo
 - **`ghist`** - Show commit history since the branch base, fetching the base from origin first (never prompts, gives up after 5 seconds); commits already upstream are left out. When nothing is pending, shows the last 10 commits across `HEAD` and the base and says whether the branch is up to date, behind, merged, or squash- or rebase-merged
 - **`git_delete_head_semver_tags`** - Delete local semver tags pointing at HEAD (e.g. the one `cz bump` creates)
 - **`git_find_branch_base`** - Find the base branch name or merge-base commit (main/master/develop/...)
@@ -113,7 +114,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghdr` (lists the open Dependabot pull requests from GitHub, uncached), `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, `_update_omz_all`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -122,6 +123,11 @@ score. `gciaf` and `gcif` exclude `fixup!` commits, and when nothing is in scope
 the default branch with `HEAD` at a release tag, they say so (`no commits after v1.6.2 to
 fix up`) and insert nothing. `git_tag_semver` offers the `HEAD` shortcut first, followed by
 newest-first commit hashes.
+
+`ghdr` completes pull request numbers, each with its title, in the same unsorted
+newest-first order that `gh pr list` gives. With no open Dependabot pull requests it says
+so and inserts nothing; outside a GitHub repo, or when `gh` is not logged in, it offers
+nothing.
 
 The `ghist` and `git hist` displays, Oh My Zsh's Git log aliases, and the fzf commit
 picker (`CTRL-G CTRL-H`) already show newest-first history. The stash picker

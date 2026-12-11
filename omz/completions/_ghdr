@@ -1,0 +1,31 @@
+#compdef ghdr
+
+# Completion for "ghdr" - ask Dependabot to rebase one of its open pull requests.
+#
+# Asks GitHub on every Tab, with no cache: the list changes each time one of
+# them is merged. gh lists them newest first, and omz/zshrc keeps that order.
+(( $+functions[__ghdr_pull_requests] )) || __ghdr_pull_requests() {
+  local listing
+  local -a prs
+  # Not a GitHub repo, not logged in, or no gh at all: offer nothing
+  listing=$(gh pr list --author app/dependabot --state open --json number,title \
+    --jq '.[] | "\(.number):\(.title)"' 2>/dev/null) || return 1
+  prs=("${(@f)listing}")
+  prs=("${(@)prs:#}")
+  if (( ${#prs} )); then
+    _describe -V -t pull-requests 'Dependabot pull request' prs
+  else
+    # -r shows the message even with no format style set, as in this config
+    _message -r 'no open Dependabot pull requests'
+    return 1
+  fi
+}
+
+_ghdr() {
+  # Once the pull request is given, -h would be a second argument: a usage error
+  _arguments -s -S \
+    '(- 1)'{-h,--help}'[Show help]' \
+    '(-h --help)1:pull request:__ghdr_pull_requests'
+}
+
+_ghdr "$@"

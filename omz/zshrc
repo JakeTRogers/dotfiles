@@ -224,6 +224,7 @@ bindkey -e
 for file in "$ZSH_CUSTOM"/functions/*(.N); do
   autoload -Uz "${file:t}"
 done
+unset file
 
 # CTRL-G ? opens the cheatsheet picker. This deliberately replaces the binding
 # fzf-git installs, which listed only the CTRL-G chords through `zle -M`; the

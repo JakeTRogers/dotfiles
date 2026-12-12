@@ -58,3 +58,13 @@ expect "zshrc leaves a malformed GIT_CONFIG_COUNT alone" 'x =' \
 # would move it off that pin.
 expect "zshrc keeps Oh My Zsh's update reminder off" 'disabled' \
   "$(_zshrc_signing 'zstyle -s :omz:update mode mode; print -r -- "$mode"')"
+
+# zshrc autoloads every file in $ZSH_CUSTOM/functions and must leave its loop
+# variable out of the interactive shell. The stub oh-my-zsh.sh sets no
+# ZSH_CUSTOM, so the probe passes one that holds a single function file, and
+# prints whether `file` is set, then whether that function was autoloaded.
+local leak_custom="$scratch/leak-custom"
+mkdir -p "$leak_custom/functions"
+: > "$leak_custom/functions/leak_probe_fn"
+expect "zshrc leaves no loop variable behind after autoloading the functions" '0 1' \
+  "$(_zshrc_signing 'print -r -- ${+file} ${+functions[leak_probe_fn]}' ZSH_CUSTOM="$leak_custom")"

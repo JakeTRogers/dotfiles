@@ -82,10 +82,14 @@ The following are only installed when using `./install.sh full`:
 
 The installation process is handled by the `install.sh` script. It has 2 Install modes:
 
-- `./install.sh` - without any arguments, it runs Minimal mode, intended for Dev containers and Lab servers, including:
+- `./install.sh` or `./install.sh minimal` - without any arguments, or with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
   - curl, less, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
   - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
+
+Any other argument is refused with a usage line, before anything on the machine changes. `install.sh` finds the Checkout from its own location, so it can be started from any directory, as in `~/dotfiles/install.sh full`.
+
+The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it and the Tools it needs. The needs are only declared so far: nothing checks them yet.
 
 Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied and its Install mode in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, or has changed since `install.sh` last ran. It checks origin with a background fetch at most once a day.
 

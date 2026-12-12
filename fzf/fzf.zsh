@@ -3,7 +3,11 @@ if command -v fzf &> /dev/null; then
   export FZF_DEFAULT_OPTS='--height 80% --tmux 100%,100% --layout reverse --border rounded'
   export FZF_CTRL_T_OPTS='--preview-window="bottom,70%,border-top" --preview "bat --color=always --style=header,grid --line-range :500 {}"'
   export FZF_ALT_C_OPTS="--preview 'tree -C {} | head -200'"
-  export FZF_CTRL_R_OPTS="--preview 'bat {}' --preview-window down:3:hidden:wrap --bind '?:toggle-preview'"
+  # CTRL-R lists each entry as its history number and the command. The preview,
+  # hidden until `?`, shows a long command in full: {2..} is the entry without
+  # its number, where {} would hand bat the whole entry as a file name. printf
+  # prints it as it is; zsh's echo would expand the backslashes in it.
+  export FZF_CTRL_R_OPTS="--preview 'printf \"%s\\n\" {2..} | bat --color=always -pl zsh' --preview-window down:3:hidden:wrap --bind '?:toggle-preview'"
 
   # source fzf key bindings
   source <(fzf --zsh)

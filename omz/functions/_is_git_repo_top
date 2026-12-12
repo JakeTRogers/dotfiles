@@ -1,0 +1,33 @@
+#######################################
+# _is_git_repo_top - tell whether a directory is the top of a git repository
+#
+# `git rev-parse --git-dir` also succeeds in every directory inside a
+# repository, so on its own it takes a repository's subdirectories for
+# repositories. update_git_mirrors_in_subdirs and git_pr_check walk the
+# subdirectories of a directory and must accept only the repositories
+# themselves: the top of a working tree, which covers a linked worktree and a
+# submodule, or a bare repository.
+#
+# Usage:
+#   _is_git_repo_top "$dir" || continue
+#
+# Arguments:
+#   $1  Directory
+# Returns:
+#   0 if $1 is the top of a working tree or a bare repository, 1 otherwise
+#######################################
+
+emulate -L zsh
+local git_dir
+git_dir="$(git -C "$1" rev-parse --git-dir 2>/dev/null)" || return 1
+
+# In a working tree the prefix, the path from its top, is empty only at the top.
+if [[ "$(git -C "$1" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]]; then
+  [[ -z "$(git -C "$1" rev-parse --show-prefix 2>/dev/null)" ]]
+  return
+fi
+
+# A bare repository has no working tree and so no prefix: `objects/` and
+# `refs/` inside it look like its top. git names the git directory `.` only
+# when asked from that directory itself.
+[[ "$git_dir" == . ]]

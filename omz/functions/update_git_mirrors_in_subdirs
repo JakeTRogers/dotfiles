@@ -57,10 +57,12 @@ done
 
 # Collect the repositories first so the whole list can be shown before anything
 # is pushed. (N) nullglob so an empty directory loops zero times; (/) restricts
-# to directories and yields names without a trailing slash.
+# to directories and yields names without a trailing slash. Only the top of a
+# repository counts: run inside a repository by mistake, this would otherwise
+# push that repository once for each of its subdirectories.
 local -a repos
 for dir in *(N/); do
-  git -C "$dir" rev-parse --git-dir &>/dev/null && repos+=("$dir")
+  _is_git_repo_top "$dir" && repos+=("$dir")
 done
 
 if (( ${#repos} == 0 )); then

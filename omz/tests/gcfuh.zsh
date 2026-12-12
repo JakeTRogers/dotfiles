@@ -118,3 +118,88 @@ expect "gcfuh's completion says so when there are no changes" \
      _arguments() { _gcfuh_changed_files }
      _message() { [[ "$1" == -r ]] && print -r -- "message: $2" }
      _gcfuh')"
+
+# File names that `git status -s` prints in quotes: one with a space, and one
+# outside ASCII, which git quotes as "\303\251.txt". Each fixture is a main of
+# four commits that add one file each, so every change has a single owner, and
+# each case dirties a fresh one, answers y to the confirmation and n to the
+# rebase offer, and reads back the fixup commits and what is left uncommitted.
+local names names_out
+integer names_n=0
+_gcfuh_names_fixture() {  # a fresh fixture, left in $names
+  names="$sandbox/names-$(( ++names_n ))"
+  _fixture_git init -q -b main "$names"
+  _fixture_identity "$names"
+  mkdir -p "$names/sub"
+  local name
+  for name in 'my notes.txt' 'é.txt' 'plain.txt' 'sub/in.txt'; do
+    print 1 > "$names/$name"
+    _fixture_git -C "$names" add -A
+    _fixture_git -C "$names" commit -qm "feat: add $name"
+  done
+}
+_gcfuh_names_run() {  # _gcfuh_names_run <directory> <snippet>: run there, answering y then n
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$1" \
+    _isolated "$gcfuh_stubs; $2 <<< \$'y\\nn'" 2>&1
+}
+_gcfuh_names_result() {  # each fixup commit as "subject=files", then what is still uncommitted
+  local hash
+  for hash in ${(f)"$(git -C "$names" log --reverse --format=%h --grep='^fixup! ')"}; do
+    print -rn -- "$(git -C "$names" log -1 --format=%s "$hash")="
+    print -rn -- "$(git -C "$names" diff-tree -r -z --no-commit-id --name-only "$hash" | tr '\0' '\n' | paste -sd, -); "
+  done
+  print -r -- "left: $(git -C "$names" status --porcelain | tr '\n' ' ')"
+}
+
+_gcfuh_names_fixture
+print 2 >> "$names/my notes.txt"; print 2 >> "$names/é.txt"; print 2 >> "$names/plain.txt"
+names_out="$(_gcfuh_names_run "$names" 'gcfuh -a')"
+expect "gcfuh -a skips no file whose name git status quotes" 0 \
+  "$(print -r -- "$names_out" | grep -c 'Skipping unknown file')"
+expect "gcfuh -a makes a fixup commit for a name with a space and one outside ASCII" \
+  'fixup! feat: add my notes.txt=my notes.txt; fixup! feat: add plain.txt=plain.txt; fixup! feat: add é.txt=é.txt; left: ' \
+  "$(_gcfuh_names_result)"
+
+# git status -z names every path from the top of the repository, and gcfuh runs
+# its git commands in the current directory
+_gcfuh_names_fixture
+print 2 >> "$names/my notes.txt"; print 2 >> "$names/sub/in.txt"
+_gcfuh_names_run "$names/sub" 'gcfuh -a' >/dev/null
+expect "gcfuh -a finds the same files from a subdirectory" \
+  'fixup! feat: add my notes.txt=my notes.txt; fixup! feat: add sub/in.txt=sub/in.txt; left: ' \
+  "$(_gcfuh_names_result)"
+
+# A staged rename is two entries in -z output, the new name first
+_gcfuh_names_fixture
+_fixture_git -C "$names" mv plain.txt 'plain renamed.txt'
+_gcfuh_names_run "$names" 'gcfuh -a' >/dev/null
+expect "gcfuh -a keeps both halves of a staged rename to a name with a space" \
+  'fixup! feat: add plain.txt=plain renamed.txt,plain.txt; left: ' "$(_gcfuh_names_result)"
+
+_gcfuh_names_fixture
+_fixture_git -C "$names" mv plain.txt 'sub/plain renamed.txt'
+_gcfuh_names_run "$names/sub" 'gcfuh -a' >/dev/null
+expect "gcfuh -a keeps both halves of a staged rename from a subdirectory" \
+  'fixup! feat: add plain.txt=plain.txt,sub/plain renamed.txt; left: ' "$(_gcfuh_names_result)"
+
+# Commit-first mode: the stub picks the newest commit, then every file listed
+_gcfuh_names_fixture
+print 2 >> "$names/my notes.txt"; print 2 >> "$names/é.txt"
+_gcfuh_names_run "$names" '_fzf_git_fzf() { if (( ${argv[(Ie)--no-multi]} )); then head -n 1; else cat; fi }
+  gcfuh' >/dev/null
+expect "gcfuh commit-first mode stages the files whose names git status quotes" \
+  'fixup! feat: add sub/in.txt=my notes.txt,é.txt; left: ' "$(_gcfuh_names_result)"
+
+# The completion offers each name as gcfuh takes it, never as git status quotes
+# it. _wanted is a stub, so no ZLE session is needed.
+_gcfuh_names_fixture
+print 2 >> "$names/my notes.txt"; print 2 >> "$names/é.txt"; print 1 > "$names/sub/a:b.txt"
+_fixture_git -C "$names" mv plain.txt 'plain renamed.txt'
+expect "gcfuh completes the files whose names git status quotes, and a rename's new name" \
+  $'../my notes.txt\n../plain renamed.txt\n../é.txt\na:b.txt' \
+  "$(_gcfuh_names_run "$names/sub" '
+    fpath=("${fdir:h}/completions" $fpath)
+    autoload -Uz _gcfuh
+    _arguments() { _gcfuh_changed_files }
+    _wanted() { print -rl -- "${(@P)argv[-1]}" }
+    _gcfuh')"

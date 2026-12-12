@@ -1,0 +1,48 @@
+#######################################
+# _gcfuh_changes - list the changed files by the names git commands take in the current directory
+#
+# Reads `git status` with -z. Without it git puts a name in quotes, with
+# C-style escapes, when it has a space, a quote or a byte outside ASCII, and
+# that text names no file. With it the entries end in NUL, a name is never
+# quoted, and a rename is two entries: the new name, then the old one. -z also
+# names every path from the top of the repository, so each one is turned into
+# the path `git status -s` would print from here.
+#
+# Usage:
+#   for file old_name in "${(@0)$(_gcfuh_changes)}"; do
+#     [[ -n $file ]] || continue   # the empty field after the last NUL
+#
+# Arguments:
+#   $@  Further options for git status, such as --untracked-files=all
+# Outputs:
+#   Two fields per changed file, each ending in NUL: its name, then the name
+#   it was renamed or copied from, empty for any other change
+# Returns:
+#   0
+#######################################
+
+emulate -L zsh
+
+local top_prefix top_cdup entry name
+local -a entries names
+local -i i
+top_prefix=$(git rev-parse --show-prefix 2>/dev/null)
+top_cdup=$(git rev-parse --show-cdup 2>/dev/null)
+entries=("${(@0)$(git status --porcelain -z "$@" 2>/dev/null)}")
+
+for (( i = 1; i <= ${#entries}; i++ )); do
+  entry=$entries[i]
+  [[ -n $entry ]] || continue
+  names=("${entry:3}")
+  # A rename or a copy: the entry after it is the old name
+  [[ ${entry[1,2]} == *[RC]* ]] && names+=("$entries[++i]")
+  for name in "${names[@]}"; do
+    if [[ $name == "$top_prefix"* ]]; then
+      print -rn -- "${name#"$top_prefix"}"$'\0'
+    else
+      print -rn -- "$top_cdup$name"$'\0'
+    fi
+  done
+  (( ${#names} == 2 )) || print -rn -- $'\0'
+done
+return 0

@@ -10,6 +10,15 @@ case "${mode}" in
   *) echo "usage: sh bin/smoke_verify [full]"; exit 2 ;;
 esac
 
+# ./install.sh full saves Full mode as the Machine choices. A bare run on a
+# new machine saves none, and ./install.sh minimal saves Minimal mode.
+choices="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/choices"
+if [ "$mode" = full ]; then
+  grep -qx 'mode=full' "$choices" || { echo "Full mode is not saved in $choices"; exit 1; }
+elif [ -e "$choices" ] && ! grep -qx 'mode=minimal' "$choices"; then
+  echo "verifying Minimal mode, but $choices holds: $(cat "$choices")"; exit 1
+fi
+
 test -L "$HOME/.zshrc"
 test -d "$HOME/.oh-my-zsh"
 command -v zsh || { echo "missing: zsh"; exit 1; }

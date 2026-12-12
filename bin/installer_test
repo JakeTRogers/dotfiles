@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check the Installer without changing the machine: which Tools install.sh
-# runs for each argument, and what bin/dotfiles does for one Tool.
+# runs for each argument, what it saves as the Machine choices and applies
+# from them, and what bin/dotfiles does for one Tool.
 #
 #   bin/installer_test
 #
@@ -10,7 +11,7 @@
 # checked with stand-in Tools that record their Install step and Configure
 # step, a PATH that holds only the commands a check names, and a stand-in for
 # $elevate that records each package manager command instead of running it.
-# Needs git.
+# Needs git, and cmp and diff from diffutils.
 
 set -euo pipefail
 
@@ -43,6 +44,7 @@ pass() { echo "🟢 ${1}"; }
 ###
 home="${work}/home"
 state="${home}/.local/state/dotfiles/installed"
+choices="${home}/.config/dotfiles/choices"
 tool_log="${work}/tools.log"
 
 # new_checkout NAME LIST makes a stand-in Checkout with one commit and prints
@@ -54,7 +56,7 @@ new_checkout() {
   mkdir -p "${checkout}/bin"
   cp "${repo}/install.sh" "${checkout}/"
   cp "${2}" "${checkout}/tools.list"
-  cp "${repo}/bin/tool_list.sh" "${checkout}/bin/"
+  cp "${repo}/bin/tool_list.sh" "${repo}/bin/machine_choices.sh" "${checkout}/bin/"
   cat > "${checkout}/bin/dotfiles" <<'EOF'
 #!/usr/bin/env bash
 echo "${1} location=${DOTFILES_LOCATION} mode=${INSTALL_MODE}" >> "${TOOL_LOG}"
@@ -66,19 +68,40 @@ EOF
   echo "${checkout}"
 }
 
+# new_home empties HOME, as on a machine the Installer has never run on
+new_home() {
+  rm -rf -- "${home}"
+  mkdir "${home}"
+}
+
+# write_choices LINE... gives HOME a Machine choices file that holds LINEs
+write_choices() {
+  mkdir -p "${choices%/*}"
+  printf '%s\n' "$@" > "${choices}"
+}
+
 # run_installer DIR COMMAND... runs COMMAND, an install.sh with its arguments,
 # from DIR with an empty HOME. Its output goes to ${work}/out and its exit
-# status to ${status}. A CDPATH set for the call reaches COMMAND.
+# status to ${status}. A CDPATH set for the call reaches COMMAND, and a
+# config_home set for the call reaches it as XDG_CONFIG_HOME.
 run_installer() {
+  new_home
+  run_installer_again "$@"
+}
+
+# run_installer_again DIR COMMAND... does the same in HOME as it is, as a
+# later run on the same machine finds it
+run_installer_again() {
   local dir="${1}"
   shift
-  rm -rf -- "${home}" "${tool_log}"
-  mkdir "${home}"
+  rm -rf -- "${tool_log}" "${work}/home.before"
+  cp -R "${home}" "${work}/home.before"
   status=0
   (
     cdpath="${CDPATH:-}"
     unset CDPATH
-    cd "${dir}" && CDPATH="${cdpath}" HOME="${home}" XDG_STATE_HOME='' TOOL_LOG="${tool_log}" "$@"
+    cd "${dir}" && CDPATH="${cdpath}" HOME="${home}" XDG_STATE_HOME='' XDG_CONFIG_HOME="${config_home:-}" \
+      TOOL_LOG="${tool_log}" "$@"
   ) > "${work}/out" 2>&1 || status=$?
 }
 
@@ -104,8 +127,37 @@ check_run() {
   fi
 }
 
-# check_refused NAME REASON... passes when the last run_installer failed,
-# printed each REASON, ran no Tool and left HOME empty
+# check_choices NAME LINE... passes when the Machine choices file holds
+# exactly LINEs, or with no LINE when the machine has none
+check_choices() {
+  local name="${1}"
+  shift
+  if [ "$#" -eq 0 ]; then
+    if [ -e "${choices%/*}" ]; then
+      fail "${name}: found ${choices%/*}: $(cat "${choices}" 2>&1)"
+    else
+      pass "${name}"
+    fi
+  elif ! printf '%s\n' "$@" | cmp -s - "${choices}"; then
+    fail "${name}: the Machine choices hold $(cat "${choices}" 2>&1)"
+  else
+    pass "${name}"
+  fi
+}
+
+# check_saved NAME MODE passes when the last run printed that it saved MODE,
+# Full or Minimal, and where
+check_saved() {
+  local name="${1}" line="🟢 Saved ${2} mode to the Machine choices in ${choices}"
+  if grep -qxF -- "${line}" "${work}/out"; then
+    pass "${name}"
+  else
+    fail "${name}: did not print '${line}': $(cat "${work}/out")"
+  fi
+}
+
+# check_refused NAME REASON... passes when the last run failed, printed each
+# REASON, ran no Tool and left HOME as it was
 check_refused() {
   local name="${1}" reason
   shift
@@ -121,8 +173,8 @@ check_refused() {
   done
   if [ -e "${tool_log}" ]; then
     fail "${name}: ran $(cat "${tool_log}")"
-  elif [ -n "$(ls -A "${home}")" ]; then
-    fail "${name}: wrote to HOME: $(ls -A "${home}")"
+  elif ! diff -r "${work}/home.before" "${home}" > "${work}/home.diff" 2>&1; then
+    fail "${name}: changed HOME: $(cat "${work}/home.diff")"
   else
     pass "${name}"
   fi
@@ -140,14 +192,94 @@ fourth  fourth-command  full     second third
 EOF
 checkout="$(new_checkout checkout "${work}/tools.list")"
 
+# A machine with no Machine choices, as a new Dev container is
 run_installer "${checkout}" ./install.sh
 check_run 'install.sh with no argument runs Minimal mode' "${checkout}" '' minimal first third
+check_choices 'install.sh with no argument saves no Machine choices'
 
 run_installer "${checkout}" ./install.sh minimal
 check_run 'install.sh minimal runs Minimal mode' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal saves Minimal mode as the Machine choices' 'mode=minimal'
+check_saved 'install.sh minimal says where it saved Minimal mode' Minimal
 
 run_installer "${checkout}" ./install.sh full
 check_run 'install.sh full runs Full mode' "${checkout}" full full first second third fourth
+check_choices 'install.sh full saves Full mode as the Machine choices' 'mode=full'
+check_saved 'install.sh full says where it saved Full mode' Full
+
+# The later runs on that machine. Without Machine choices, a Re-run typed
+# without full ran Minimal mode on a Workstation.
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh with no argument runs the saved Full mode' "${checkout}" full full first second third fourth
+check_choices 'install.sh with no argument leaves the Machine choices as they were' 'mode=full'
+
+run_installer_again "${checkout}" ./install.sh minimal
+check_run 'install.sh minimal goes back from a saved Full mode' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal replaces the saved Full mode' 'mode=minimal'
+
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh with no argument runs the saved Minimal mode' "${checkout}" '' minimal first third
+
+# A machine set up before Machine choices has only the record of its last run
+new_home
+mkdir -p "${state%/*}"
+printf 'commit=%s\nmode=full\n' "$(git -C "${checkout}" rev-parse HEAD)" > "${state}"
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh takes no Install mode from the record of an earlier run' "${checkout}" '' minimal first third
+check_choices 'install.sh saves no Machine choices from the record of an earlier run'
+
+# The file is edited by hand too, and holds more than the Install mode
+new_home
+write_choices '# edited by hand' 'other=kept' 'mode=minimal' '' 'last=kept too'
+run_installer_again "${checkout}" ./install.sh full
+check_run 'install.sh full runs Full mode over other Machine choices' "${checkout}" full full first second third fourth
+check_choices 'install.sh full keeps every other line of the Machine choices' \
+  '# edited by hand' 'other=kept' 'mode=full' '' 'last=kept too'
+
+new_home
+write_choices 'other=kept'
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh runs Minimal mode when the Machine choices hold no Install mode' "${checkout}" '' minimal first third
+check_choices 'install.sh with no argument adds no Install mode to the Machine choices' 'other=kept'
+run_installer_again "${checkout}" ./install.sh full
+check_choices 'install.sh full adds the Install mode to Machine choices that hold none' 'other=kept' 'mode=full'
+
+# Of two saved Install modes the run applies the last, so saving one must
+# leave no other behind
+new_home
+write_choices 'mode=minimal' 'other=kept' 'mode=full'
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh applies the last of two saved Install modes' "${checkout}" full full first second third fourth
+run_installer_again "${checkout}" ./install.sh minimal
+check_choices 'install.sh minimal leaves one Install mode where two were saved' 'mode=minimal' 'other=kept'
+
+new_home
+write_choices 'other=kept' 'mode=ful'
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses an unknown saved Install mode and changes nothing' \
+  "🔴 ${choices} has the mode 'ful', which is not minimal or full"
+run_installer_again "${checkout}" ./install.sh minimal
+check_run 'install.sh minimal runs Minimal mode over an unknown saved Install mode' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal replaces an unknown saved Install mode' 'other=kept' 'mode=minimal'
+
+new_home
+write_choices 'mode='
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses an empty saved Install mode and changes nothing' \
+  "🔴 ${choices} has the mode '', which is not minimal or full"
+
+new_home
+mkdir -p "${choices}"
+run_installer_again "${checkout}" ./install.sh full
+check_refused 'install.sh refuses Machine choices it cannot read and changes nothing' \
+  "🔴 cannot read the Machine choices in ${choices}"
+
+# The Machine choices file follows XDG_CONFIG_HOME
+config_home="${home}/xdg" run_installer "${checkout}" ./install.sh full
+choices="${home}/xdg/dotfiles/choices" check_choices 'install.sh saves the Machine choices under XDG_CONFIG_HOME' 'mode=full'
+check_choices 'install.sh with XDG_CONFIG_HOME set saves none under ~/.config'
+config_home="${home}/xdg" run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh applies the Machine choices under XDG_CONFIG_HOME' "${checkout}" full full first second third fourth
 
 # A mistyped full used to run Minimal mode and record the machine as minimal
 usage='usage: ./install.sh [minimal|full]'
@@ -191,7 +323,7 @@ run_installer "${own}" ./install.sh full
 check_run "install.sh full runs every Tool of the Checkout's own Tool list" "${own}" full full "${own_full[@]}"
 
 # refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
-# of LINEs with REASON before it runs a Tool
+# of LINEs with REASON before it runs a Tool or saves the Install mode
 refuse_list() {
   local name="${1}" reason="${2}"
   shift 2

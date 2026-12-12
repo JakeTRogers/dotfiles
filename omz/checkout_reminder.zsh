@@ -8,6 +8,10 @@
 #     fetch, which runs in the background at most once a day; or
 #   - HEAD differs from the commit install.sh recorded on its last run.
 #
+# That command is a bare ./install.sh on a machine that has saved its Machine
+# choices, which every run applies. On a machine without them a bare run is
+# Minimal mode, so the command names Full mode when the last run was one.
+#
 # zshrc sources this above the Powerlevel10k instant prompt preamble, the one
 # place console output does not trip p10k's warning. Startup never waits on
 # the network, and this stays quiet on any other branch, when the fetch fails,
@@ -56,7 +60,8 @@
 
   local checkout_display=${(D)checkout}
   local install_cmd='./install.sh'
-  [[ $installed[mode] == full ]] && install_cmd+=' full'
+  local choices=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/choices
+  [[ ! -e $choices && $installed[mode] == full ]] && install_cmd+=' full'
 
   # Exit status 1 means origin's default branch is not in HEAD's history;
   # anything above 1 is an error, which says nothing about being behind.

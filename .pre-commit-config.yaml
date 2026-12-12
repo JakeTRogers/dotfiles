@@ -62,13 +62,14 @@ repos:
         files: ^bin/(pin_checkout|pins|pins_test)$
       - id: installer-test
         name: Installer checks
-        # shellcheck only reads install.sh and bin/dotfiles. This runs them and
-        # reads the Tool list, in a stand-in Checkout with a throwaway HOME, so
-        # nothing on the machine changes.
+        # shellcheck only reads install.sh and bin/dotfiles. This runs them,
+        # reads the Tool list, and saves and applies Machine choices, in a
+        # stand-in Checkout with a throwaway HOME, so nothing on the machine
+        # changes.
         language: system
         entry: bin/installer_test
         pass_filenames: false
-        files: ^(install\.sh|tools\.list|bin/(dotfiles|tool_list\.sh|installer_test))$
+        files: ^(install\.sh|tools\.list|bin/(dotfiles|tool_list\.sh|machine_choices\.sh|installer_test))$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

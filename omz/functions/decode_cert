@@ -78,27 +78,33 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     *)
-      # If it's not recognized, try to determine if it is a url, file, or domain
-      if [[ "$1" =~ ftp://.* ]] || [[ "$1" =~ http://.* ]]; then
-        pprint "🔴 HTTP and FTP do not use certs and are not supported." "$fgRed" "$txBold" >&2
-        return 1
-      elif [[ "$1" =~ ftps://.* ]] || [[ "$1" =~ https://.* ]]; then
-        target_type="url"
-      elif [ -e "$1" ] || [[ "$1" =~  .*/.* ]]; then
-        target_type="file"
-      else
-        target_type="domain"
-      fi
       target="$1"
       shift
       ;;
   esac
 done
 
+# `--` ends the options: the argument after it is the input
+[[ -z "$target" && $# -gt 0 ]] && target="$1"
+
 # Check if a certificate file was provided
-if [ -z "$target_type" ]; then
+if [ -z "$target" ]; then
   pprint "🔴 a url, domain, or certificate file must be provided." "$fgRed" >&2
   return 1
+fi
+
+# Determine if the input is a url, file, or domain
+if [[ "$target" =~ ftp://.* ]] || [[ "$target" =~ http://.* ]]; then
+  pprint "🔴 HTTP and FTP do not use certs and are not supported." "$fgRed" "$txBold" >&2
+  return 1
+elif [[ "$target" =~ ftps://.* ]] || [[ "$target" =~ https://.* ]]; then
+  target_type="url"
+elif [ -e "$target" ] || [[ "$target" =~  .*/.* ]]; then
+  target_type="file"
+  # certigo would read a file name that starts with `-` as an option
+  [[ "$target" == -* ]] && target="./$target"
+else
+  target_type="domain"
 fi
 
 case "$target_type" in

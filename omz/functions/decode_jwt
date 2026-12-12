@@ -65,6 +65,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# `--` ends the options: the argument after it is the input
+[[ -z "$target" && $# -gt 0 ]] && target="$1"
+
 # Check for empty or whitespace-only input
 if [[ -z "${target//[[:space:]]/}" ]]; then
   pprint "🔴 a JWT string or file must be provided." "$fgRed" >&2
@@ -72,7 +75,8 @@ if [[ -z "${target//[[:space:]]/}" ]]; then
 fi
 
 if [ -f "$target" ]; then
-  jwt_content=$(cat "$target")
+  # Not `cat "$target"`, which reads a file name that starts with `-` as an option
+  jwt_content=$(<"$target")
 else
   jwt_content="$target"
 fi

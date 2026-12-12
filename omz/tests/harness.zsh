@@ -6,6 +6,13 @@
 # helpers below, sources the test file, and exits with the number of failed
 # checks (255 at most).
 #
+# Reaching the end of the test file is part of passing. zsh abandons a sourced
+# file at some errors, such as a bad parameter flag, and goes on after `source`
+# with the remaining checks never run, so a file that stops partway counts as
+# one failed check. `source` returns the status of the last command it ran,
+# which is how the harness tells: end a test file on a command that succeeds,
+# as `expect` does whether its check passes or fails.
+#
 # A test file is named after the function it tests and checks behaviour through
 # _isolated. Its `# covers:` line names any other files whose changes should run
 # it, such as the completions it drives; the runner adds the function itself and
@@ -170,6 +177,11 @@ mkdir -p "$sandbox"
 : > "$setup_log"
 
 print -r -- "── ${test_file:t:r} ──"
-source "$test_file"
+local reached_end=0
+source "$test_file" && reached_end=1
 rm -rf -- "$scratch"
+if (( ! reached_end )); then
+  print -r -- "  🔴 ${test_file:t} stopped before its end, or its last command failed"
+  (( failures++ ))
+fi
 exit $(( failures > 255 ? 255 : failures ))

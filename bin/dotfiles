@@ -12,7 +12,8 @@ function install_package() {
     $elevate /usr/bin/apt-get -qq update > /dev/null
     $elevate /usr/bin/apt-get -qq install -y "$package" > /dev/null
   elif cmd_exists 'microdnf'; then
-    $elevate /usr/bin/microdnf -q install -y "$package" > /dev/null
+    # microdnf 3, as in RHEL 8 and 9 minimal images, has no -q
+    $elevate /usr/bin/microdnf install -y "$package" > /dev/null
   elif cmd_exists 'yum'; then
     $elevate /usr/bin/yum -q install -y "$package" > /dev/null
   elif cmd_exists 'zypper'; then

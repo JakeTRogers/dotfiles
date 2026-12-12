@@ -27,6 +27,17 @@ for c in getRelease bat fd fzf rg delta; do
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
 TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
+# Oh My Zsh, its theme and its plugins are each at the commit omz/pins records
+while read -r name _ commit; do
+  case "$name" in
+    ohmyzsh) dir="$HOME/.oh-my-zsh" ;;
+    powerlevel10k) dir="$HOME/.oh-my-zsh/custom/themes/$name" ;;
+    *) dir="$HOME/.oh-my-zsh/custom/plugins/$name" ;;
+  esac
+  # --git-dir: git -C would answer for ~/.oh-my-zsh from a directory inside it
+  got="$(git --git-dir="$dir/.git" rev-parse HEAD || true)"
+  [ "$got" = "$commit" ] || { echo "omz pin $name: expected $commit, got '$got'"; exit 1; }
+done < omz/pins
 if [ "$mode" = full ]; then
   # just is a Full mode Tool that getRelease installs, so it belongs there too
   test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }

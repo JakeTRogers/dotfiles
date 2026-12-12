@@ -26,7 +26,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
     - [vim-surround](https://github.com/tpope/vim-surround)
 - [zsh](https://www.zsh.org/)
   - [zshrc](https://github.com/ohmyzsh/ohmyzsh/blob/master/templates/zshrc.zsh-template)
-  - [Oh My Zsh](https://ohmyz.sh/)
+  - [Oh My Zsh](https://ohmyz.sh/) - Oh My Zsh, powerlevel10k and the plugins Oh My Zsh does not ship are pinned to specific commits in [omz/pins](omz/pins) to reduce supply chain risk, and Oh My Zsh's own update reminder is off
     - [powerlevel10k](https://github.com/romkatv/powerlevel10k)
       - Patched gitstatusd that reads repos with relative worktrees, on x86_64 (see [omz/gitstatusd/](omz/gitstatusd/))
     - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)
@@ -118,7 +118,7 @@ The extension copies only `~/.gitconfig` itself and ignores `[include]` directiv
 
 ## Plugin pins
 
-Each plugin repository a Configure step fetches is pinned to a commit in a pin file: a file named `pins` next to that Tool's `configure.sh`, such as [vim/pins](vim/pins). A pin file holds one line per repository and nothing else: a name, the repository URL and the full commit id, separated by spaces. The Configure step brings each directory to its commit with [bin/pin_checkout](bin/pin_checkout), which fails when anything else arrives, so the Installer applies only commits that were recorded here.
+Each plugin repository a Configure step fetches is pinned to a commit in a pin file: a file named `pins` next to that Tool's `configure.sh`, such as [vim/pins](vim/pins) or [omz/pins](omz/pins). A pin file holds one line per repository and nothing else: a name, the repository URL and the full commit id, separated by spaces. The Configure step brings each directory to its commit with [bin/pin_checkout](bin/pin_checkout), which fails when anything else arrives, so the Installer applies only commits that were recorded here. [omz/pins](omz/pins) also holds Oh My Zsh itself, which the omz Install step brings to its commit the same way, in place of running Oh My Zsh's installer.
 
 The pins are moved by hand, with two recipes:
 

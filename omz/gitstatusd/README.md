@@ -38,7 +38,7 @@ The build is reproducible: the same pins give a byte-identical binary, locally o
 
 ## When powerlevel10k updates gitstatus
 
-The omz Configure step prints a ⚠️ warning when the pinned release no longer matches powerlevel10k's gitstatus version, and the prompt falls back to powerlevel10k's own gitstatusd until a new release is pinned. To follow powerlevel10k:
+Powerlevel10k changes only when its pin in [omz/pins](../pins) moves. The omz Configure step prints a ⚠️ warning when the pinned release no longer matches powerlevel10k's gitstatus version, and the prompt falls back to powerlevel10k's own gitstatusd until a new release is pinned. To follow powerlevel10k:
 
 1. Find the gitstatus commit that powerlevel10k bundles: its `gitstatus/` directory is a subtree of [romkatv/gitstatus](https://github.com/romkatv/gitstatus). Set `gitstatus_commit` to it.
 2. Run `build.sh`. It fails if the libgit2 fork commit that gitstatus pins has moved and the patch no longer applies; rework the patch against the new commit.

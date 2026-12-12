@@ -16,7 +16,7 @@
 
 ## Pins
 
-- A Tool pins the plugin repositories its Configure step fetches in `<tool>/pins`: one `name url commit` line each, with the full commit id, and nothing else in the file. The Configure step brings each directory to its pin with `bin/pin_checkout`, as `vim/configure.sh` does.
+- A Tool pins the plugin repositories its Configure step fetches in `<tool>/pins`: one `name url commit` line each, with the full commit id, and nothing else in the file. The Configure step brings each directory to its pin with `bin/pin_checkout`, as `vim/configure.sh` does. `omz/pins` also holds Oh My Zsh itself, which `omz/install.sh` brings to its pin.
 - `just pins` lists the pins that are behind, and `just pins-move` rewrites the pin files to the newer commits, for every pin or the ones named. Both fetch from the network. The maintainer reads the diff `just pins-move` leaves before it is committed.
 
 ## Commits

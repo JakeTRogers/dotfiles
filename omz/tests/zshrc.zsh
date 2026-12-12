@@ -53,3 +53,8 @@ expect "zshrc adds no second pair in a nested agent shell" 'false 1 commit.gpgsi
 expect "zshrc leaves a malformed GIT_CONFIG_COUNT alone" 'x =' \
   "$(_zshrc_signing 'print -r -- $GIT_CONFIG_COUNT ${GIT_CONFIG_KEY_0-}=${GIT_CONFIG_VALUE_0-}' \
     AI_AGENT=test GIT_CONFIG_COUNT=x)"
+
+# Oh My Zsh is pinned to a commit in omz/pins, and its own update reminder
+# would move it off that pin.
+expect "zshrc keeps Oh My Zsh's update reminder off" 'disabled' \
+  "$(_zshrc_signing 'zstyle -s :omz:update mode mode; print -r -- "$mode"')"

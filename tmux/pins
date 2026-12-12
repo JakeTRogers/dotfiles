@@ -1,0 +1,8 @@
+tpm https://github.com/tmux-plugins/tpm.git e261deb1b47614eed3400089ce7197dc68acc4eb
+tmux-logging https://github.com/tmux-plugins/tmux-logging.git b5c5f7b9bc679ca161a442e932d6186da8d3538f
+tmux-pain-control https://github.com/tmux-plugins/tmux-pain-control.git 32b760f6652f2305dfef0acd444afc311cf5c077
+tmux-resurrect https://github.com/tmux-plugins/tmux-resurrect.git cff343cf9e81983d3da0c8562b01616f12e8d548
+tmux-sensible https://github.com/tmux-plugins/tmux-sensible.git 25cb91f42d020f675bb0a2ce3fbd3a5d96119efa
+tmux-yank https://github.com/tmux-plugins/tmux-yank.git acfd36e4fcba99f8310a7dfb432111c242fe7392
+tmux-dracula https://github.com/dracula/tmux.git 50b5fdfcbece52124c1ecfd5687469d163e05bf3
+tmux-fingers https://github.com/Morantron/tmux-fingers.git fc3c750b8d73ac3e29675aae3b3ac6a00a0718f1

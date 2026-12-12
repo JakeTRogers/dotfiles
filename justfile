@@ -24,6 +24,14 @@ test-agents:
 test-pins:
     bin/pins_test
 
+# List the plugin pins that are behind, e.g. `just pins` or `just pins --cooldown 0 nerdtree`
+pins *args:
+    bin/pins list {{ args }}
+
+# Rewrite the pin files to the newer commits, for every pin or the ones named, e.g. `just pins-move nerdtree`
+pins-move *args:
+    bin/pins move {{ args }}
+
 # elevate is sudo, or empty when root, as install.sh sets it.
 # Install and configure one Tool on this machine, e.g. `just tool bat`
 tool name:

@@ -108,6 +108,17 @@ Git reads both files, and `~/.gitconfig` takes precedence. In a dev container, t
 
 The extension copies only `~/.gitconfig` itself and ignores `[include]` directives, so keep the identity directly in that file. Changes reach a container only when it is rebuilt.
 
+## Plugin pins
+
+Each plugin repository a Configure step fetches is pinned to a commit in a pin file: a file named `pins` next to that Tool's `configure.sh`, such as [vim/pins](vim/pins). A pin file holds one line per repository and nothing else: a name, the repository URL and the full commit id, separated by spaces. The Configure step brings each directory to its commit with [bin/pin_checkout](bin/pin_checkout), which fails when anything else arrives, so the Installer applies only commits that were recorded here.
+
+The pins are moved by hand, with two recipes:
+
+- `just pins` lists every pin. For each one that is behind its repository's default branch, it prints the old and new commits, the commits in between, a compare link and the releases published in between.
+- `just pins-move` prints the same report and rewrites the pin files to the newer commits. It changes nothing else: read the diff, follow the links, then commit it. The next Installer run brings a machine to the new pins.
+
+Both work on every pin, or only on the ones named, as in `just pins-move nerdtree tabular`. They offer only commits that have been on the default branch for at least 10 days, the wait [.github/dependabot.yml](.github/dependabot.yml) gives Actions and getRelease gives releases; `--cooldown <days>` changes it, as in `just pins --cooldown 0`. The age is read from the dates the commits carry, so it is a wait for others to notice a bad commit, not a guard against an upstream that forges dates. The tool needs only `git`, and looks the releases up with `gh` when it is installed and signed in. It keeps the history it fetches, without the files, under `~/.cache/dotfiles/pins`, and runs nothing from it.
+
 ## credit
 
 - [https://github.com/benmatselby/dotfiles](https://github.com/benmatselby/dotfiles)

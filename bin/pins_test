@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Check bin/pin_checkout, the helper Configure steps call, against throwaway
-# local repositories. No check uses the network.
+# Check bin/pin_checkout, the helper Configure steps call, and bin/pins, the
+# pin tool, against throwaway local repositories. No check uses the network:
+# the pins that name GitHub are read from local fixtures through git's
+# url.<base>.insteadOf, and a stand-in answers for gh.
 #
 #   bin/pins_test
 #
@@ -15,6 +17,7 @@ unset $(git rev-parse --local-env-vars)
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pin_checkout="${here}/pin_checkout"
+pins="${here}/pins"
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "${work}"' EXIT
@@ -25,10 +28,19 @@ work="$(cd "${work}" && pwd -P)"
 # caller's config, hooks and templates
 export HOME="${work}/home"
 mkdir -p "${HOME}"
+unset XDG_CACHE_HOME
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig"
 git config --global user.name test
 git config --global user.email test@example.invalid
 git config --global init.defaultBranch main
+# the pin tool asks for commits without their files, which a local fixture
+# must allow as GitHub does
+git config --global uploadpack.allowFilter true
+# a pin can name GitHub, so the report builds its links, and still be fetched
+# from a fixture
+git config --global "url.${work}/remotes/.insteadOf" https://github.com/fixture/
+# and git may read local repositories only, so no check can reach the network
+export GIT_ALLOW_PROTOCOL=file
 
 failures=0
 fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
@@ -188,6 +200,284 @@ for shell in bash zsh; do
     pass "${shell} reads a pin file and brings every directory to its pin"
   fi
 done
+
+###
+# bin/pins, the pin tool
+###
+# A stand-in for gh, so no check reaches GitHub. It is signed in when
+# FAKE_GH_SIGNED_IN is 1, and `gh api repos/<owner>/<repo>/releases` prints
+# ${work}/releases/<owner>/<repo>, in the `tag<TAB>link` lines the pin tool
+# asks gh for.
+mkdir -p "${work}/fakebin" "${work}/releases/fixture"
+cat > "${work}/fakebin/gh" << 'FAKE_GH'
+#!/usr/bin/env bash
+echo "$*" >> "${FAKE_GH_LOG}"
+case "$1" in
+  auth) [ "${FAKE_GH_SIGNED_IN:-0}" = 1 ] ;;
+  api)
+    for arg in "$@"; do
+      case "${arg}" in
+        repos/*/releases*)
+          slug="${arg#repos/}"
+          cat "${FAKE_GH_RELEASES}/${slug%%/releases*}"
+          exit
+          ;;
+      esac
+    done
+    exit 1
+    ;;
+  *) exit 1 ;;
+esac
+FAKE_GH
+chmod +x "${work}/fakebin/gh"
+export PATH="${work}/fakebin:${PATH}"
+export FAKE_GH_LOG="${work}/gh.log" FAKE_GH_RELEASES="${work}/releases" FAKE_GH_SIGNED_IN=1
+: > "${FAKE_GH_LOG}"
+
+# current: the pin is the newest commit
+current="$(new_remote current)"
+commit_at "${current}" 40 'current one' > /dev/null
+current_pin="$(commit_at "${current}" 30 'current two')"
+
+# behind: two commits past the cooldown since the pin, one more inside it,
+# and a release on each
+behind="$(new_remote behind)"
+behind_pin="$(commit_at "${behind}" 40 'behind one')"
+git -C "${behind}" tag v1
+commit_at "${behind}" 30 'behind two' > /dev/null
+git -C "${behind}" tag -a -m 'release 2' v2
+# a subject must not reach the terminal with its escape sequences
+behind_new="$(commit_at "${behind}" 20 $'behind \033[31mthree')"
+git -C "${behind}" tag v3
+commit_at "${behind}" 5 'behind four' > /dev/null
+git -C "${behind}" tag v4
+for tag in v4 v3 v2 v1; do
+  printf '%s\thttps://github.com/fixture/behind/releases/tag/%s\n' "${tag}" "${tag}"
+done > "${work}/releases/fixture/behind"
+
+# cooling: every commit since the pin is inside the cooldown
+cooling="$(new_remote cooling)"
+cooling_pin="$(commit_at "${cooling}" 30 'cooling one')"
+cooling_next="$(commit_at "${cooling}" 5 'cooling two')"
+commit_at "${cooling}" 2 'cooling three' > /dev/null
+
+# merged: an old commit that reached the default branch inside the cooldown
+merged="$(new_remote merged)"
+merged_pin="$(commit_at "${merged}" 40 'merged one')"
+git -C "${merged}" switch -q -c side
+commit_at "${merged}" 30 'side work' > /dev/null
+git -C "${merged}" switch -q main
+merge_date="$((now - 3 * 86400)) +0000"
+GIT_AUTHOR_DATE="${merge_date}" GIT_COMMITTER_DATE="${merge_date}" \
+  git -C "${merged}" merge -q --no-ff -m 'merge side' side
+
+# plain: behind, and not on GitHub
+plain="$(new_remote plain)"
+plain_pin="$(commit_at "${plain}" 40 'plain one')"
+plain_new="$(commit_at "${plain}" 30 'plain two')"
+
+# rewritten: the pinned commit is no longer in the default branch's history
+rewritten="$(new_remote rewritten)"
+commit_at "${rewritten}" 40 'rewritten one' > /dev/null
+git -C "${rewritten}" switch -q -c old
+rewritten_pin="$(commit_at "${rewritten}" 35 'rewritten away')"
+git -C "${rewritten}" switch -q main
+rewritten_new="$(commit_at "${rewritten}" 30 'rewritten two')"
+: > "${work}/releases/fixture/rewritten"
+
+short() { git -C "$1" rev-parse --short "$2"; }
+
+# write_pins: two pin files, as two Tools would hold them next to their
+# Configure steps, and a file named pins that is no pin file, as bin/pins is
+root="${work}/root"
+write_pins() {
+  mkdir -p "${root}/alpha" "${root}/beta" "${root}/bin"
+  touch "${root}/alpha/configure.sh" "${root}/beta/configure.sh"
+  echo 'not a pin file' > "${root}/bin/pins"
+  printf '%s\n' \
+    "current https://github.com/fixture/current.git ${current_pin}" \
+    "behind https://github.com/fixture/behind.git ${behind_pin}" \
+    "cooling https://github.com/fixture/cooling.git ${cooling_pin}" \
+    "gone https://github.com/fixture/gone.git ${current_pin}" > "${root}/alpha/pins"
+  printf '%s\n' \
+    "merged https://github.com/fixture/merged.git ${merged_pin}" \
+    "plain ${plain} ${plain_pin}" \
+    "rewritten https://github.com/fixture/rewritten.git ${rewritten_pin}" > "${root}/beta/pins"
+  rm -rf "${work}/root.before"
+  cp -r "${root}" "${work}/root.before"
+}
+
+# run_pins ARGS: run the pin tool on the fixture pin files; its output goes
+# to ${work}/out and its exit status to $status
+run_pins() {
+  status=0
+  "${pins}" "$@" --root "${root}" > "${work}/out" 2>&1 || status=$?
+}
+
+# expect_out WHAT LINE...: every LINE is a whole line of the last report
+expect_out() {
+  local what="$1" line
+  shift
+  for line in "$@"; do
+    if ! grep -qxF -- "${line}" "${work}/out"; then
+      fail "${what}: no line '${line}' in: $(cat "${work}/out")"
+      return
+    fi
+  done
+  pass "${what}"
+}
+
+# expect_no_out WHAT TEXT...: no TEXT appears anywhere in the last report
+expect_no_out() {
+  local what="$1" text
+  shift
+  for text in "$@"; do
+    if grep -qF -- "${text}" "${work}/out"; then
+      fail "${what}: found '${text}' in: $(cat "${work}/out")"
+      return
+    fi
+  done
+  pass "${what}"
+}
+
+write_pins
+run_pins list
+[ "${status}" -ne 0 ] || fail "list exited 0 with a repository it cannot reach"
+expect_out "list names each pin file and counts the pins" \
+  'alpha/pins' 'beta/pins' '7 pins: 3 current, 3 behind, 1 failed'
+expect_no_out "list reads only the pins files that are next to a Configure step" 'bin/pins'
+expect_out "list reports a pin at the newest commit as current" \
+  "🟢 current $(short "${current}" "${current_pin}") is current"
+expect_out "list reports a pin that is behind, with the commits in between" \
+  "⚠️ behind is behind: $(short "${behind}" "${behind_pin}") -> $(short "${behind}" "${behind_new}"), 2 commits" \
+  "     $(short "${behind}" "${behind_new}") behind [31mthree" \
+  "     $(short "${behind}" "${behind_new}~1") behind two"
+expect_out "list links a GitHub repository's comparison and the releases in between" \
+  "     compare: https://github.com/fixture/behind/compare/${behind_pin}...${behind_new}" \
+  '     release: v3 https://github.com/fixture/behind/releases/tag/v3' \
+  '     release: v2 https://github.com/fixture/behind/releases/tag/v2'
+expect_no_out "list offers nothing from inside the cooldown, and no release outside the range" \
+  'behind four' 'releases/tag/v4' 'releases/tag/v1'
+expect_no_out "list strips escape sequences from commit subjects" $'\033'
+expect_out "list reports a pin whose only newer commits are inside the cooldown as current" \
+  "🟢 cooling $(short "${cooling}" "${cooling_pin}") is current, 2 newer commits inside the 10-day cooldown"
+expect_out "list does not offer an old commit that was merged inside the cooldown" \
+  "🟢 merged $(short "${merged}" "${merged_pin}") is current, 2 newer commits inside the 10-day cooldown"
+expect_out "list reports a repository it cannot reach, and still runs the others" \
+  '🔴 gone: cannot reach https://github.com/fixture/gone.git'
+expect_out "list gives a repository that is not on GitHub no links" \
+  "⚠️ plain is behind: $(short "${plain}" "${plain_pin}") -> $(short "${plain}" "${plain_new}"), 1 commit" \
+  '     releases: not looked up, not a GitHub repository'
+[ "$(grep -c '     compare: ' "${work}/out")" -eq 2 ] || fail "list printed a compare link for a repository that is not on GitHub"
+expect_out "list says when a pinned commit has left the default branch" \
+  "⚠️ rewritten is behind: $(short "${rewritten}" "${rewritten_pin}") -> $(short "${rewritten}" "${rewritten_new}"), 1 commit" \
+  '     note: the pinned commit is not in the history of the newer one' \
+  '     releases: none in between'
+if ! diff -r "${root}" "${work}/root.before" > /dev/null; then
+  fail "list changed a pin file"
+elif [ "$(cd "${HOME}" && find . -mindepth 1 -maxdepth 3 | sort | tr '\n' ' ')" != './.cache ./.cache/dotfiles ./.cache/dotfiles/pins ' ]; then
+  fail "list wrote outside ~/.cache/dotfiles/pins: $(cd "${HOME}" && find . -maxdepth 3)"
+else
+  pass "list changes nothing but its cache directory"
+fi
+
+# without gh, the report says that the releases were not looked up
+: > "${FAKE_GH_LOG}"
+FAKE_GH_SIGNED_IN=0 run_pins list behind
+[ "${status}" -eq 0 ] || fail "list of one reachable pin exited ${status}"
+expect_out "list says when gh is not signed in and the releases were not looked up" \
+  "⚠️ behind is behind: $(short "${behind}" "${behind_pin}") -> $(short "${behind}" "${behind_new}"), 2 commits" \
+  '     releases: not looked up, gh is not installed or not signed in' \
+  '1 pin: 0 current, 1 behind, 0 failed'
+expect_no_out "list of one named pin leaves the others out" '🟢 current' 'gone' 'beta/pins'
+if grep -q '^api' "${FAKE_GH_LOG}"; then fail "list asked gh for releases while signed out"; fi
+
+# the cooldown is a setting
+run_pins list --cooldown 3 cooling
+expect_out "list --cooldown offers commits that are at least that old" \
+  "⚠️ cooling is behind: $(short "${cooling}" "${cooling_pin}") -> $(short "${cooling}" "${cooling_next}"), 1 commit" \
+  "     $(short "${cooling}" "${cooling_next}") cooling two"
+expect_out "list says when gh could not list a repository's releases" \
+  '     releases: not looked up, gh could not list them'
+run_pins list --cooldown soon
+if [ "${status}" -eq 0 ] || ! grep -q -- '--cooldown' "${work}/out"; then
+  fail "list accepted --cooldown soon: $(cat "${work}/out")"
+else
+  pass "list refuses a cooldown that is not a number of days"
+fi
+
+# move rewrites one named pin and nothing else
+run_pins move behind
+[ "${status}" -eq 0 ] || fail "move of one reachable pin exited ${status}: $(cat "${work}/out")"
+expect_out "move prints the same report for the pin it moves" \
+  "🟢 behind moved: $(short "${behind}" "${behind_pin}") -> $(short "${behind}" "${behind_new}"), 2 commits" \
+  "     $(short "${behind}" "${behind_new}~1") behind two" \
+  "     compare: https://github.com/fixture/behind/compare/${behind_pin}...${behind_new}" \
+  '     release: v2 https://github.com/fixture/behind/releases/tag/v2' \
+  '1 pin: 0 current, 1 moved, 0 failed'
+if ! diff "${root}/beta/pins" "${work}/root.before/beta/pins" > /dev/null; then
+  fail "move of one named pin changed another pin file"
+elif [ "$(diff "${work}/root.before/alpha/pins" "${root}/alpha/pins" | grep -c '^[<>]')" -ne 2 ] ||
+  ! grep -qxF "behind https://github.com/fixture/behind.git ${behind_new}" "${root}/alpha/pins"; then
+  fail "move of one named pin did not rewrite that line alone: $(diff "${work}/root.before/alpha/pins" "${root}/alpha/pins")"
+else
+  pass "move rewrites the named pin's line and nothing else"
+fi
+run_pins list behind
+expect_out "a moved pin is current" \
+  "🟢 behind $(short "${behind}" "${behind_new}") is current, 1 newer commit inside the 10-day cooldown"
+
+# move with no names rewrites every pin that is behind
+write_pins
+run_pins move
+[ "${status}" -ne 0 ] || fail "move exited 0 with a repository it cannot reach"
+expect_out "move reports a repository it cannot reach, and still moves the others" \
+  '🔴 gone: cannot reach https://github.com/fixture/gone.git' \
+  '7 pins: 3 current, 3 moved, 1 failed'
+if [ "$(cat "${root}/alpha/pins")" != "current https://github.com/fixture/current.git ${current_pin}
+behind https://github.com/fixture/behind.git ${behind_new}
+cooling https://github.com/fixture/cooling.git ${cooling_pin}
+gone https://github.com/fixture/gone.git ${current_pin}" ] ||
+  [ "$(cat "${root}/beta/pins")" != "merged https://github.com/fixture/merged.git ${merged_pin}
+plain ${plain} ${plain_new}
+rewritten https://github.com/fixture/rewritten.git ${rewritten_new}" ]; then
+  fail "move did not rewrite exactly the pins that were behind: $(cat "${root}/alpha/pins" "${root}/beta/pins")"
+elif [ "$(cd "${root}" && find . -type f | sort | tr '\n' ' ')" != './alpha/configure.sh ./alpha/pins ./beta/configure.sh ./beta/pins ./bin/pins ' ]; then
+  fail "move left other files next to the pin files: $(cd "${root}" && find . -type f)"
+else
+  pass "move rewrites every pin that is behind and leaves the rest"
+fi
+
+# a name that no pin file holds stops the run before it changes anything
+write_pins
+run_pins move behind nosuch
+if [ "${status}" -eq 0 ] || ! grep -q 'nosuch' "${work}/out"; then
+  fail "move accepted a name no pin file holds: $(cat "${work}/out")"
+elif ! diff -r "${root}" "${work}/root.before" > /dev/null; then
+  fail "move changed a pin file when given a name no pin file holds"
+else
+  pass "move refuses a name no pin file holds and changes nothing"
+fi
+
+# a line that is not `name url commit` is reported, and the others still run
+printf '%s\n' \
+  "current https://github.com/fixture/current.git ${current_pin}" \
+  "behind https://github.com/fixture/behind.git ${behind_pin:0:12}" \
+  "# a comment" \
+  "../escape https://github.com/fixture/current.git ${current_pin}" \
+  "current https://github.com/fixture/current.git ${current_pin}" > "${root}/alpha/pins"
+cp "${root}/alpha/pins" "${work}/root.before/alpha/pins"
+run_pins move
+[ "${status}" -ne 0 ] || fail "move exited 0 with a pin file it cannot read"
+expect_out "a line that is not a pin is reported by its line number" \
+  "🟢 current $(short "${current}" "${current_pin}") is current" \
+  '🔴 alpha/pins:2: not a "name url commit" line with a full commit id' \
+  '🔴 alpha/pins:3: not a "name url commit" line with a full commit id' \
+  '🔴 alpha/pins:4: not a "name url commit" line with a full commit id' \
+  '🔴 alpha/pins:5: a second pin named current'
+if ! diff "${root}/alpha/pins" "${work}/root.before/alpha/pins" > /dev/null; then
+  fail "move rewrote a line that is not a pin"
+fi
 
 if [ "${failures}" -gt 0 ]; then
   echo "🔴 ${failures} pin check(s) failed"

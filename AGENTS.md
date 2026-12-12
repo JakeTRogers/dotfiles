@@ -13,6 +13,11 @@
 - The Workstation enforces SELinux: give every podman bind mount `:Z`, and when a script runs the container itself, wrap podman with `--security-opt label=disable`. Mount a fresh `git clone` instead of the Checkout when the image's git is older than 2.48, which rejects the Checkout's `extensions.relativeWorktrees`.
 - Git hooks inherit `GIT_DIR`, `GIT_INDEX_FILE` and similar variables, so a test that a hook runs must `unset $(git rev-parse --local-env-vars)` before running git in a temp repo, or it acts on this repo instead.
 
+## Pins
+
+- A Tool pins the plugin repositories its Configure step fetches in `<tool>/pins`: one `name url commit` line each, with the full commit id, and nothing else in the file. The Configure step brings each directory to its pin with `bin/pin_checkout`, as `vim/configure.sh` does.
+- `just pins` lists the pins that are behind, and `just pins-move` rewrites the pin files to the newer commits, for every pin or the ones named. Both fetch from the network. The maintainer reads the diff `just pins-move` leaves before it is committed.
+
 ## Commits
 
 - Conventional Commits, checked by the commitizen `commit-msg` hook. The scope is the Tool (`fix(omz):`), or the area for files outside a Tool (`ci(hooks):`, `build(vscode):`).

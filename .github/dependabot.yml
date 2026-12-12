@@ -17,3 +17,12 @@ updates:
       default-days: 10
     commit-message:
       prefix: "ci(hooks)"
+  # The pre-commit program that the Lint workflow installs
+  - package-ecosystem: "pip"
+    directory: "/.github/lint"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 10
+    commit-message:
+      prefix: "ci(lint)"

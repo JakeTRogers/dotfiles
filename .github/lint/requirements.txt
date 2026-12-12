@@ -1,0 +1,2 @@
+# The pre-commit that the Lint workflow runs. Dependabot moves the version.
+pre-commit==4.7.0

@@ -139,7 +139,8 @@ if (( ${#stacked} )); then
 fi
 for name in "${moved[@]}"; do
   old_tip=${old_tips[$name]}
-  push_target=(${(z)"$(_push_target "$name")"}) || continue
+  # Split on the space, as gpushstack does: a branch name may hold shell syntax
+  push_target=(${(s: :)"$(_push_target "$name")"}) || continue
   push_remote=$push_target[1]
   push_branch=$push_target[2]
   tracking_ref=$push_target[3]
@@ -150,11 +151,12 @@ for name in "${moved[@]}"; do
   # has the branch's own name: push.default=simple refuses one named otherwise.
   # A push to a differently named branch also turns --force-if-includes off,
   # as gpushstack does: it refuses every such push, and push.useForceIfIncludes
-  # would turn it on.
+  # would turn it on. The command is there to be run as printed, so a name with
+  # shell syntax in it, such as feat/a&b, is quoted; any other stays as it is.
   if [[ $push_branch != "$name" ]]; then
-    push+=" --no-force-if-includes $push_remote $name:$push_branch"
+    push+=" --no-force-if-includes ${(q-)push_remote} ${(q-):-$name:$push_branch}"
   elif [[ $name != "$branch" || $push_target[4] != upstream ]]; then
-    push+=" $push_remote $name"
+    push+=" ${(q-)push_remote} ${(q-)name}"
   fi
   old_commits=$(git rev-list --count "${onto:+$onto..}$old_tip")
   old_unpushed=$(git rev-list --count "$tracking_ref..$old_tip")

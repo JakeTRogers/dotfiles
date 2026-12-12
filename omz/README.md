@@ -211,3 +211,6 @@ affect.
 - **Strip the empty element after `${(@f)$(...)}`.** Splitting empty output yields an array
   of one empty string, not an empty array, so a later `${#arr}` test passes and the command
   runs with an empty argument. Follow every such split with `arr=("${(@)arr:#}")`.
+- **Split what `_push_target` prints on the space, with `(s: :)`.** Git allows `&`, `;`, `|`
+  and quotes in a branch name, and `(z)` splits there as the shell would: `feat/a&b` came
+  back as `feat/a`, and `gpushstack` pushed it over that branch.

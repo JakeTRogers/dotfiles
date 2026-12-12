@@ -140,6 +140,16 @@ for fn in "${targets[@]}"; do
   grep -q '=~' -- "$fn" || continue
   grep -q 'local.*\bMATCH\b' -- "$fn" || fail "${name} uses =~ without 'local MATCH MBEGIN MEND'"
 done
+
+# _push_target prints four words with a space between them, and git allows
+# shell syntax (&, ;, |, quotes) in a branch name. Split with (z), as the shell
+# parses a line, feat/a&b comes back as feat/a, and gpushstack pushed it over
+# that branch. Every caller must split on the space, with (s: :).
+for fn in "${targets[@]}"; do
+  grep -nE '\([^)]*z[^)]*\)"?\$\(_push_target' -- "$fn" 2>/dev/null | while IFS=: read -r line_no _; do
+    fail "${fn:t}:${line_no} splits _push_target's output with (z), which breaks a branch name at shell syntax: use (s: :)"
+  done
+done
 (( failures == 0 )) && pass "no lint violations"
 
 # --- 2. Tests ----------------------------------------------------------------

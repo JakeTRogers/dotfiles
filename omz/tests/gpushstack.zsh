@@ -259,6 +259,47 @@ expect "gpushstack leaves a trunk branch out of the stack" \
   'stack-a stack-b stack-c' "$(print -r -- "$push_out" | awk '$2 == "->" { printf "%s%s", sep, $1; sep = " " }')"
 rm -rf "$sandbox/trunk"
 
+# Git allows characters in a branch name that the shell reads as syntax, and a
+# name must stay one word however _push_target's line is split: split the way
+# the shell would, feat/a&b becomes feat/a, and the push goes over that branch.
+# The stack is feat/a&b, wip;notes and it's-broken, one commit each, none of
+# them on origin, which has someone else's feat/a and wip, both fetched.
+pushw="$sandbox/names/w" pushup="$sandbox/names/up.git"
+_fixture_git init -q --bare -b main "$pushup"
+_fixture_git clone -q "$pushup" "$pushw"
+_fixture_identity "$pushw"
+_fixture_git -C "$pushw" checkout -q -b main
+_fixture_git -C "$pushw" commit -q --allow-empty -m C1
+_fixture_git -C "$pushw" push -q -u origin main
+_fixture_git -C "$pushw" remote set-head origin main
+_fixture_git -C "$pushw" checkout -q -b theirs
+_fixture_git -C "$pushw" commit -q --allow-empty -m "someone else's work"
+_fixture_git -C "$pushw" push -q origin theirs:feat/a theirs:wip
+_fixture_git -C "$pushw" checkout -q --no-track -b 'feat/a&b' main
+_fixture_git -C "$pushw" branch -q -D theirs
+_fixture_git -C "$pushw" commit -q --allow-empty -m AB1
+_fixture_git -C "$pushw" checkout -q -b 'wip;notes'
+_fixture_git -C "$pushw" commit -q --allow-empty -m W1
+_fixture_git -C "$pushw" checkout -q -b "it's-broken"
+_fixture_git -C "$pushw" commit -q --allow-empty -m I1
+push_before="$(_pushed feat/a wip)"
+push_out="$(_gps 'gpushstack --dry-run')"
+expect "gpushstack plans a branch named feat/a&b for the branch of that name on origin" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  feat/a&b  *-> origin/feat/a&b  *new branch$')"
+expect "gpushstack plans a branch named wip;notes for the branch of that name on origin" 1 \
+  "$(print -r -- "$push_out" | grep -c '^  wip;notes  *-> origin/wip;notes  *new branch$')"
+expect "gpushstack plans a branch named it's-broken for the branch of that name on origin" 1 \
+  "$(print -r -- "$push_out" | grep -c "^  it's-broken  *-> origin/it's-broken  *new branch\$")"
+expect "gpushstack sees no differently named branch among them" 0 \
+  "$(print -r -- "$push_out" | grep -c 'differently named branch')"
+push_out="$(_gps 'gpushstack --yes')"; push_rc=$?
+expect "gpushstack pushes a stack of branches named with shell syntax" 0 "$push_rc"
+expect "gpushstack pushes each of them to the branch of its own name" \
+  "$(_local_tips 'feat/a&b' 'wip;notes' "it's-broken")" "$(_pushed 'feat/a&b' 'wip;notes' "it's-broken")"
+expect "gpushstack leaves the branches named like the start of theirs alone" \
+  "$push_before" "$(_pushed feat/a wip)"
+rm -rf "$sandbox/names"
+
 # Usage. fold wants a width from tput, which needs a terminal type.
 push_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gpushstack --help' 2>&1)"; push_rc=$?
 expect "gpushstack --help succeeds, even outside a repository" 0 "$push_rc"

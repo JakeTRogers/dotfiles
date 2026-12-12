@@ -120,7 +120,10 @@ tagged=(${(on)tagged})
 stack=("${(@)tagged#* }")
 
 for branch in "${stack[@]}"; do
-  if ! target=(${(z)"$(_push_target "$branch")"}); then
+  # Split on the space, which no branch, remote or ref name can hold. (z) would
+  # split as the shell parses a line, and git allows shell syntax in a branch
+  # name: feat/a&b would come back as feat/a, and be pushed over that branch.
+  if ! target=(${(s: :)"$(_push_target "$branch")"}); then
     pprint "🔴 gpushstack: $branch has no upstream and there is no remote named origin to push it to." "$fgRed" >&2
     return 1
   fi

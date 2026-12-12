@@ -91,6 +91,7 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 
 > [!NOTE]
 > You should fork this repo and adjust it to your needs before running the script.
+> The Installer replaces a file that is already at a path it links, such as `~/.zshrc`, `~/.p10k.zsh`, `~/.tmux.conf`, `~/.gitignore_global` or `~/.gnupg/gpg-agent.conf`, and keeps no copy. The one exception is `~/.config/git/config`, which it leaves alone with a warning.
 
 ## Git identity
 

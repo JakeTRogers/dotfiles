@@ -36,7 +36,8 @@ pins-move *args:
 test-installer:
     bin/installer_test
 
-# elevate is sudo, or empty when root, as install.sh sets it.
+# elevate is sudo, or empty when root, as install.sh sets it. Naming the Tool
+# asks for it outright, so this runs one that is an Exclusion on this machine.
 # Install and configure one Tool on this machine, e.g. `just tool bat`
 tool name:
     PATH="$HOME/.local/bin:$PATH" DOTFILES_LOCATION="$PWD" INSTALL_MODE=full elevate="$([ "$EUID" -eq 0 ] || echo sudo)" ./bin/dotfiles {{ name }}

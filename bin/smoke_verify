@@ -6,29 +6,50 @@ set -e
 
 mode="${1:-}"
 case "${mode}" in
-  '' | full) ;;
-  *) echo "usage: sh bin/smoke_verify [full]"; exit 2 ;;
+  '' | minimal | full) ;;
+  *) echo "usage: sh bin/smoke_verify [minimal|full]"; exit 2 ;;
 esac
 
-# ./install.sh full saves Full mode as the Machine choices. A bare run on a
-# new machine saves none, and ./install.sh minimal saves Minimal mode.
+# ./install.sh saves the Install mode it is given as the Machine choices. A
+# bare run on a new machine saves none, and --exclude without an Install mode
+# saves only the Exclusions. Without a mode here, a saved one must be Minimal
+# mode.
 choices="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/choices"
-if [ "$mode" = full ]; then
-  grep -qx 'mode=full' "$choices" || { echo "Full mode is not saved in $choices"; exit 1; }
-elif [ -e "$choices" ] && ! grep -qx 'mode=minimal' "$choices"; then
+if [ -n "$mode" ]; then
+  grep -qx "mode=$mode" "$choices" || { echo "mode=$mode is not saved in $choices"; exit 1; }
+elif [ -e "$choices" ] && grep '^mode=' "$choices" | grep -qvx 'mode=minimal'; then
   echo "verifying Minimal mode, but $choices holds: $(cat "$choices")"; exit 1
 fi
 
-test -L "$HOME/.zshrc"
-test -d "$HOME/.oh-my-zsh"
-command -v zsh || { echo "missing: zsh"; exit 1; }
+# The Exclusions the run applied, from the record install.sh writes of each
+# run. The checks that belong to one of them are left out: `excluded TOOL... ||`
+# stands in front of a check that needs every TOOL, and a loop of such checks
+# ends at `! excluded TOOL... || break`. A run without Exclusions records
+# none, and so does a Checkout whose commit git cannot read, which gets no
+# record.
+exclusions="$(sed -n 's/^exclude=//p' "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/installed" 2> /dev/null || true)"
+[ -z "$exclusions" ] || echo "leaving out the checks of the Exclusions: $exclusions"
+# excluded TOOL... succeeds when a TOOL is one of those Exclusions
+excluded() {
+  for excluded_tool in "$@"; do
+    case " $exclusions " in *" $excluded_tool "*) return 0 ;; esac
+  done
+  return 1
+}
+
+excluded omz || test -L "$HOME/.zshrc"
+excluded omz || test -d "$HOME/.oh-my-zsh"
+excluded zsh || command -v zsh || { echo "missing: zsh"; exit 1; }
 # getRelease and the Tools it installs belong in ~/.local/bin
 for c in getRelease bat fd fzf rg delta; do
+  # rg is the command of the ripgrep Tool; the others are named as their Tools
+  ! excluded "$(printf '%s\n' "$c" | sed 's/^rg$/ripgrep/')" || continue
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
-TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
+excluded zsh omz || TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
 # Oh My Zsh, its theme and its plugins are each at the commit omz/pins records
 while read -r name _ commit; do
+  ! excluded omz || break
   case "$name" in
     ohmyzsh) dir="$HOME/.oh-my-zsh" ;;
     powerlevel10k) dir="$HOME/.oh-my-zsh/custom/themes/$name" ;;
@@ -40,26 +61,28 @@ while read -r name _ commit; do
 done < omz/pins
 if [ "$mode" = full ]; then
   # just is a Full mode Tool that getRelease installs, so it belongs there too
-  test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }
+  excluded just || test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }
   # each vim plugin is at the commit vim/pins records for it; pathogen is one
   # file from its pinned commit, not a plugin directory
   while read -r name _ commit; do
+    ! excluded vim || break
     [ "$name" != vim-pathogen ] || continue
     got="$(git -C "$HOME/.vim/bundle/$name" rev-parse HEAD || true)"
     [ "$got" = "$commit" ] || { echo "vim plugin $name: expected $commit, got '$got'"; exit 1; }
   done < vim/pins
   # tpm and each tmux plugin are at the commit tmux/pins records for them
   while read -r name _ commit; do
+    ! excluded tmux || break
     got="$(git -C "$HOME/.tmux/plugins/$name" rev-parse HEAD || true)"
     [ "$got" = "$commit" ] || { echo "tmux plugin $name: expected $commit, got '$got'"; exit 1; }
   done < tmux/pins
 else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
   if command -v just; then echo "Minimal mode installed just"; exit 1; fi
-  zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"
+  excluded zsh omz || zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"
   if printf '%s\n' "$zsh_stderr" | grep -i tmux; then echo "zsh startup warned about tmux"; exit 1; fi
   # Minimal mode has no nvim, so Git must open vim rather than a missing editor
-  TERM=xterm-256color zsh -ic 'echo "GIT_EDITOR=$(git var GIT_EDITOR)"' | grep -x 'GIT_EDITOR=vim'
+  excluded zsh omz git vim || TERM=xterm-256color zsh -ic 'echo "GIT_EDITOR=$(git var GIT_EDITOR)"' | grep -x 'GIT_EDITOR=vim'
 fi
 # The Shared Git config sets these defaults, and Git reads them from the XDG config
 git_xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
@@ -67,6 +90,7 @@ for setting in rerere.enabled=true merge.conflictStyle=zdiff3 \
   diff.algorithm=histogram diff.colorMoved=zebra push.autoSetupRemote=true \
   push.useForceIfIncludes=true fetch.prune=true branch.sort=-committerdate \
   tag.sort=version:refname grep.lineNumber=true; do
+  ! excluded git || break
   key="${setting%%=*}"
   want="$(printf 'file:%s\t%s' "$git_xdg_config" "${setting#*=}")"
   got="$(git config --show-origin --get "$key" || true)"
@@ -76,37 +100,39 @@ done
 # fetch.pruneTags would delete tags that cz bump and git_tag_semver have not pushed yet;
 # rebase.updateRefs would let a rebase move branches other than the one being rebased
 for key in rerere.autoUpdate fetch.pruneTags rebase.updateRefs; do
+  ! excluded git || break
   if git config --get "$key"; then echo "git $key must stay unset"; exit 1; fi
 done
 # agents copies one instruction file to each agent's user-level instruction file
 for f in "$HOME/.claude/CLAUDE.md" "$HOME/.copilot/copilot-instructions.md"; do
+  ! excluded agents || break
   if [ -L "$f" ] || [ "$(cat "$f")" != "$(cat agents/instructions.md)" ]; then echo "not a copy of agents/instructions.md: $f"; exit 1; fi
 done
 # agents merges Claude Code's worktree hooks and attribution into its user settings
-command -v jq || { echo "missing: jq"; exit 1; }
-jq -e '(.hooks.WorktreeCreate | length) == 1 and (.hooks.WorktreeRemove | length) == 1 and .attribution == {commit: "", pr: ""}' \
+excluded jq || command -v jq || { echo "missing: jq"; exit 1; }
+excluded jq agents || jq -e '(.hooks.WorktreeCreate | length) == 1 and (.hooks.WorktreeRemove | length) == 1 and .attribution == {commit: "", pr: ""}' \
   "$HOME/.claude/settings.json" || { echo "worktree hooks or attribution missing from ~/.claude/settings.json"; exit 1; }
 # git/gitconfig includes delta.gitconfig, which the delta Tool links in next to
 # it. Git skips a missing include without a word, so check where the pager comes
 # from.
 git_xdg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git"
-git_stderr="$(git config --list 2>&1 > /dev/null)"
+excluded git || git_stderr="$(git config --list 2>&1 > /dev/null)"
 if [ -n "$git_stderr" ]; then echo "git warned about its config: $git_stderr"; exit 1; fi
 # ~/.local/bin is on PATH once zsh runs; git and delta need it before that
 PATH="$HOME/.local/bin:$PATH"
-test -L "$git_xdg_dir/delta.gitconfig" || { echo "missing delta config link: $git_xdg_dir/delta.gitconfig"; exit 1; }
+excluded delta || test -L "$git_xdg_dir/delta.gitconfig" || { echo "missing delta config link: $git_xdg_dir/delta.gitconfig"; exit 1; }
 # git resolves the include next to the XDG config, not next to its symlink target
-test "$(git config --show-origin --get core.pager | cut -f1)" = "file:$git_xdg_dir/delta.gitconfig" ||
+excluded git delta || test "$(git config --show-origin --get core.pager | cut -f1)" = "file:$git_xdg_dir/delta.gitconfig" ||
   { echo "core.pager does not come from $git_xdg_dir/delta.gitconfig"; exit 1; }
-test "$(git config --get core.pager)" = delta || { echo "core.pager is not delta"; exit 1; }
-test "$(git config --get interactive.diffFilter)" = 'delta --color-only' ||
+excluded git delta || test "$(git config --get core.pager)" = delta || { echo "core.pager is not delta"; exit 1; }
+excluded git delta || test "$(git config --get interactive.diffFilter)" = 'delta --color-only' ||
   { echo "interactive.diffFilter is not delta --color-only"; exit 1; }
 # delta highlights with the theme bat does
-bat_theme="$(sed -n 's/^--theme="\(.*\)"$/\1/p' "$HOME/.config/bat/config")"
-test -n "$bat_theme" || { echo "no theme in the bat config"; exit 1; }
-test "$(git config --get delta.syntax-theme)" = "$bat_theme" ||
+excluded bat || bat_theme="$(sed -n 's/^--theme="\(.*\)"$/\1/p' "$HOME/.config/bat/config")"
+excluded bat || test -n "$bat_theme" || { echo "no theme in the bat config"; exit 1; }
+excluded git bat delta || test "$(git config --get delta.syntax-theme)" = "$bat_theme" ||
   { echo "delta.syntax-theme is not bat's theme: $bat_theme"; exit 1; }
-delta --list-syntax-themes | cut -f2 | grep -qx "$bat_theme" || { echo "delta does not know bat's theme: $bat_theme"; exit 1; }
+excluded bat delta || delta --list-syntax-themes | cut -f2 | grep -qx "$bat_theme" || { echo "delta does not know bat's theme: $bat_theme"; exit 1; }
 # git diff, git show and git log -p render through delta on a terminal and
 # stay plain when piped; script gives git the terminal, and cat stands in for
 # the pager delta would page through
@@ -114,6 +140,7 @@ command -v script || { echo "missing: script"; exit 1; }
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 (
+  ! excluded git delta || exit 0
   cd "$work_dir"
   git() { command git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=smoke -c user.email=smoke@example.com "$@"; }
   git init -q .
@@ -125,6 +152,7 @@ trap 'rm -rf "$work_dir"' EXIT
   printf 'one\nTWO\nthree\n' > f.txt
 )
 for git_command in 'git diff' 'git show' 'git log -p'; do
+  ! excluded git delta || break
   on_terminal="$(cd "$work_dir" && DELTA_PAGER='cat' script -qec "$git_command" /dev/null < /dev/null)"
   if printf '%s\n' "$on_terminal" | grep -F 'diff --git'; then echo "$git_command did not render through delta"; exit 1; fi
   printf '%s\n' "$on_terminal" | grep -qF 'Δ' || { echo "$git_command printed no delta file header on a terminal"; exit 1; }

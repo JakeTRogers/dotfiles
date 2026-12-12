@@ -12,9 +12,15 @@
 #            modes, full for Full mode only
 #   needs    the Tools it needs, separated by spaces, or - for none. Each must
 #            be listed above the Tool, so that the Installer runs it first.
+#            One that the Tool needs only in Full mode ends in :full, as in
+#            curl:full. The Installer refuses a run that includes the Tool
+#            while one it needs is an Exclusion, unless that one's command is
+#            already on the machine.
 #
 # omz is a zsh function, never a command on PATH, so the Installer runs omz's
-# Install step every time, and that step looks for oh-my-zsh itself.
+# Install step every time, and that step looks for oh-my-zsh itself. For the
+# same reason an excluded omz never counts as already on the machine: a
+# machine that excludes omz excludes fzf, which needs it, too.
 #
 # Two needs are not commands the Tool runs: fzf's Configure step links into
 # the directory omz's Install step creates, and delta's config names a theme
@@ -28,7 +34,7 @@ curl        curl        minimal  -
 less        less        minimal  -
 git         git         minimal  -
 gpg         gpg         minimal  -
-vim         vim         minimal  curl git
+vim         vim         minimal  curl:full git:full
 zsh         zsh         minimal  -
 omz         omz         minimal  curl git zsh
 getRelease  getRelease  minimal  curl

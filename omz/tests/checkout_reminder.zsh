@@ -2,8 +2,8 @@
 #
 # checkout_reminder.zsh: zshrc sources it at shell start. The fixture is a home
 # directory whose ~/.zshrc links into a Checkout cloned from a local upstream,
-# with the Installer's record of that Checkout's commit and Install mode, and
-# for some checks the Machine choices it saved.
+# with the Installer's record of that Checkout's commit, Install mode and
+# Exclusions, and for some checks the Machine choices it saved.
 local reminder="$repo/omz/checkout_reminder.zsh"
 local home="$sandbox/home"
 local checkout="$home/dotfiles" state_dir="$home/.local/state/dotfiles"
@@ -26,8 +26,8 @@ local choices="$home/.config/dotfiles/choices"
   sed 's/^/       /' "$setup_log"
 }
 
-_record_install() {  # _record_install <commit> <mode>
-  print -rl -- "commit=$1" "mode=$2" > "$state_dir/installed"
+_record_install() {  # _record_install <commit> <mode> [<exclusions>]
+  print -rl -- "commit=$1" "mode=$2" "exclude=${3-}" > "$state_dir/installed"
 }
 _save_choices() {  # _save_choices <line...>: the Machine choices the Installer saved
   mkdir -p "${choices:h}"
@@ -58,6 +58,14 @@ _record_install "$(git -C "$checkout" rev-parse HEAD~1)" full
 expect "checkout_reminder: the install command keeps Full mode" \
   'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh full' \
   "$(_start_shell)"
+# the record ends with the Exclusions the run applied
+_record_install "$(git -C "$checkout" rev-parse HEAD~1)" full 'neovim tmux'
+expect "checkout_reminder: the install command keeps Full mode after a run with Exclusions" \
+  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh full' \
+  "$(_start_shell)"
+_record_install "$(git -C "$checkout" rev-parse HEAD)" full 'neovim tmux'
+expect "checkout_reminder: a current Checkout prints nothing after a run with Exclusions" '' "$(_start_shell)"
+_record_install "$(git -C "$checkout" rev-parse HEAD~1)" full
 
 # the machine saved its Install mode, which a bare install.sh applies
 _save_choices mode=full

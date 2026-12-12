@@ -13,6 +13,7 @@ Each status line the Installer prints starts with one status marker. Continuatio
 | ⚠️     | Warning: something is wrong, but the Installer continues |
 | 🔵     | Configuring a Tool (its Configure step)                 |
 | ⚪     | Installing a Tool (its Install step)                    |
+| ⏭️     | An Exclusion, which the run leaves out                  |
 
 ⚠️ is the only warning marker. Don't use 🟡 or other markers for warnings.
 

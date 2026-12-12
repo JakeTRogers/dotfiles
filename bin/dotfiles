@@ -4,6 +4,11 @@
 # install.sh runs this for each Tool its Install mode includes, and exports
 # what this and the Tool's own scripts read: DOTFILES_LOCATION, INSTALL_MODE
 # and elevate.
+#
+# The Machine choices are not read here. install.sh leaves a machine's
+# Exclusions out of its run, and never runs this for one. `just tool <name>`
+# does: it asks for one Tool by name, so that Tool gets both steps even on a
+# machine that excludes it, and stays an Exclusion for the next install.sh.
 set -e
 
 if [ -z "${DOTFILES_LOCATION:-}" ]; then

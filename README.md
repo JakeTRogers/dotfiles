@@ -89,13 +89,27 @@ The installation process is handled by the `install.sh` script. It has 2 Install
 
 Either argument also saves the Install mode as the machine's Machine choices, in `${XDG_CONFIG_HOME:-~/.config}/dotfiles/choices`, and `./install.sh` without arguments applies what is saved. So on a machine that saved Full mode, a bare `./install.sh` runs Full mode, and going back to Minimal mode takes an explicit `./install.sh minimal`. A machine with no Machine choices, such as a new Dev container, runs Minimal mode on a bare `./install.sh` and saves none. A Workstation set up before Machine choices existed has none either, until it next runs `./install.sh full`.
 
-The choices file is not tracked in this repo. It holds one `key=value` pair per line, such as `mode=full`, and may be edited by hand: the Installer keeps every line it does not change. A saved mode other than `minimal` or `full` stops a bare `./install.sh` before anything on the machine changes, with a message that names the file.
+The choices file is not tracked in this repo. It holds one `key=value` pair per line, such as `mode=full` and `exclude=neovim tmux`, and may be edited by hand: the Installer keeps every line it does not change. A saved mode other than `minimal` or `full` stops a bare `./install.sh` before anything on the machine changes, with a message that names the file.
 
 Any other argument is refused with a usage line, before anything on the machine changes. `install.sh` finds the Checkout from its own location, so it can be started from any directory, as in `~/dotfiles/install.sh full`.
 
-The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it and the Tools it needs. The needs are only declared so far: nothing checks them yet.
+The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it and the Tools it needs. The needs are checked when a machine excludes a Tool, as described next.
 
-Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied and its Install mode in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, or has changed since `install.sh` last ran. On a machine with Machine choices that command is a bare `./install.sh`; on one without, it names `full` after a Full mode run. It checks origin with a background fetch at most once a day.
+A machine can leave Tools out of its Install mode, as a jump server that runs Full mode without neovim and tmux does:
+
+```sh
+./install.sh full --exclude neovim --exclude tmux
+```
+
+- `--exclude <tool>` adds an Exclusion and `--include <tool>` removes one. Both may be repeated, and given with or without `full` or `minimal`. The Installer saves the Exclusions in the choices file, as `exclude=neovim tmux`, and every later `./install.sh` applies them.
+- For each Exclusion among the Tools of its Install mode, a run leaves out the Tool's Install step and its Configure step and prints `⏭️ neovim is excluded on this machine`. An Exclusion for a Tool outside the Install mode, such as neovim in Minimal mode, is saved and has no other effect.
+- An Exclusion removes nothing. A Tool that an earlier run installed stays installed and configured, and the Installer only names it as excluded.
+- A name that is not in the Tool list, on the command line or in the choices file, stops the run before anything on the machine changes, with the valid names listed.
+- Before it changes anything, the Installer also refuses a run in which a Tool it includes needs an Exclusion, and names both Tools: `./install.sh --exclude getRelease` is refused on a new machine because bat, among others, needs getRelease. Exclude the Tools that need it too. The run is allowed when the Exclusion's command is already on the machine, as when the OS image provides git. omz has no command on `PATH` that could show this, so a machine that excludes omz excludes fzf too.
+- `just tool <name>` installs and configures one Tool even when it is an Exclusion, since it asks for that Tool by name.
+- A new Dev container has no Machine choices, because the Dev Containers extension cannot pass arguments to `install.sh`, so its first build has no Exclusions. Run `./install.sh --exclude <tool>` in it by hand; a Home volume then keeps the choice.
+
+Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied, its Install mode and the Exclusions it applied in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, or has changed since `install.sh` last ran. On a machine with Machine choices that command is a bare `./install.sh`; on one without, it names `full` after a Full mode run. It checks origin with a background fetch at most once a day.
 
 > [!NOTE]
 > You should fork this repo and adjust it to your needs before running the script.

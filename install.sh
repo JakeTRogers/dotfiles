@@ -6,25 +6,44 @@ set -e
 # Installation of packages, configurations, and dotfiles
 ###
 
-# The one argument is the Install mode to save as this machine's Machine
-# choices and then run: full for Full mode on Workstations, or minimal for
-# Minimal mode on Dev containers and Lab servers. With no argument the run
-# applies the saved one. Anything else is refused here, before the run changes
+# The arguments are this machine's Machine choices to save and then run. One
+# may be the Install mode: full for Full mode on Workstations, or minimal for
+# Minimal mode on Dev containers and Lab servers. --exclude <tool> adds an
+# Exclusion, a Tool the machine leaves out of its Install mode, and
+# --include <tool> removes one; both may be repeated. With no argument the run
+# applies what is saved. Anything else is refused here, before the run changes
 # the machine.
-usage='usage: ./install.sh [minimal|full]'
-if [ "$#" -gt 1 ]; then
-  printf '%s\n' "🔴 too many arguments: $*" "${usage}" >&2
-  exit 2
-fi
-case "${1:-}" in
-  '' | minimal | full)
-    chosen_mode="${1:-}"
-    ;;
-  *)
-    printf '%s\n' "🔴 unknown argument: ${1}" "${usage}" >&2
-    exit 2
-    ;;
-esac
+usage='usage: ./install.sh [minimal|full] [--exclude <tool>]... [--include <tool>]...'
+chosen_mode=''
+# Each --exclude and --include in the order given: what it does, exclude or
+# include, and the name it was given
+changes=()
+changed_tools=()
+while [ "$#" -gt 0 ]; do
+  case "${1}" in
+    minimal | full)
+      if [ -n "${chosen_mode}" ]; then
+        printf '%s\n' "🔴 more than one Install mode: ${chosen_mode} and ${1}" "${usage}" >&2
+        exit 2
+      fi
+      chosen_mode="${1}"
+      ;;
+    --exclude | --include)
+      if [ "$#" -lt 2 ]; then
+        printf '%s\n' "🔴 ${1} needs the name of a Tool" "${usage}" >&2
+        exit 2
+      fi
+      changes+=("${1#--}")
+      changed_tools+=("${2}")
+      shift
+      ;;
+    *)
+      printf '%s\n' "🔴 unknown argument: ${1}" "${usage}" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 
 # The Checkout is the directory this script is in, wherever the run is started
 # from. CDPATH is emptied so that cd goes to that directory and prints nothing.
@@ -70,33 +89,126 @@ export elevate
 export PATH="${HOME}/.local/bin:${PATH}"
 
 ###
-# Run each Tool the Install mode includes, in the order the Tool list,
-# tools.list, names them
+# The Tools of this run: those the Install mode includes, in the order the
+# Tool list, tools.list, names them, without the machine's Exclusions
 ###
 source "${DOTFILES_LOCATION}/bin/tool_list.sh"
 read_tool_list "${DOTFILES_LOCATION}/tools.list"
+mapfile -t every_tool < <(list_tools)
 
-# Save the chosen Install mode only now, after every check that can refuse
-# the run, so that a refused run changes nothing. It is saved before the Tools
-# run, so a bare ./install.sh finishes a run that stopped at a failing Tool.
+# The Exclusions are the saved ones, changed by each --exclude and --include.
+# A name the Tool list does not hold is refused wherever it comes from: it
+# would be an Exclusion that never applies, as a mistyped noevim would be on a
+# machine that then gets neovim.
+exclusions=()
+declare -A is_excluded=()
+read -r -a saved_exclusions <<< "$(machine_choice exclude || true)"
+for tool in "${saved_exclusions[@]}"; do
+  if ! is_tool "${tool}"; then
+    printf '%s\n' "🔴 ${choices_file} excludes '${tool}', which is not a Tool. The Tool list names: ${every_tool[*]}" \
+      'Correct it there' >&2
+    exit 1
+  fi
+  if [ -z "${is_excluded[${tool}]:-}" ]; then
+    exclusions+=("${tool}")
+    is_excluded[${tool}]='yes'
+  fi
+done
+for i in "${!changes[@]}"; do
+  tool="${changed_tools[${i}]}"
+  if ! is_tool "${tool}"; then
+    echo "🔴 '${tool}' is not a Tool. The Tool list names: ${every_tool[*]}" >&2
+    exit 2
+  fi
+  if [ "${changes[${i}]}" = 'exclude' ] && [ -z "${is_excluded[${tool}]:-}" ]; then
+    exclusions+=("${tool}")
+    is_excluded[${tool}]='yes'
+  elif [ "${changes[${i}]}" = 'include' ] && [ -n "${is_excluded[${tool}]:-}" ]; then
+    kept=()
+    for excluded in "${exclusions[@]}"; do
+      if [ "${excluded}" != "${tool}" ]; then
+        kept+=("${excluded}")
+      fi
+    done
+    exclusions=("${kept[@]}")
+    unset "is_excluded[${tool}]"
+  fi
+done
+
+mapfile -t tools < <(list_tools "${mode}")
+
+# A Tool this run includes cannot need one of its Exclusions, since the run
+# would stop halfway at the Tool with the unmet need. The one case that works
+# is an Exclusion whose command is already on the machine, as when the OS
+# image provides git. A Tool with no command can never show that. Neither can
+# omz, whose command is a zsh function and never on PATH: a machine that
+# excludes omz excludes the Tools that need it too. A need for a Tool outside
+# the Install mode is not checked: that Tool is not part of the run, whether
+# it is an Exclusion or not.
+declare -A in_mode=()
+for tool in "${tools[@]}"; do
+  in_mode[${tool}]='yes'
+done
+unmet=()
+for tool in "${tools[@]}"; do
+  if [ -n "${is_excluded[${tool}]:-}" ]; then
+    continue
+  fi
+  read -r -a needs <<< "$(tool_needs "${tool}" "${mode}")"
+  for need in "${needs[@]}"; do
+    if [ -z "${is_excluded[${need}]:-}" ] || [ -z "${in_mode[${need}]:-}" ]; then
+      continue
+    fi
+    need_command="$(tool_command "${need}")"
+    if [ -z "${need_command}" ]; then
+      unmet+=("🔴 ${tool} needs ${need}, which is excluded on this machine and has no command that could show it is installed")
+    elif ! command -v "${need_command}" > /dev/null 2>&1; then
+      unmet+=("🔴 ${tool} needs ${need}, which is excluded on this machine, and its command ${need_command} is not on PATH")
+    fi
+  done
+done
+if [ "${#unmet[@]}" -gt 0 ]; then
+  printf '%s\n' "${unmet[@]}" \
+    'Exclude each Tool that needs an Exclusion too, or remove the Exclusion with --include' >&2
+  exit 1
+fi
+
+# Save the chosen Machine choices only now, after every check that can refuse
+# the run, so that a refused run changes nothing. They are saved before the
+# Tools run, so a bare ./install.sh finishes a run that stopped at a failing
+# Tool.
 if [ -n "${chosen_mode}" ]; then
   save_machine_choice mode "${mode}"
   echo "🟢 Saved ${mode^} mode to the Machine choices in ${choices_file}"
 fi
+if [ "${#changes[@]}" -gt 0 ]; then
+  save_machine_choice exclude "${exclusions[*]}"
+  echo "🟢 Saved the Exclusions to the Machine choices in ${choices_file}: ${exclusions[*]:-none}"
+fi
 
-mapfile -t tools < <(list_tools "${mode}")
+# An Exclusion gets neither its Install step nor its Configure step, and
+# nothing of it is removed: a Tool that an earlier run installed stays as it
+# is. One for a Tool outside the Install mode has no effect on this run.
+applied_exclusions=()
 for tool in "${tools[@]}"; do
-  "${DOTFILES_LOCATION}/bin/dotfiles" "${tool}"
+  if [ -n "${is_excluded[${tool}]:-}" ]; then
+    echo "⏭️ ${tool} is excluded on this machine"
+    applied_exclusions+=("${tool}")
+  else
+    "${DOTFILES_LOCATION}/bin/dotfiles" "${tool}"
+  fi
 done
 
 ###
-# Record what this run applied. omz/checkout_reminder.zsh compares it with the
-# Checkout at shell start, and names the command to run again.
+# Record what this run applied: the Checkout's commit, the Install mode, and
+# the Exclusions among that Install mode's Tools. omz/checkout_reminder.zsh
+# compares the commit with the Checkout at shell start, and names the command
+# to run again. bin/smoke_verify leaves out the checks of the Exclusions.
 ###
 if commit="$(git -C "${DOTFILES_LOCATION}" rev-parse HEAD 2> /dev/null)"; then
   state_dir="${XDG_STATE_HOME:-${HOME}/.local/state}/dotfiles"
   mkdir -p "${state_dir}"
-  printf 'commit=%s\nmode=%s\n' "${commit}" "${mode}" > "${state_dir}/installed"
+  printf 'commit=%s\nmode=%s\nexclude=%s\n' "${commit}" "${mode}" "${applied_exclusions[*]}" > "${state_dir}/installed"
 fi
 
 echo "🟢 dotfiles setup complete"

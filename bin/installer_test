@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Check the Installer without changing the machine: which Tools install.sh
 # runs for each argument, what it saves as the Machine choices and applies
-# from them, and what bin/dotfiles does for one Tool.
+# from them, which Tools it leaves out as Exclusions, and what bin/dotfiles
+# does for one Tool.
 #
 #   bin/installer_test
 #
@@ -107,18 +108,26 @@ run_installer_again() {
 
 # check_run NAME CHECKOUT INSTALL_MODE RECORDED_MODE TOOL... passes when the
 # last run_installer ran exactly TOOLs in that order from CHECKOUT, gave each
-# INSTALL_MODE, and recorded CHECKOUT's commit with RECORDED_MODE
+# INSTALL_MODE, and recorded CHECKOUT's commit with RECORDED_MODE. An excluded
+# set for the call names the Exclusions the run applied, separated by spaces:
+# the run printed one line for each of them and for no other Tool, and
+# recorded them.
 check_run() {
-  local name="${1}" checkout="${2}" install_mode="${3}" recorded_mode="${4}" tool expected=''
+  local name="${1}" checkout="${2}" install_mode="${3}" recorded_mode="${4}" tool expected='' lines=''
   shift 4
   for tool in "$@"; do
     expected+="${tool} location=${checkout} mode=${install_mode}"$'\n'
+  done
+  for tool in ${excluded:-}; do
+    lines+="⏭️ ${tool} is excluded on this machine"$'\n'
   done
   if [ "${status}" -ne 0 ]; then
     fail "${name}: exit status ${status}: $(cat "${work}/out")"
   elif [ "$(cat "${tool_log}" 2> /dev/null)"$'\n' != "${expected}" ]; then
     fail "${name}: ran $(cat "${tool_log}" 2> /dev/null), not ${expected}"
-  elif [ "$(cat "${state}" 2> /dev/null)" != "commit=$(git -C "${checkout}" rev-parse HEAD)"$'\n'"mode=${recorded_mode}" ]; then
+  elif [ "$(grep -F '⏭️' "${work}/out")" != "${lines%$'\n'}" ]; then
+    fail "${name}: did not name exactly the Exclusions ${excluded:-}: $(cat "${work}/out")"
+  elif [ "$(cat "${state}" 2> /dev/null)" != "commit=$(git -C "${checkout}" rev-parse HEAD)"$'\n'"mode=${recorded_mode}"$'\n'"exclude=${excluded:-}" ]; then
     fail "${name}: recorded $(cat "${state}" 2> /dev/null)"
   elif [ "$(tail -n 1 "${work}/out")" != '🟢 dotfiles setup complete' ]; then
     fail "${name}: did not report that it finished: $(cat "${work}/out")"
@@ -153,6 +162,15 @@ check_saved() {
     pass "${name}"
   else
     fail "${name}: did not print '${line}': $(cat "${work}/out")"
+  fi
+}
+
+# check_printed NAME LINE passes when the last run printed LINE
+check_printed() {
+  if grep -qxF -- "${2}" "${work}/out"; then
+    pass "${1}"
+  else
+    fail "${1}: did not print '${2}': $(cat "${work}/out")"
   fi
 }
 
@@ -281,13 +299,185 @@ check_choices 'install.sh with XDG_CONFIG_HOME set saves none under ~/.config'
 config_home="${home}/xdg" run_installer_again "${checkout}" ./install.sh
 check_run 'install.sh applies the Machine choices under XDG_CONFIG_HOME' "${checkout}" full full first second third fourth
 
+###
+# Exclusions: the Tools a machine leaves out of its Install mode
+###
+# No Tool needs fourth, so a machine can exclude it whatever it has installed
+run_installer "${checkout}" ./install.sh full --exclude fourth
+excluded='fourth' check_run 'install.sh full --exclude runs Full mode without the Exclusion' "${checkout}" full full first second third
+check_choices 'install.sh full --exclude saves the Install mode and the Exclusion' 'mode=full' 'exclude=fourth'
+check_saved 'install.sh full --exclude says where it saved Full mode' Full
+check_printed 'install.sh --exclude says where it saved the Exclusions' \
+  "🟢 Saved the Exclusions to the Machine choices in ${choices}: fourth"
+
+run_installer_again "${checkout}" ./install.sh
+excluded='fourth' check_run 'install.sh with no argument applies the saved Exclusion' "${checkout}" full full first second third
+check_choices 'install.sh with no argument leaves the saved Exclusion as it was' 'mode=full' 'exclude=fourth'
+
+run_installer_again "${checkout}" ./install.sh --exclude third
+excluded='third fourth' check_run 'install.sh --exclude runs the saved Install mode without either Exclusion' "${checkout}" full full first second
+check_choices 'install.sh --exclude adds an Exclusion to the saved ones' 'mode=full' 'exclude=fourth third'
+
+run_installer_again "${checkout}" ./install.sh --include fourth --include third
+check_run 'install.sh --include runs a Tool that was an Exclusion' "${checkout}" full full first second third fourth
+check_choices 'install.sh --include removes each Exclusion it names' 'mode=full' 'exclude='
+check_printed 'install.sh --include says that it saved no Exclusions' \
+  "🟢 Saved the Exclusions to the Machine choices in ${choices}: none"
+
+# An Exclusion for a Tool outside the Install mode is saved for a later run in
+# Full mode, and has no other effect
+run_installer "${checkout}" ./install.sh minimal --exclude fourth
+check_run 'install.sh minimal --exclude of a Full mode Tool runs Minimal mode as it is' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal --exclude saves the Exclusion of a Full mode Tool' 'mode=minimal' 'exclude=fourth'
+run_installer_again "${checkout}" ./install.sh full
+excluded='fourth' check_run 'install.sh full applies an Exclusion saved in Minimal mode' "${checkout}" full full first second third
+check_choices 'install.sh full keeps the saved Exclusion' 'mode=full' 'exclude=fourth'
+
+run_installer "${checkout}" ./install.sh --exclude third
+excluded='third' check_run 'install.sh --exclude alone runs Minimal mode without the Exclusion' "${checkout}" '' minimal first
+check_choices 'install.sh --exclude alone saves no Install mode' 'exclude=third'
+
+# The arguments come in any order, and each --exclude and --include applies in
+# the order given
+run_installer "${checkout}" ./install.sh --exclude fourth full --exclude third --exclude fourth --include third
+excluded='fourth' check_run 'install.sh takes the Install mode after an --exclude' "${checkout}" full full first second third
+check_choices 'install.sh saves each Exclusion once, without one that a later --include names' 'mode=full' 'exclude=fourth'
+run_installer "${checkout}" ./install.sh full --include fourth --exclude fourth
+check_choices 'install.sh saves an Exclusion that an earlier --include names' 'mode=full' 'exclude=fourth'
+run_installer "${checkout}" ./install.sh full --include fourth
+check_run 'install.sh --include of a Tool that is no Exclusion runs every Tool' "${checkout}" full full first second third fourth
+check_choices 'install.sh --include of a Tool that is no Exclusion saves none' 'mode=full' 'exclude='
+
+# The file is edited by hand too
+new_home
+write_choices '# edited by hand' 'exclude=  fourth   third fourth' 'mode=full'
+run_installer_again "${checkout}" ./install.sh
+excluded='third fourth' check_run 'install.sh applies Exclusions that were written by hand' "${checkout}" full full first second
+check_choices 'install.sh with no argument leaves Exclusions written by hand as they were' \
+  '# edited by hand' 'exclude=  fourth   third fourth' 'mode=full'
+run_installer_again "${checkout}" ./install.sh --exclude third
+check_choices 'install.sh --exclude saves each Exclusion written by hand once' '# edited by hand' 'exclude=fourth third' 'mode=full'
+
+# A name that is not in the Tool list would otherwise be an Exclusion that
+# never applies, such as a mistyped noevim on a machine that then gets neovim
+tool_names='The Tool list names: first second third fourth'
+run_installer "${checkout}" ./install.sh full --exclude fith
+check_refused 'install.sh refuses to exclude a name that is not a Tool and changes nothing' "🔴 'fith' is not a Tool. ${tool_names}"
+run_installer "${checkout}" ./install.sh full --exclude fourth --include fith
+check_refused 'install.sh refuses to include a name that is not a Tool and changes nothing' "🔴 'fith' is not a Tool. ${tool_names}"
+
+new_home
+write_choices 'mode=full' 'exclude=fourth fith'
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses a saved Exclusion that is not a Tool and changes nothing' \
+  "🔴 ${choices} excludes 'fith', which is not a Tool. ${tool_names}"
+run_installer_again "${checkout}" ./install.sh minimal --include fourth
+check_refused 'install.sh saves nothing over a saved Exclusion that is not a Tool' \
+  "🔴 ${choices} excludes 'fith', which is not a Tool. ${tool_names}"
+
+###
+# The needs of each Tool: an included Tool cannot need an Exclusion, unless
+# the Exclusion's command is already on the machine
+###
+hint='Exclude each Tool that needs an Exclusion too, or remove the Exclusion with --include'
+missing_third='🔴 fourth needs third, which is excluded on this machine, and its command third-command is not on PATH'
+
+run_installer "${checkout}" ./install.sh full --exclude third
+check_refused 'install.sh refuses to exclude a missing Tool that another needs and changes nothing' "${missing_third}" "${hint}"
+
+# The same need when the Exclusions are already saved: third and fourth
+# together are no conflict, and fourth cannot come back alone
+run_installer "${checkout}" ./install.sh full --exclude third --exclude fourth
+excluded='third fourth' check_run 'install.sh excludes a Tool together with the one that needs it' "${checkout}" full full first second
+run_installer_again "${checkout}" ./install.sh --include fourth
+check_refused 'install.sh refuses to include a Tool that needs a missing Exclusion and changes nothing' "${missing_third}" "${hint}"
+
+# ~/.local/bin is where the Tools that getRelease installs live, and it may
+# not be on PATH before the run adds it
+mkdir -p "${home}/.local/bin"
+printf '#!/bin/sh\n' > "${home}/.local/bin/third-command"
+chmod +x "${home}/.local/bin/third-command"
+run_installer_again "${checkout}" ./install.sh --include fourth
+excluded='third' check_run 'install.sh allows a need for an Exclusion whose command is on the machine' "${checkout}" full full first second fourth
+check_choices 'install.sh saves the Exclusions once the need is met' 'mode=full' 'exclude=third'
+
+new_home
+write_choices 'mode=full' 'exclude=third'
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses saved Exclusions that leave a need unmet and changes nothing' "${missing_third}" "${hint}"
+
+# Every Tool with the unmet need is named, and only those of the Install mode:
+# second is a Full mode Tool
+first_command='which is excluded on this machine, and its command first-command is not on PATH'
+run_installer "${checkout}" ./install.sh full --exclude first
+check_refused 'install.sh names every Tool that needs a missing Exclusion' \
+  "🔴 second needs first, ${first_command}" "🔴 third needs first, ${first_command}" "${hint}"
+run_installer "${checkout}" ./install.sh --exclude first
+check_refused 'install.sh refuses an unmet need in Minimal mode and changes nothing' "🔴 third needs first, ${first_command}" "${hint}"
+if grep -qF 'second needs' "${work}/out"; then
+  fail "install.sh named a need of a Tool outside the Install mode: $(cat "${work}/out")"
+else
+  pass 'install.sh names no need of a Tool outside the Install mode'
+fi
+
+# second has no command, so nothing can show that it is on the machine. Its
+# Exclusion waits in Minimal mode, which has neither second nor fourth, and
+# then keeps the machine from going to Full mode.
+commandless='🔴 fourth needs second, which is excluded on this machine and has no command that could show it is installed'
+run_installer "${checkout}" ./install.sh full --exclude second
+check_refused 'install.sh refuses to exclude a needed Tool that has no command and changes nothing' "${commandless}" "${hint}"
+run_installer "${checkout}" ./install.sh minimal --exclude second
+check_run 'install.sh checks no need of a Tool outside the Install mode' "${checkout}" '' minimal first third
+run_installer_again "${checkout}" ./install.sh full
+check_refused 'install.sh full refuses a saved Exclusion that leaves a need unmet' "${commandless}" "${hint}"
+check_choices 'install.sh full saves no Install mode when it is refused' 'mode=minimal' 'exclude=second'
+run_installer_again "${checkout}" ./install.sh full --exclude fourth
+excluded='second fourth' check_run 'install.sh full runs once the Tool with the unmet need is excluded too' "${checkout}" full full first third
+
+# No Tool of the Checkout's own Tool list needs one outside its Install mode,
+# but a list may hold such a need: the Tool it names is not part of the run,
+# excluded or not
+cat > "${work}/outside.list" <<'EOF'
+wide    wide-command    full     -
+narrow  narrow-command  minimal  wide
+EOF
+outside="$(new_checkout outside "${work}/outside.list")"
+run_installer "${outside}" ./install.sh
+check_run 'install.sh runs a Tool that needs one outside the Install mode' "${outside}" '' minimal narrow
+run_installer "${outside}" ./install.sh --exclude wide
+check_run 'install.sh runs a Tool that needs an Exclusion outside the Install mode' "${outside}" '' minimal narrow
+run_installer_again "${outside}" ./install.sh full
+check_refused 'install.sh full refuses that Exclusion once the Install mode includes it' \
+  '🔴 narrow needs wide, which is excluded on this machine, and its command wide-command is not on PATH' "${hint}"
+
+# A need marked :full, as vim's for curl and git, holds in Full mode only
+cat > "${work}/full_need.list" <<'EOF'
+wide    wide-command    minimal  -
+narrow  narrow-command  minimal  wide:full
+EOF
+full_need="$(new_checkout full_need "${work}/full_need.list")"
+run_installer "${full_need}" ./install.sh --exclude wide
+excluded='wide' check_run 'install.sh runs a Tool in Minimal mode that needs an Exclusion only in Full mode' "${full_need}" '' minimal narrow
+run_installer_again "${full_need}" ./install.sh full
+check_refused 'install.sh full refuses an Exclusion that a Tool needs only in Full mode' \
+  '🔴 narrow needs wide, which is excluded on this machine, and its command wide-command is not on PATH' "${hint}"
+
 # A mistyped full used to run Minimal mode and record the machine as minimal
-usage='usage: ./install.sh [minimal|full]'
+usage='usage: ./install.sh [minimal|full] [--exclude <tool>]... [--include <tool>]...'
 run_installer "${checkout}" ./install.sh ful
 check_refused 'install.sh refuses an unknown argument and changes nothing' '🔴 unknown argument: ful' "${usage}"
 
 run_installer "${checkout}" ./install.sh full minimal
-check_refused 'install.sh refuses a second argument and changes nothing' '🔴 too many arguments: full minimal' "${usage}"
+check_refused 'install.sh refuses a second Install mode and changes nothing' '🔴 more than one Install mode: full and minimal' "${usage}"
+
+run_installer "${checkout}" ./install.sh full --exclude
+check_refused 'install.sh refuses --exclude without a Tool and changes nothing' '🔴 --exclude needs the name of a Tool' "${usage}"
+
+run_installer "${checkout}" ./install.sh full --exclude fourth --include
+check_refused 'install.sh refuses --include without a Tool and changes nothing' '🔴 --include needs the name of a Tool' "${usage}"
+
+run_installer "${checkout}" ./install.sh --exclude=fourth
+check_refused 'install.sh refuses --exclude=<tool> and changes nothing' '🔴 unknown argument: --exclude=fourth' "${usage}"
 
 # Another directory to start install.sh from: a repo with a commit and a
 # bin/dotfiles of its own, neither of which the run may use
@@ -321,6 +511,11 @@ run_installer "${own}" ./install.sh
 check_run "install.sh runs the Minimal mode Tools of the Checkout's own Tool list" "${own}" '' minimal "${own_minimal[@]}"
 run_installer "${own}" ./install.sh full
 check_run "install.sh full runs every Tool of the Checkout's own Tool list" "${own}" full full "${own_full[@]}"
+# The jump server: a Workstation that leaves neovim out of Full mode
+mapfile -t own_without_neovim < <(awk '!/^#/ && NF && $1 != "neovim" { print $1 }' "${repo}/tools.list")
+run_installer "${own}" ./install.sh full --exclude neovim
+excluded='neovim' check_run "install.sh full --exclude neovim runs every other Tool of the Checkout's own Tool list" \
+  "${own}" full full "${own_without_neovim[@]}"
 
 # refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
 # of LINEs with REASON before it runs a Tool or saves the Install mode
@@ -343,6 +538,9 @@ refuse_list 'install.sh refuses a Tool list with an unknown Install mode' \
 refuse_list 'install.sh refuses a Tool list where a Tool needs one that is not listed above it' \
   'tools.list line 1: first needs second, which is not a Tool listed above it' \
   'first first-command minimal second' 'second second-command minimal -'
+refuse_list 'install.sh refuses a Tool list where a Tool needs one in Full mode that is not listed above it' \
+  'tools.list line 1: first needs second, which is not a Tool listed above it' \
+  'first first-command minimal second:full' 'second second-command minimal -'
 rm "${checkout}/tools.list"
 run_installer "${checkout}" ./install.sh full
 check_refused 'install.sh refuses to run without a Tool list' "cannot read the Tool list ${checkout}/tools.list"
@@ -392,12 +590,16 @@ EOF
 
 # run_tool TOOL COMMAND... runs bin/dotfiles TOOL with a PATH that holds only
 # bash and each COMMAND. Its output goes to ${work}/out and its exit status to
-# ${status}.
+# ${status}. A saved_choices set for the call is a line that the machine's
+# Machine choices hold.
 run_tool() {
   local tool="${1}" command
   shift
   rm -rf -- "${bin}" "${home}" "${step_log}" "${elevate_log}"
   mkdir "${bin}" "${home}"
+  if [ -n "${saved_choices:-}" ]; then
+    write_choices "${saved_choices}"
+  fi
   ln -s "${bash_path}" "${bin}/bash"
   for command in "$@"; do
     printf '#!/bin/sh\n' > "${bin}/${command}"
@@ -435,6 +637,13 @@ new_tool scripted install configure
 run_tool scripted
 check_tool "bin/dotfiles runs a missing Tool's own Install step, then its Configure step" \
   $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
+
+# install.sh leaves an Exclusion out of its run. bin/dotfiles is also what
+# `just tool <name>` runs, and that asks for one Tool by name.
+saved_choices='exclude=scripted' run_tool scripted
+check_tool 'bin/dotfiles runs both steps of a Tool that is an Exclusion on the machine' \
+  $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
+check_choices 'bin/dotfiles leaves the Exclusion in the Machine choices' 'exclude=scripted'
 
 # Its command is -, so nothing can show that it is installed
 new_tool unstepped install configure

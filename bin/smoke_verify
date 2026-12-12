@@ -40,6 +40,8 @@ excluded() {
 excluded omz || test -L "$HOME/.zshrc"
 excluded omz || test -d "$HOME/.oh-my-zsh"
 excluded zsh || command -v zsh || { echo "missing: zsh"; exit 1; }
+# the preview of fzf's ALT-C directory picker runs tree
+excluded tree || command -v tree || { echo "missing: tree"; exit 1; }
 # getRelease and the Tools it installs belong in ~/.local/bin
 for c in getRelease bat fd fzf rg delta; do
   # rg is the command of the ripgrep Tool; the others are named as their Tools

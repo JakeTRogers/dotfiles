@@ -32,6 +32,7 @@
 # name      command     mode     needs
 curl        curl        minimal  -
 less        less        minimal  -
+tree        tree        minimal  -
 git         git         minimal  -
 gpg         gpg         minimal  -
 vim         vim         minimal  curl:full git:full

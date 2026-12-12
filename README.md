@@ -11,6 +11,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
 - [GnuPG](https://gnupg.org/)
   - [gpg-agent.conf](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html)
 - [Less](https://github.com/gwsw/less)
+- [tree](https://oldmanprogrammer.net/source.php?dir=projects/tree) - lists a directory as a tree, which the preview of fzf's ALT-C directory picker shows
 - [Vim](https://www.vim.org/) - configured in Full mode only; Minimal mode installs the package without configuration
   - [.vimrc](https://github.com/vim/vim/blob/master/runtime/vimrc_example.vim)
   - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits in [vim/pins](vim/pins) to reduce supply chain risk; plugins no longer listed there are automatically removed
@@ -83,7 +84,7 @@ The following are only installed in Full mode:
 The installation process is handled by the `install.sh` script. It has 2 Install modes:
 
 - `./install.sh minimal` - with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
-  - curl, less, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
+  - curl, less, tree, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
   - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
 

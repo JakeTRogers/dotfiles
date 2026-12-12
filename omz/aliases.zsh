@@ -43,8 +43,6 @@ alias sscp='scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 alias toCSV="awk 'BEGIN { OFS=\",\" } { \$1=\$1; print }'"
 # tmux forced to 256 colors
 alias tmux='tmux -2'
-# git pull every plugin under ~/.vim/bundle
-alias update_vim_plugins='for dir in $(ls -1 ~/.vim/bundle); do echo "$dir"; git -C "$HOME/.vim/bundle/$dir" pull; echo; done'
 
 # date stuff
 # Today as YYYY-MM-DD

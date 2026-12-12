@@ -6,6 +6,10 @@
 # and elevate.
 set -e
 
+if [ -z "${DOTFILES_LOCATION:-}" ]; then
+  echo "🔴 DOTFILES_LOCATION is not set. Run install.sh, or 'just tool <name>' for one Tool" >&2
+  exit 2
+fi
 source "${DOTFILES_LOCATION}/bin/tool_list.sh"
 read_tool_list "${DOTFILES_LOCATION}/tools.list"
 
@@ -71,14 +75,12 @@ function configure () {
   fi
 }
 
-# The Tool list gives a Tool's command. A name it does not list is installed
-# as the command of the same name.
-tool="${1}"
-if is_tool "${tool}"; then
-  cmd="$(tool_command "${tool}")"
-else
-  cmd="${tool}"
+tool="${1:-}"
+if ! is_tool "${tool}"; then
+  mapfile -t tools < <(list_tools)
+  echo "🔴 '${tool}' is not a Tool. The Tool list names: ${tools[*]}" >&2
+  exit 2
 fi
 
-install "${tool}" "${cmd}"
+install "${tool}" "$(tool_command "${tool}")"
 configure "${tool}"

@@ -72,7 +72,7 @@ list_tools() {
 
 # is_tool NAME succeeds when the Tool list names the Tool NAME
 is_tool() {
-  [[ -n "${_tool_mode[${1}]:-}" ]]
+  [[ -n "${1}" && -n "${_tool_mode[${1}]:-}" ]]
 }
 
 # tool_command NAME prints the command that shows the Tool NAME is installed,

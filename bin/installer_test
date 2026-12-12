@@ -288,6 +288,34 @@ check_tool 'bin/dotfiles installs a Tool with no Install step of its own with zy
   $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/zypper -q install -y packaged'
 
+# check_tool_refused NAME REASON passes when the last bin/dotfiles run failed,
+# printed only REASON, and ran no step and no package manager
+check_tool_refused() {
+  local name="${1}" reason="${2}"
+  if [ "${status}" -eq 0 ]; then
+    fail "${name}: exit status 0: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${reason}" ]; then
+    fail "${name}: printed $(cat "${work}/out")"
+  elif [ -e "${step_log}" ] || [ -e "${elevate_log}" ]; then
+    fail "${name}: ran $(cat "${step_log}" "${elevate_log}" 2> /dev/null)"
+  else
+    pass "${name}"
+  fi
+}
+
+# Before the Tool list, any name was installed as the OS package of that name
+new_tool unlisted install configure
+run_tool unlisted yum
+check_tool_refused 'bin/dotfiles refuses a name that is not in the Tool list' \
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped"
+
+rm -f -- "${step_log}" "${elevate_log}"
+status=0
+env -u DOTFILES_LOCATION PATH="${bin}" HOME="${home}" INSTALL_MODE='' elevate="${work}/elevate" \
+  "${bash_path}" "${runner}/bin/dotfiles" present > "${work}/out" 2>&1 || status=$?
+check_tool_refused 'bin/dotfiles refuses to run without DOTFILES_LOCATION' \
+  "🔴 DOTFILES_LOCATION is not set. Run install.sh, or 'just tool <name>' for one Tool"
+
 run_tool packaged
 if [ "${status}" -eq 0 ]; then
   fail "bin/dotfiles reported success with no package manager on the machine: $(cat "${work}/out")"

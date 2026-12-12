@@ -82,6 +82,12 @@ else
   scope=(--all-namespaces)
 fi
 
+# These print their table through column, which a small Debian or Ubuntu image
+# lacks. The others print what kubectl prints.
+case "$subcommand" in
+  exposed|flapping|ingress|nodes|finalizers) _require column || return 1 ;;
+esac
+
 case "$subcommand" in
   bad)
     "${kubectl_cmd[@]}" get pods "${scope[@]}" \

@@ -30,7 +30,7 @@ EOF
 fi
 
 # Dependency check
-_require kubectl jq || return 1
+_require kubectl jq column || return 1
 
 # Defaults
 local namespace=""

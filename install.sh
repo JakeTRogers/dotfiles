@@ -27,8 +27,9 @@ case "${1:-}" in
     ;;
 esac
 
-# DOTFILES repo path
-DOTFILES_LOCATION="$(pwd)"
+# The Checkout is the directory this script is in, wherever the run is started
+# from. CDPATH is emptied so that cd goes to that directory and prints nothing.
+DOTFILES_LOCATION="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 export DOTFILES_LOCATION
 
 # Each Tool's own scripts read INSTALL_MODE: 'full' in Full mode, and empty in
@@ -59,7 +60,7 @@ source "${DOTFILES_LOCATION}/bin/tool_list.sh"
 read_tool_list "${DOTFILES_LOCATION}/tools.list"
 mapfile -t tools < <(list_tools "${mode}")
 for tool in "${tools[@]}"; do
-  ./bin/dotfiles "${tool}"
+  "${DOTFILES_LOCATION}/bin/dotfiles" "${tool}"
 done
 
 ###

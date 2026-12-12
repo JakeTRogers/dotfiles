@@ -68,14 +68,18 @@ EOF
 
 # run_installer DIR COMMAND... runs COMMAND, an install.sh with its arguments,
 # from DIR with an empty HOME. Its output goes to ${work}/out and its exit
-# status to ${status}.
+# status to ${status}. A CDPATH set for the call reaches COMMAND.
 run_installer() {
   local dir="${1}"
   shift
   rm -rf -- "${home}" "${tool_log}"
   mkdir "${home}"
   status=0
-  (cd "${dir}" && HOME="${home}" XDG_STATE_HOME='' TOOL_LOG="${tool_log}" "$@") > "${work}/out" 2>&1 || status=$?
+  (
+    cdpath="${CDPATH:-}"
+    unset CDPATH
+    cd "${dir}" && CDPATH="${cdpath}" HOME="${home}" XDG_STATE_HOME='' TOOL_LOG="${tool_log}" "$@"
+  ) > "${work}/out" 2>&1 || status=$?
 }
 
 # check_run NAME CHECKOUT INSTALL_MODE RECORDED_MODE TOOL... passes when the
@@ -152,6 +156,30 @@ check_refused 'install.sh refuses an unknown argument and changes nothing' '🔴
 
 run_installer "${checkout}" ./install.sh full minimal
 check_refused 'install.sh refuses a second argument and changes nothing' '🔴 too many arguments: full minimal' "${usage}"
+
+# Another directory to start install.sh from: a repo with a commit and a
+# bin/dotfiles of its own, neither of which the run may use
+elsewhere="${work}/elsewhere"
+mkdir -p "${elsewhere}/bin"
+cat > "${elsewhere}/bin/dotfiles" <<'EOF'
+#!/bin/sh
+echo "${1} ran from the directory install.sh was started in" >> "${TOOL_LOG}"
+EOF
+chmod +x "${elsewhere}/bin/dotfiles"
+git init -q --template= "${elsewhere}"
+git -C "${elsewhere}" add .
+git -C "${elsewhere}" commit -q -m elsewhere
+
+run_installer "${elsewhere}" "${checkout}/install.sh" full
+check_run 'install.sh started from another directory runs its own Checkout' "${checkout}" full full first second third fourth
+
+run_installer "${elsewhere}" ../checkout/install.sh
+check_run 'install.sh started by a relative path runs its own Checkout' "${checkout}" '' minimal first third
+
+# cd looks a relative path up in CDPATH first, where another checkout waits
+mkdir -p "${work}/cdpath/checkout"
+CDPATH="${work}/cdpath" run_installer "${work}" checkout/install.sh
+check_run 'install.sh finds its Checkout whatever CDPATH holds' "${checkout}" '' minimal first third
 
 # The Tool list this Checkout tracks, read here without bin/tool_list.sh
 own="$(new_checkout own "${repo}/tools.list")"

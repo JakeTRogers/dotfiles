@@ -56,7 +56,10 @@ if ! curl -fsSL -o "${tmp_dir}/kubectl" "https://dl.k8s.io/release/${version}/bi
   return 1
 fi
 
-# verify the download against its published sha256 before installing
+# Compare the download with its published sha256 before installing. The
+# sha256 comes from dl.k8s.io, as the binary does, so this guards only
+# against a damaged download, not a replaced one: whoever can change the
+# binary there can change the sha256 beside it.
 if ! curl -fsSL -o "${tmp_dir}/kubectl.sha256" "https://dl.k8s.io/release/${version}/bin/linux/${arch}/kubectl.sha256"; then
   pprint "🔴 failed to download checksum for kubectl ${version}" "$fgRed" >&2
   rm -rf "${tmp_dir}"

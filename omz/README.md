@@ -95,7 +95,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`gundo`** - Undo the last commit (soft reset, keeps changes staged); on a branch's first commit, deletes the branch ref instead, which leaves the changes staged
 - **`gwtland`** - Land the branch of the linked worktree you are in on the branch it started from (its upstream when that is a local branch, as the worktree hooks set it, or the branch given): rebase it there unsigned, keeping `fixup!` commits for `gresign`, fast-forward the start branch, `cd` out, then remove the worktree and delete the branch (`--dry-run` supported); refuses, changing nothing, in the main worktree, with uncommitted or untracked files, or with a rebase, merge, cherry-pick or revert in progress, and a rebase that conflicts is left for you to finish
 - **`install_it`** - Use Linux `install` to install binaries in `/usr/local/bin`
-- **`install_kubectl`** - Install or upgrade kubectl to a specific version (checksum-verified)
+- **`install_kubectl`** - Install or upgrade kubectl to a specific version, after comparing the download with the sha256 published beside it on dl.k8s.io; that guards only against a damaged download, not a replaced one
 - **`joincsv`** - Join two CSV files by their first column
 - **`k8`** - Cluster triage queries: broken pods, nodes, ingress, finalizers (`k8 --help` for subcommands)
 - **`log_cmd`** - Command logging utility (default log: `~/command.log`, override with `CMD_LOG_FILE`)

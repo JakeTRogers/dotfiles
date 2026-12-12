@@ -212,6 +212,17 @@ check_tool 'bin/dotfiles installs a Tool with no Install step of its own with zy
   $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/zypper -q install -y packaged'
 
+run_tool packaged
+if [ "${status}" -eq 0 ]; then
+  fail "bin/dotfiles reported success with no package manager on the machine: $(cat "${work}/out")"
+elif [ "$(cat "${work}/out")" != $'⚪ Installing packaged\n🔴 unable to install packaged: no supported package manager (apt, microdnf, yum, zypper)' ]; then
+  fail "bin/dotfiles with no package manager printed $(cat "${work}/out")"
+elif [ -e "${step_log}" ]; then
+  fail "bin/dotfiles configured a Tool it could not install: $(cat "${step_log}")"
+else
+  pass 'bin/dotfiles fails when the machine has no package manager it supports'
+fi
+
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"
   exit 1

@@ -22,7 +22,8 @@ function install_package() {
   elif cmd_exists 'zypper'; then
     $elevate /usr/bin/zypper -q install -y "$package" > /dev/null
   else
-    echo "🔴 unable to install ${package}"
+    echo "🔴 unable to install ${package}: no supported package manager (apt, microdnf, yum, zypper)"
+    return 1
   fi
 }
 

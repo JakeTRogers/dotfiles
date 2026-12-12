@@ -21,6 +21,13 @@ TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
 if [ "$mode" = full ]; then
   # just is a Full mode Tool that getRelease installs, so it belongs there too
   test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }
+  # each vim plugin is at the commit vim/pins records for it; pathogen is one
+  # file from its pinned commit, not a plugin directory
+  while read -r name _ commit; do
+    [ "$name" != vim-pathogen ] || continue
+    got="$(git -C "$HOME/.vim/bundle/$name" rev-parse HEAD || true)"
+    [ "$got" = "$commit" ] || { echo "vim plugin $name: expected $commit, got '$got'"; exit 1; }
+  done < vim/pins
 else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
   if command -v just; then echo "Minimal mode installed just"; exit 1; fi

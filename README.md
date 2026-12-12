@@ -13,7 +13,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
 - [Less](https://github.com/gwsw/less)
 - [Vim](https://www.vim.org/) - configured in Full mode only; Minimal mode installs the package without configuration
   - [.vimrc](https://github.com/vim/vim/blob/master/runtime/vimrc_example.vim)
-  - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits to reduce supply chain risk; plugins no longer listed in [vim/configure.sh](vim/configure.sh) are automatically removed
+  - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits in [vim/pins](vim/pins) to reduce supply chain risk; plugins no longer listed there are automatically removed
     - [ctrlp.vim](https://github.com/ctrlpvim/ctrlp.vim)
     - [nerdtree](https://github.com/preservim/nerdtree)
     - [numbers.vim](https://github.com/myusuf3/numbers.vim)

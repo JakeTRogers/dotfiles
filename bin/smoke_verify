@@ -47,6 +47,12 @@ for c in getRelease bat fd fzf rg delta; do
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
 excluded zsh omz || TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
+# zshrc sets the language only to a locale the machine has, so perl and locale
+# run without a warning about one it lacks
+if command -v locale > /dev/null && ! excluded zsh omz; then
+  locale_warnings="$(TERM=xterm-256color zsh -ic 'if command -v perl > /dev/null; then perl -e 1; fi; locale > /dev/null' 2>&1 || true)"
+  if printf '%s\n' "$locale_warnings" | grep -i locale; then echo "zsh set a language the machine has no locale for"; exit 1; fi
+fi
 # Oh My Zsh, its theme and its plugins are each at the commit omz/pins records
 while read -r name _ commit; do
   ! excluded omz || break

@@ -68,3 +68,33 @@ mkdir -p "$leak_custom/functions"
 : > "$leak_custom/functions/leak_probe_fn"
 expect "zshrc leaves no loop variable behind after autoloading the functions" '0 1' \
   "$(_zshrc_signing 'print -r -- ${+file} ${+functions[leak_probe_fn]}' ZSH_CUSTOM="$leak_custom")"
+
+# zshrc names a locale only when the machine has it: en_US.UTF-8, or else the
+# C.UTF-8 that small images carry instead. A locale the machine lacks makes
+# perl and locale warn on every run and leaves them with plain C. Each
+# directory under $locale_bin is a whole PATH whose stub `locale` lists what
+# one machine has; the probe prints LANG, LANGUAGE, LC_CTYPE and LC_COLLATE as
+# zshrc left them.
+local locale_bin="$scratch/locale-bin" locale_case
+local locale_probe='print -r -- ${LANG-unset} ${LANGUAGE-unset} ${LC_CTYPE-unset} ${LC_COLLATE-unset}'
+_zshrc_locale_stub() {  # _zshrc_locale_stub <name> <locale>...: a machine whose `locale -a` lists them
+  mkdir -p "$locale_bin/$1"
+  { print -r -- '#!/bin/sh'; print -r -- "printf '%s\\n' ${(j: :)${(@q)@[2,-1]}}" } > "$locale_bin/$1/locale"
+  chmod +x "$locale_bin/$1/locale"
+}
+_zshrc_locale_stub en-us C C.utf8 POSIX en_GB.utf8 en_US en_US.iso88591 en_US.utf8
+_zshrc_locale_stub c-only C C.utf8 POSIX
+_zshrc_locale_stub c-spelled-out C C.UTF-8 POSIX
+_zshrc_locale_stub neither C POSIX en_US en_US.iso88591
+expect "zshrc sets en_US.UTF-8 on a machine that has it" 'en_US.UTF-8 en_US.UTF-8 en_US.UTF-8 C' \
+  "$(_zshrc_signing "$locale_probe" PATH="$locale_bin/en-us" LANG=C.UTF-8)"
+expect "zshrc sets C.UTF-8 on a machine without en_US.UTF-8" 'C.UTF-8 unset C.UTF-8 C' \
+  "$(_zshrc_signing "$locale_probe" PATH="$locale_bin/c-only" LANG=en_US.UTF-8)"
+expect "zshrc finds C.UTF-8 however locale -a spells it" 'C.UTF-8 unset C.UTF-8 C' \
+  "$(_zshrc_signing "$locale_probe" PATH="$locale_bin/c-spelled-out")"
+expect "zshrc leaves the language alone on a machine with neither locale" 'C unset unset C' \
+  "$(_zshrc_signing "$locale_probe" PATH="$locale_bin/neither" LANG=C)"
+expect "zshrc leaves the language alone when it cannot list the locales" 'C.UTF-8 unset unset C' \
+  "$(_zshrc_signing "$locale_probe" LANG=C.UTF-8)"
+expect "zshrc leaves no variable behind after choosing the language" '0' \
+  "$(_zshrc_signing 'print -r -- ${+locales}' PATH="$locale_bin/en-us")"

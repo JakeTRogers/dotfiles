@@ -181,11 +181,21 @@ if [[ -n ${AI_AGENT-} ]]; then
   }
 fi
 
-# You may need to manually set your language environment
-export LANG=en_US.UTF-8
-export LANGUAGE=en_US.UTF-8
+# Language: en_US.UTF-8 where the machine has that locale, or else the C.UTF-8
+# that small images carry instead. A locale the machine lacks makes perl and
+# locale warn on every run and leaves them with plain C. With neither locale,
+# or no `locale` to list them, the machine's own setting stays. `locale -a`
+# spells the encoding utf8 on some systems and UTF-8 on others.
+() {
+  (( $+commands[locale] )) || return 0
+  local -a locales=(${(Lf)"$(locale -a 2>/dev/null)"})
+  if (( ${locales[(I)en_us.utf(-|)8]} )); then
+    export LANG=en_US.UTF-8 LANGUAGE=en_US.UTF-8 LC_CTYPE=en_US.UTF-8
+  elif (( ${locales[(I)c.utf(-|)8]} )); then
+    export LANG=C.UTF-8 LC_CTYPE=C.UTF-8
+  fi
+}
 export LC_COLLATE=C
-export LC_CTYPE=en_US.UTF-8
 
 # Preferred editor: nvim locally, vim over SSH. Fall back to what is installed:
 # nvim is a Full mode Tool, and a Rebuild of a Dev container with a Home volume

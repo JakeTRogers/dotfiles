@@ -32,11 +32,13 @@ jobs:
             experimental: true
     continue-on-error: ${{ matrix.experimental }}
     container: ${{ matrix.image }}
-    env:
-      DEBIAN_FRONTEND: noninteractive
     steps:
     - name: Bootstrap container prerequisites
       shell: sh
+      # Only this step sets the frontend, so the Installer runs as it does
+      # when a person starts it, and sets its own
+      env:
+        DEBIAN_FRONTEND: noninteractive
       # tar/gzip are required by getRelease/install.sh. No sudo: as root the
       # Installer elevates nothing, and getRelease installs without sudo.
       # The Leap 16 image also lacks findutils, which the Installer needs for find

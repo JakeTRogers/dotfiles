@@ -189,6 +189,13 @@ check_tool "bin/dotfiles runs a missing Tool's own Install step, then its Config
   $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
 
 new_tool packaged configure
+# Without the frontend, a debconf question waits on the terminal for an answer
+# while apt-get's output, the question included, goes to /dev/null
+run_tool packaged apt
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with apt, asking nothing' \
+  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged'
+
 run_tool packaged yum
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with yum' \
   $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \

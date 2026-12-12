@@ -9,8 +9,11 @@ function cmd_exists() {
 # shellcheck disable=SC2086,SC2154
 function install_package() {
   if cmd_exists 'apt'; then
-    $elevate /usr/bin/apt-get -qq update > /dev/null
-    $elevate /usr/bin/apt-get -qq install -y "$package" > /dev/null
+    # Without the frontend, a debconf question, such as tzdata's, waits on the
+    # terminal for an answer while its text goes to /dev/null. env carries
+    # the variable through sudo.
+    $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null
+    $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$package" > /dev/null
   elif cmd_exists 'microdnf'; then
     # microdnf 3, as in RHEL 8 and 9 minimal images, has no -q
     $elevate /usr/bin/microdnf install -y "$package" > /dev/null

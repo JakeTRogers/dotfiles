@@ -100,15 +100,22 @@ check_run() {
   fi
 }
 
-# check_refused NAME REASON passes when the last run_installer failed, printed
-# REASON, ran no Tool and left HOME empty
+# check_refused NAME REASON... passes when the last run_installer failed,
+# printed each REASON, ran no Tool and left HOME empty
 check_refused() {
-  local name="${1}" reason="${2}"
+  local name="${1}" reason
+  shift
   if [ "${status}" -eq 0 ]; then
     fail "${name}: exit status 0: $(cat "${work}/out")"
-  elif ! grep -qF -- "${reason}" "${work}/out"; then
-    fail "${name}: did not print '${reason}': $(cat "${work}/out")"
-  elif [ -e "${tool_log}" ]; then
+    return
+  fi
+  for reason in "$@"; do
+    if ! grep -qF -- "${reason}" "${work}/out"; then
+      fail "${name}: did not print '${reason}': $(cat "${work}/out")"
+      return
+    fi
+  done
+  if [ -e "${tool_log}" ]; then
     fail "${name}: ran $(cat "${tool_log}")"
   elif [ -n "$(ls -A "${home}")" ]; then
     fail "${name}: wrote to HOME: $(ls -A "${home}")"
@@ -132,8 +139,19 @@ checkout="$(new_checkout checkout "${work}/tools.list")"
 run_installer "${checkout}" ./install.sh
 check_run 'install.sh with no argument runs Minimal mode' "${checkout}" '' minimal first third
 
+run_installer "${checkout}" ./install.sh minimal
+check_run 'install.sh minimal runs Minimal mode' "${checkout}" '' minimal first third
+
 run_installer "${checkout}" ./install.sh full
 check_run 'install.sh full runs Full mode' "${checkout}" full full first second third fourth
+
+# A mistyped full used to run Minimal mode and record the machine as minimal
+usage='usage: ./install.sh [minimal|full]'
+run_installer "${checkout}" ./install.sh ful
+check_refused 'install.sh refuses an unknown argument and changes nothing' '🔴 unknown argument: ful' "${usage}"
+
+run_installer "${checkout}" ./install.sh full minimal
+check_refused 'install.sh refuses a second argument and changes nothing' '🔴 too many arguments: full minimal' "${usage}"
 
 # The Tool list this Checkout tracks, read here without bin/tool_list.sh
 own="$(new_checkout own "${repo}/tools.list")"

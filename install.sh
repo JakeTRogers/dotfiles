@@ -6,17 +6,37 @@ set -e
 # Installation of packages, configurations, and dotfiles
 ###
 
+# The one argument is the Install mode: full for Full mode on Workstations, or
+# minimal, the same as no argument, for Minimal mode on Dev containers and Lab
+# servers. Anything else is refused here, before the run changes the machine.
+usage='usage: ./install.sh [minimal|full]'
+if [ "$#" -gt 1 ]; then
+  printf '%s\n' "🔴 too many arguments: $*" "${usage}" >&2
+  exit 2
+fi
+case "${1:-}" in
+  full)
+    mode='full'
+    ;;
+  '' | minimal)
+    mode='minimal'
+    ;;
+  *)
+    printf '%s\n' "🔴 unknown argument: ${1}" "${usage}" >&2
+    exit 2
+    ;;
+esac
+
 # DOTFILES repo path
 DOTFILES_LOCATION="$(pwd)"
 export DOTFILES_LOCATION
 
-# INSTALL_MODE == 'full' for Full mode on Workstations, else Minimal mode on
-# Dev containers and Lab servers
-export INSTALL_MODE="${1}"
-if [ "${INSTALL_MODE}" = 'full' ]; then
-  mode='full'
+# Each Tool's own scripts read INSTALL_MODE: 'full' in Full mode, and empty in
+# Minimal mode
+if [ "${mode}" = 'full' ]; then
+  export INSTALL_MODE='full'
 else
-  mode='minimal'
+  export INSTALL_MODE=''
 fi
 
 # create elevate variable to use sudo if needed

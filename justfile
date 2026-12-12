@@ -20,6 +20,10 @@ test *files:
 test-agents:
     agents/test.sh
 
+# Run the plugin pin checks, which use local fixture repositories and no network
+test-pins:
+    bin/pins_test
+
 # elevate is sudo, or empty when root, as install.sh sets it.
 # Install and configure one Tool on this machine, e.g. `just tool bat`
 tool name:

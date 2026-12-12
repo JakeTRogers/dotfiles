@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Bring a directory to a pinned commit of a repository.
+#
+#   bin/pin_checkout URL COMMIT DIR
+#
+# A Configure step calls this for each line of its Tool's pin file, which
+# holds one `name url commit` line per pinned repository and nothing else:
+#
+#   while read -r name url commit; do
+#     "${DOTFILES_LOCATION}/bin/pin_checkout" "${url}" "${commit}" "${dir}/${name}"
+#   done < "${DOTFILES_LOCATION}/<tool>/pins"
+#
+# Fetches COMMIT from URL into DIR, checks that what arrived is COMMIT, and
+# checks it out detached. DIR may be missing, empty or an older checkout, so
+# the same call serves a first run and a Re-run. A DIR that already holds
+# COMMIT is not fetched again, so a Re-run with unchanged pins needs no
+# network. Fails, and leaves DIR's checkout where it was, when URL cannot be
+# reached or when COMMIT is anything but the full id of a commit in it: a
+# branch or a tag would let the upstream choose what is checked out.
+
+set -euo pipefail
+
+die() {
+  echo "🔴 pin_checkout: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 3 ]] || die 'usage: pin_checkout URL COMMIT DIR'
+url="$1" commit="$2" dir="$3"
+# git would read either as an option
+[[ "${url}" != -* && "${commit}" != -* ]] || die "not a repository and a commit: ${url} ${commit}"
+
+# The caller's `while read` loop leaves its pin file on stdin; keep git, and
+# the ssh it may start, from reading the remaining lines
+exec < /dev/null
+# Fail on a repository that asks for a login instead of waiting at a prompt
+export GIT_TERMINAL_PROMPT=0
+
+# holds_commit: DIR holds COMMIT, and COMMIT is a commit's full id
+holds_commit() {
+  [[ "$(git -C "${dir}" rev-parse --quiet --verify "${commit}^{commit}" 2> /dev/null)" == "${commit}" ]]
+}
+
+git init -q "${dir}"
+if ! holds_commit; then
+  git -C "${dir}" fetch -q --depth 1 "${url}" "${commit}" ||
+    die "could not fetch ${commit} from ${url}"
+  actual="$(git -C "${dir}" rev-parse --verify 'FETCH_HEAD^{commit}')"
+  [[ "${actual}" == "${commit}" ]] || die "${url} ${commit} is ${actual}, expected ${commit}"
+fi
+git -C "${dir}" -c advice.detachedHead=false checkout -q --detach "${commit}"

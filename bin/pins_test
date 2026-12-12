@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Check bin/pin_checkout, the helper Configure steps call, against throwaway
+# local repositories. No check uses the network.
+#
+#   bin/pins_test
+#
+# Needs git, and zsh for the check that both shells read a pin file.
+
+set -euo pipefail
+
+# A git hook runs with GIT_DIR, GIT_INDEX_FILE and the like set for the repo
+# being committed to. Drop them, or every git command below acts on that repo.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+pin_checkout="${here}/pin_checkout"
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "${work}"' EXIT
+# Resolve symlinks so paths compare equal to git's
+work="$(cd "${work}" && pwd -P)"
+
+# Keep every write inside the temp directory, and isolate git from the
+# caller's config, hooks and templates
+export HOME="${work}/home"
+mkdir -p "${HOME}"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig"
+git config --global user.name test
+git config --global user.email test@example.invalid
+git config --global init.defaultBranch main
+
+failures=0
+fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
+pass() { echo "🟢 ${1}"; }
+
+now="$(date +%s)"
+
+# new_remote NAME: make an empty fixture repository and print its path
+new_remote() {
+  local repo="${work}/remotes/${1}.git"
+  git init -q --template= "${repo}"
+  echo "${repo}"
+}
+
+# commit_at REPO DAYS SUBJECT: commit SUBJECT, dated DAYS days ago, with a
+# `version` file that holds SUBJECT, and print the new commit
+commit_at() {
+  local when="$((now - $2 * 86400)) +0000"
+  printf '%s\n' "$3" > "$1/version"
+  git -C "$1" add version
+  GIT_AUTHOR_DATE="${when}" GIT_COMMITTER_DATE="${when}" git -C "$1" commit -q -m "$3"
+  git -C "$1" rev-parse HEAD
+}
+
+# at_pin DIR COMMIT SUBJECT: DIR is checked out at COMMIT, detached, with
+# that commit's files
+at_pin() {
+  [ "$(git -C "$1" rev-parse HEAD 2> /dev/null)" = "$2" ] &&
+    ! git -C "$1" symbolic-ref -q HEAD > /dev/null &&
+    [ "$(cat "$1/version")" = "$3" ]
+}
+
+###
+# pin_checkout
+###
+plugin="$(new_remote plugin)"
+first="$(commit_at "${plugin}" 30 first)"
+second="$(commit_at "${plugin}" 20 second)"
+third="$(commit_at "${plugin}" 10 third)"
+git -C "${plugin}" tag -a -m 'release 2' v2 "${second}"
+dest="${work}/dest"
+mkdir "${dest}"
+
+if ! "${pin_checkout}" "${plugin}" "${second}" "${dest}/empty" > "${work}/out" 2>&1; then
+  fail "pin_checkout failed on a missing directory: $(cat "${work}/out")"
+elif ! at_pin "${dest}/empty" "${second}" second; then
+  fail "pin_checkout left a missing directory off its pin"
+else
+  pass "pin_checkout reaches the pinned commit from a missing directory"
+fi
+
+mkdir "${dest}/made"
+if ! "${pin_checkout}" "${plugin}" "${second}" "${dest}/made" > "${work}/out" 2>&1; then
+  fail "pin_checkout failed on an empty directory: $(cat "${work}/out")"
+elif ! at_pin "${dest}/made" "${second}" second; then
+  fail "pin_checkout left an empty directory off its pin"
+else
+  pass "pin_checkout reaches the pinned commit from an empty directory"
+fi
+
+# an older checkout that pin_checkout made
+"${pin_checkout}" "${plugin}" "${first}" "${dest}/older" > /dev/null 2>&1 || true
+if ! "${pin_checkout}" "${plugin}" "${third}" "${dest}/older" > "${work}/out" 2>&1; then
+  fail "pin_checkout failed on its own older checkout: $(cat "${work}/out")"
+elif ! at_pin "${dest}/older" "${third}" third; then
+  fail "pin_checkout left its own older checkout off its pin"
+else
+  pass "pin_checkout reaches the pinned commit from its own older checkout"
+fi
+
+# an older checkout that an earlier Installer made with `git clone`, on a branch
+git clone -q "${plugin}" "${dest}/cloned"
+git -C "${dest}/cloned" reset -q --hard "${first}"
+if ! "${pin_checkout}" "${plugin}" "${third}" "${dest}/cloned" > "${work}/out" 2>&1; then
+  fail "pin_checkout failed on an older clone: $(cat "${work}/out")"
+elif ! at_pin "${dest}/cloned" "${third}" third; then
+  fail "pin_checkout left an older clone off its pin"
+else
+  pass "pin_checkout reaches the pinned commit from an older clone on a branch"
+fi
+
+# a newer checkout goes back to its pin
+if ! "${pin_checkout}" "${plugin}" "${first}" "${dest}/cloned" > "${work}/out" 2>&1; then
+  fail "pin_checkout failed on a newer checkout: $(cat "${work}/out")"
+elif ! at_pin "${dest}/cloned" "${first}" first; then
+  fail "pin_checkout left a newer checkout off its pin"
+else
+  pass "pin_checkout goes back to the pinned commit from a newer checkout"
+fi
+
+# a directory that holds its pin needs no fetch, so a Re-run works offline
+if ! "${pin_checkout}" "${work}/remotes/gone.git" "${third}" "${dest}/older" > "${work}/out" 2>&1; then
+  fail "pin_checkout fetched for a directory that holds its pin: $(cat "${work}/out")"
+elif ! at_pin "${dest}/older" "${third}" third; then
+  fail "pin_checkout moved a directory that was at its pin"
+else
+  pass "pin_checkout leaves a directory at its pin alone without fetching"
+fi
+
+# expect_checkout_fails WHAT URL COMMIT DIR PATTERN: pin_checkout exits
+# non-zero, names the problem on stderr, and checks nothing out in DIR
+expect_checkout_fails() {
+  local status=0 before after
+  before="$(git -C "$4" rev-parse -q --verify HEAD 2> /dev/null || true)"
+  "${pin_checkout}" "$2" "$3" "$4" > "${work}/out" 2> "${work}/err" || status=$?
+  after="$(git -C "$4" rev-parse -q --verify HEAD 2> /dev/null || true)"
+  if [ "${status}" -eq 0 ]; then
+    fail "pin_checkout succeeded ${1}"
+  elif [ "${before}" != "${after}" ]; then
+    fail "pin_checkout moved the checkout ${1}"
+  elif ! grep -q -- "$5" "${work}/err"; then
+    fail "pin_checkout's stderr ${1} does not mention '$5': $(cat "${work}/err")"
+  elif ! grep -q '^🔴 ' "${work}/err"; then
+    fail "pin_checkout's stderr ${1} has no 🔴 line: $(cat "${work}/err")"
+  else
+    pass "pin_checkout fails ${1}: $(grep '^🔴 ' "${work}/err")"
+  fi
+}
+
+# the fetched commit is not the recorded one: a branch name resolves to a
+# commit, but the pin must be that commit's own id
+expect_checkout_fails "when the pin is a branch name" \
+  "${plugin}" main "${dest}/branch" "expected main"
+expect_checkout_fails "when the pin is a branch name, in an older checkout" \
+  "${plugin}" main "${dest}/cloned" "expected main"
+tag_object="$(git -C "${plugin}" rev-parse refs/tags/v2)"
+expect_checkout_fails "when the pin is a tag's id, not a commit's" \
+  "${plugin}" "${tag_object}" "${dest}/tag" "expected ${tag_object}"
+expect_checkout_fails "when the pin is a short commit id" \
+  "${plugin}" "${third:0:12}" "${dest}/short" "${third:0:12}"
+other="$(new_remote other)"
+elsewhere="$(commit_at "${other}" 30 elsewhere)"
+expect_checkout_fails "when the commit is in another repository" \
+  "${plugin}" "${elsewhere}" "${dest}/elsewhere" "${elsewhere}"
+expect_checkout_fails "when the repository cannot be reached" \
+  "${work}/remotes/gone.git" "${third}" "${dest}/gone" "${work}/remotes/gone.git"
+expect_checkout_fails "when the pin starts with a dash" \
+  "${plugin}" "--upload-pack=touch ${work}/ran;" "${dest}/dash" "upload-pack"
+[ ! -e "${work}/ran" ] || fail "pin_checkout ran a command named in a pin"
+
+# A pin file is one `name url commit` line per repository, which a Configure
+# step reads with `while read` in bash (tmux, vim) and in zsh (omz)
+printf '%s\n' "one ${plugin} ${first}" "two ${plugin} ${second}" "three ${plugin} ${third}" > "${work}/pins"
+# shellcheck disable=SC2016  # the loop runs in the shell under test
+reader='set -e
+while read -r name url commit; do
+  "$1" "${url}" "${commit}" "$2/${name}"
+done < "$3"'
+for shell in bash zsh; do
+  if ! "${shell}" -c "${reader}" "${shell}" "${pin_checkout}" "${dest}/${shell}" "${work}/pins" > "${work}/out" 2>&1; then
+    fail "${shell} could not bring a pin file's directories to their pins: $(cat "${work}/out")"
+  elif ! at_pin "${dest}/${shell}/one" "${first}" first ||
+    ! at_pin "${dest}/${shell}/two" "${second}" second ||
+    ! at_pin "${dest}/${shell}/three" "${third}" third; then
+    fail "${shell} read a pin file and left a directory off its pin"
+  else
+    pass "${shell} reads a pin file and brings every directory to its pin"
+  fi
+done
+
+if [ "${failures}" -gt 0 ]; then
+  echo "🔴 ${failures} pin check(s) failed"
+  exit 1
+fi
+echo "🟢 all pin checks passed"

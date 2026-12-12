@@ -52,6 +52,14 @@ repos:
         # them side by side. pre-commit's own batches would each start a share.
         require_serial: true
         files: ^(omz/(functions|completions|tests)/[^/]+|omz/zshrc|omz/checkout_reminder\.zsh|fzf/fzf-git\.sh|bin/zsh_function_test)$
+      - id: pins-test
+        name: plugin pin checks
+        # Drives the pin scripts against local fixture repositories, with no
+        # network, so it is safe to run on every commit that changes them.
+        language: system
+        entry: bin/pins_test
+        pass_filenames: false
+        files: ^bin/(pin_checkout|pins|pins_test)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

@@ -32,6 +32,10 @@ pins *args:
 pins-move *args:
     bin/pins move {{ args }}
 
+# Run the Installer's checks, which change nothing on this machine
+test-installer:
+    bin/installer_test
+
 # elevate is sudo, or empty when root, as install.sh sets it.
 # Install and configure one Tool on this machine, e.g. `just tool bat`
 tool name:

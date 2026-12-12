@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# Check the Installer without changing the machine: which Tools install.sh
+# runs for each argument, and what bin/dotfiles does for one Tool.
+#
+#   bin/installer_test
+#
+# Every check runs in a stand-in Checkout under a throwaway directory, with
+# HOME there too. install.sh is checked with a bin/dotfiles that only records
+# the Tools it is run for. bin/dotfiles is checked with stand-in Tools that
+# record their Install step and Configure step, a PATH that holds only the
+# commands a check names, and a stand-in for $elevate that records each
+# package manager command instead of running it. Needs git.
+
+set -euo pipefail
+
+# A git hook runs with GIT_DIR, GIT_INDEX_FILE and the like set for the repo
+# being committed to. Drop them, or every git command below acts on that repo.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="${here%/*}"
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "${work}"' EXIT
+# Resolve symlinks such as macOS's /tmp so paths compare equal to git's
+work="$(cd "${work}" && pwd -P)"
+
+# Isolate git from the caller's config, hooks and templates
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig"
+git config --global user.name test
+git config --global user.email test@example.invalid
+git config --global init.defaultBranch main
+git config --global commit.gpgsign false
+
+failures=0
+fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
+pass() { echo "🟢 ${1}"; }
+
+###
+# install.sh
+###
+home="${work}/home"
+state="${home}/.local/state/dotfiles/installed"
+tool_log="${work}/tools.log"
+
+# new_checkout NAME makes a stand-in Checkout with one commit and prints its
+# path. It holds this Checkout's install.sh, and a bin/dotfiles that records
+# each Tool it is run for with the Checkout and Install mode it was given.
+new_checkout() {
+  local checkout="${work}/${1}"
+  mkdir -p "${checkout}/bin"
+  cp "${repo}/install.sh" "${checkout}/install.sh"
+  cat > "${checkout}/bin/dotfiles" <<'EOF'
+#!/usr/bin/env bash
+echo "${1} location=${DOTFILES_LOCATION} mode=${INSTALL_MODE}" >> "${TOOL_LOG}"
+EOF
+  chmod +x "${checkout}/bin/dotfiles"
+  git init -q --template= "${checkout}"
+  git -C "${checkout}" add .
+  git -C "${checkout}" commit -q -m "${1}"
+  echo "${checkout}"
+}
+
+# run_installer DIR COMMAND... runs COMMAND, an install.sh with its arguments,
+# from DIR with an empty HOME. Its output goes to ${work}/out and its exit
+# status to ${status}.
+run_installer() {
+  local dir="${1}"
+  shift
+  rm -rf -- "${home}" "${tool_log}"
+  mkdir "${home}"
+  status=0
+  (cd "${dir}" && HOME="${home}" XDG_STATE_HOME='' TOOL_LOG="${tool_log}" "$@") > "${work}/out" 2>&1 || status=$?
+}
+
+# check_run NAME CHECKOUT INSTALL_MODE RECORDED_MODE TOOL... passes when the
+# last run_installer ran exactly TOOLs in that order from CHECKOUT, gave each
+# INSTALL_MODE, and recorded CHECKOUT's commit with RECORDED_MODE
+check_run() {
+  local name="${1}" checkout="${2}" install_mode="${3}" recorded_mode="${4}" tool expected=''
+  shift 4
+  for tool in "$@"; do
+    expected+="${tool} location=${checkout} mode=${install_mode}"$'\n'
+  done
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(cat "${tool_log}" 2> /dev/null)"$'\n' != "${expected}" ]; then
+    fail "${name}: ran $(cat "${tool_log}" 2> /dev/null), not ${expected}"
+  elif [ "$(cat "${state}" 2> /dev/null)" != "commit=$(git -C "${checkout}" rev-parse HEAD)"$'\n'"mode=${recorded_mode}" ]; then
+    fail "${name}: recorded $(cat "${state}" 2> /dev/null)"
+  elif [ "$(tail -n 1 "${work}/out")" != '🟢 dotfiles setup complete' ]; then
+    fail "${name}: did not report that it finished: $(cat "${work}/out")"
+  else
+    pass "${name}"
+  fi
+}
+
+minimal_tools=(curl less git gpg vim zsh omz getRelease bat fd fzf ripgrep delta jq agents)
+full_tools=("${minimal_tools[@]}" neovim tmux just)
+
+checkout="$(new_checkout checkout)"
+
+run_installer "${checkout}" ./install.sh
+check_run 'install.sh with no argument runs Minimal mode' "${checkout}" '' minimal "${minimal_tools[@]}"
+
+run_installer "${checkout}" ./install.sh full
+check_run 'install.sh full runs Full mode' "${checkout}" full full "${full_tools[@]}"
+
+###
+# bin/dotfiles
+###
+runner="${work}/runner"
+bin="${work}/bin"
+step_log="${work}/steps.log"
+elevate_log="${work}/elevate.log"
+bash_path="$(command -v bash)"
+
+mkdir -p "${runner}/bin"
+cp "${repo}/bin/dotfiles" "${runner}/bin/dotfiles"
+
+# $elevate prefixes every package manager command, so this stand-in records
+# each one and runs none
+cat > "${work}/elevate" <<EOF
+#!/bin/sh
+echo "\$*" >> "${elevate_log}"
+EOF
+chmod +x "${work}/elevate"
+
+# new_tool NAME STEP... gives the stand-in Tool NAME each STEP, install or
+# configure, as a script that records that it ran
+new_tool() {
+  local tool="${1}" step
+  shift
+  mkdir -p "${runner}/${tool}"
+  for step in "$@"; do
+    cat > "${runner}/${tool}/${step}.sh" <<EOF
+#!/bin/sh
+echo "${tool} ${step}" >> "${step_log}"
+EOF
+    chmod +x "${runner}/${tool}/${step}.sh"
+  done
+}
+
+# run_tool TOOL COMMAND... runs bin/dotfiles TOOL with a PATH that holds only
+# bash and each COMMAND. Its output goes to ${work}/out and its exit status to
+# ${status}.
+run_tool() {
+  local tool="${1}" command
+  shift
+  rm -rf -- "${bin}" "${home}" "${step_log}" "${elevate_log}"
+  mkdir "${bin}" "${home}"
+  ln -s "${bash_path}" "${bin}/bash"
+  for command in "$@"; do
+    printf '#!/bin/sh\n' > "${bin}/${command}"
+    chmod +x "${bin}/${command}"
+  done
+  status=0
+  PATH="${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
+    "${bash_path}" "${runner}/bin/dotfiles" "${tool}" > "${work}/out" 2>&1 || status=$?
+}
+
+# check_tool NAME OUTPUT STEPS ELEVATED passes when the last run_tool exited
+# 0, printed OUTPUT, ran the stand-in Tool's STEPS and gave $elevate the
+# commands ELEVATED. Each of the three holds one line per entry.
+check_tool() {
+  local name="${1}" output="${2}" steps="${3}" elevated="${4}"
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${output}" ]; then
+    fail "${name}: printed $(cat "${work}/out")"
+  elif [ "$(cat "${step_log}" 2> /dev/null)" != "${steps}" ]; then
+    fail "${name}: ran the steps $(cat "${step_log}" 2> /dev/null)"
+  elif [ "$(cat "${elevate_log}" 2> /dev/null)" != "${elevated}" ]; then
+    fail "${name}: ran with \$elevate: $(cat "${elevate_log}" 2> /dev/null)"
+  else
+    pass "${name}"
+  fi
+}
+
+new_tool present install configure
+run_tool present present
+check_tool 'bin/dotfiles only configures a Tool whose command is on the machine' \
+  $'🟢 present is already installed\n🔵 Configuring present' 'present configure' ''
+
+new_tool scripted install configure
+run_tool scripted
+check_tool "bin/dotfiles runs a missing Tool's own Install step, then its Configure step" \
+  $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
+
+new_tool packaged configure
+run_tool packaged yum
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with yum' \
+  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  '/usr/bin/yum -q install -y packaged'
+
+run_tool packaged zypper
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with zypper' \
+  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  '/usr/bin/zypper -q install -y packaged'
+
+if [ "${failures}" -ne 0 ]; then
+  echo "🔴 ${failures} check(s) failed"
+  exit 1
+fi
+echo "🟢 all Installer checks passed"

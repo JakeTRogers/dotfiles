@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
+# Run one Tool's Install step, then its Configure step: bin/dotfiles <tool>
+#
+# install.sh runs this for each Tool its Install mode includes, and exports
+# what this and the Tool's own scripts read: DOTFILES_LOCATION, INSTALL_MODE
+# and elevate.
 set -e
+
+source "${DOTFILES_LOCATION}/bin/tool_list.sh"
+read_tool_list "${DOTFILES_LOCATION}/tools.list"
 
 function cmd_exists() {
   command -v "${1}" &> /dev/null
 }
 
+# install_package PACKAGE installs an OS package with the machine's package
+# manager
 # $elevate is exported by install.sh and must word-split ('' or 'sudo')
 # shellcheck disable=SC2086,SC2154
 function install_package() {
+  local package="${1}"
+
   if cmd_exists 'apt'; then
     # Without the frontend, a debconf question, such as tzdata's, waits on the
     # terminal for an answer while its text goes to /dev/null. env carries
@@ -27,49 +39,46 @@ function install_package() {
   fi
 }
 
+# install TOOL COMMAND runs the Install step of TOOL unless COMMAND, which
+# shows that it is installed, is already on the machine
 function install () {
-  # a Tool with no Install step has only a Configure step
+  local tool="${1}" cmd="${2}"
+
+  # a Tool with no command has no Install step, only a Configure step
   if [ -z "${cmd}" ]; then
     return
   elif cmd_exists "${cmd}"; then
-    echo "🟢 ${package} is already installed"
+    echo "🟢 ${tool} is already installed"
   else
-    echo "⚪ Installing ${package}"
+    echo "⚪ Installing ${tool}"
     # install via custom script if present
-    if [ -f "${DOTFILES_LOCATION}/${package}/install.sh" ]; then
-      cd "${DOTFILES_LOCATION}/${package}" && ./install.sh
-    # else, install via OS package manager
+    if [ -f "${DOTFILES_LOCATION}/${tool}/install.sh" ]; then
+      cd "${DOTFILES_LOCATION}/${tool}" && ./install.sh
+    # else, install the OS package of the same name
     else
-      install_package "${package}"
+      install_package "${tool}"
     fi
   fi
 }
 
+# configure TOOL runs the Configure step of TOOL, when it has one
 function configure () {
-  # apply custom configuration if script exists
-  if [ -f "${DOTFILES_LOCATION}/${package}/configure.sh" ]; then
-    echo "🔵 Configuring ${package}"
-    cd "${DOTFILES_LOCATION}/${package}" && ./configure.sh
+  local tool="${1}"
+
+  if [ -f "${DOTFILES_LOCATION}/${tool}/configure.sh" ]; then
+    echo "🔵 Configuring ${tool}"
+    cd "${DOTFILES_LOCATION}/${tool}" && ./configure.sh
   fi
 }
 
-# handle case where package is different from the the cmd
-if [[ "${1}" == "neovim" ]]; then
-  package="neovim"
-  cmd="nvim"
-elif [[ "${1}" == "ripgrep" ]]; then
-  package="ripgrep"
-  cmd="rg"
-# agents has no Install step: Claude Code and Copilot are installed outside
-# this repo
-elif [[ "${1}" == "agents" ]]; then
-  package="agents"
-  cmd=""
+# The Tool list gives a Tool's command. A name it does not list is installed
+# as the command of the same name.
+tool="${1}"
+if is_tool "${tool}"; then
+  cmd="$(tool_command "${tool}")"
 else
-  package="${1}"
-  cmd="${1}"
-  shift
+  cmd="${tool}"
 fi
 
-install "${package}"
-configure "${package}"
+install "${tool}" "${cmd}"
+configure "${tool}"

@@ -1,0 +1,44 @@
+# The Tool list: every Tool the Installer sets up, in the order it runs them.
+# install.sh and bin/dotfiles read it through bin/tool_list.sh.
+#
+# One Tool per line, in four columns separated by spaces. A line that starts
+# with # is a comment.
+#
+#   name     the Tool, which is also its directory in the Checkout when it
+#            has an Install step or a Configure step of its own
+#   command  the command that shows the Tool is installed, or - for a Tool
+#            with no Install step
+#   mode     the Install mode that includes the Tool: minimal for both Install
+#            modes, full for Full mode only
+#   needs    the Tools it needs, separated by spaces, or - for none. Each must
+#            be listed above the Tool, so that the Installer runs it first.
+#
+# omz is a zsh function, never a command on PATH, so the Installer runs omz's
+# Install step every time, and that step looks for oh-my-zsh itself.
+#
+# Two needs are not commands the Tool runs: fzf's Configure step links into
+# the directory omz's Install step creates, and delta's config names a theme
+# from the cache bat's Configure step builds. vim needs curl and git only in
+# Full mode, where its Configure step fetches pathogen and the plugins.
+# neovim needs none: its Install step is the OS package, and its Configure
+# step only links its config.
+
+# name      command     mode     needs
+curl        curl        minimal  -
+less        less        minimal  -
+git         git         minimal  -
+gpg         gpg         minimal  -
+vim         vim         minimal  curl git
+zsh         zsh         minimal  -
+omz         omz         minimal  curl git zsh
+getRelease  getRelease  minimal  curl
+bat         bat         minimal  getRelease
+fd          fd          minimal  getRelease
+fzf         fzf         minimal  getRelease omz
+ripgrep     rg          minimal  getRelease
+delta       delta       minimal  getRelease bat
+jq          jq          minimal  -
+agents      -           minimal  jq
+neovim      nvim        full     -
+tmux        tmux        full     git
+just        just        full     getRelease

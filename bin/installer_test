@@ -5,11 +5,12 @@
 #   bin/installer_test
 #
 # Every check runs in a stand-in Checkout under a throwaway directory, with
-# HOME there too. install.sh is checked with a bin/dotfiles that only records
-# the Tools it is run for. bin/dotfiles is checked with stand-in Tools that
-# record their Install step and Configure step, a PATH that holds only the
-# commands a check names, and a stand-in for $elevate that records each
-# package manager command instead of running it. Needs git.
+# HOME there too and a Tool list of stand-in Tools. install.sh is checked with
+# a bin/dotfiles that only records the Tools it is run for. bin/dotfiles is
+# checked with stand-in Tools that record their Install step and Configure
+# step, a PATH that holds only the commands a check names, and a stand-in for
+# $elevate that records each package manager command instead of running it.
+# Needs git.
 
 set -euo pipefail
 
@@ -44,13 +45,16 @@ home="${work}/home"
 state="${home}/.local/state/dotfiles/installed"
 tool_log="${work}/tools.log"
 
-# new_checkout NAME makes a stand-in Checkout with one commit and prints its
-# path. It holds this Checkout's install.sh, and a bin/dotfiles that records
-# each Tool it is run for with the Checkout and Install mode it was given.
+# new_checkout NAME LIST makes a stand-in Checkout with one commit and prints
+# its path. It holds this Checkout's install.sh, LIST as its Tool list, and a
+# bin/dotfiles that records each Tool it is run for with the Checkout and
+# Install mode it was given.
 new_checkout() {
   local checkout="${work}/${1}"
   mkdir -p "${checkout}/bin"
-  cp "${repo}/install.sh" "${checkout}/install.sh"
+  cp "${repo}/install.sh" "${checkout}/"
+  cp "${2}" "${checkout}/tools.list"
+  cp "${repo}/bin/tool_list.sh" "${checkout}/bin/"
   cat > "${checkout}/bin/dotfiles" <<'EOF'
 #!/usr/bin/env bash
 echo "${1} location=${DOTFILES_LOCATION} mode=${INSTALL_MODE}" >> "${TOOL_LOG}"
@@ -96,16 +100,75 @@ check_run() {
   fi
 }
 
-minimal_tools=(curl less git gpg vim zsh omz getRelease bat fd fzf ripgrep delta jq agents)
-full_tools=("${minimal_tools[@]}" neovim tmux just)
+# check_refused NAME REASON passes when the last run_installer failed, printed
+# REASON, ran no Tool and left HOME empty
+check_refused() {
+  local name="${1}" reason="${2}"
+  if [ "${status}" -eq 0 ]; then
+    fail "${name}: exit status 0: $(cat "${work}/out")"
+  elif ! grep -qF -- "${reason}" "${work}/out"; then
+    fail "${name}: did not print '${reason}': $(cat "${work}/out")"
+  elif [ -e "${tool_log}" ]; then
+    fail "${name}: ran $(cat "${tool_log}")"
+  elif [ -n "$(ls -A "${home}")" ]; then
+    fail "${name}: wrote to HOME: $(ls -A "${home}")"
+  else
+    pass "${name}"
+  fi
+}
 
-checkout="$(new_checkout checkout)"
+# A Full mode Tool sits between two Minimal mode ones, so a run that follows
+# the Tool list's order differs from one that runs Full mode's Tools last
+cat > "${work}/tools.list" <<'EOF'
+# a comment, then an empty line
+
+first   first-command   minimal  -
+second  -               full     first
+third   third-command   minimal  first
+fourth  fourth-command  full     second third
+EOF
+checkout="$(new_checkout checkout "${work}/tools.list")"
 
 run_installer "${checkout}" ./install.sh
-check_run 'install.sh with no argument runs Minimal mode' "${checkout}" '' minimal "${minimal_tools[@]}"
+check_run 'install.sh with no argument runs Minimal mode' "${checkout}" '' minimal first third
 
 run_installer "${checkout}" ./install.sh full
-check_run 'install.sh full runs Full mode' "${checkout}" full full "${full_tools[@]}"
+check_run 'install.sh full runs Full mode' "${checkout}" full full first second third fourth
+
+# The Tool list this Checkout tracks, read here without bin/tool_list.sh
+own="$(new_checkout own "${repo}/tools.list")"
+mapfile -t own_minimal < <(awk '!/^#/ && $3 == "minimal" { print $1 }' "${repo}/tools.list")
+mapfile -t own_full < <(awk '!/^#/ && NF { print $1 }' "${repo}/tools.list")
+run_installer "${own}" ./install.sh
+check_run "install.sh runs the Minimal mode Tools of the Checkout's own Tool list" "${own}" '' minimal "${own_minimal[@]}"
+run_installer "${own}" ./install.sh full
+check_run "install.sh full runs every Tool of the Checkout's own Tool list" "${own}" full full "${own_full[@]}"
+
+# refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
+# of LINEs with REASON before it runs a Tool
+refuse_list() {
+  local name="${1}" reason="${2}"
+  shift 2
+  printf '%s\n' "$@" > "${checkout}/tools.list"
+  run_installer "${checkout}" ./install.sh full
+  check_refused "${name}" "${reason}"
+}
+refuse_list 'install.sh refuses a Tool list with a column missing' \
+  'tools.list line 2: a Tool needs four columns' \
+  'first first-command minimal -' 'second second-command full'
+refuse_list 'install.sh refuses a Tool list that names a Tool twice' \
+  'tools.list line 2: first is listed twice' \
+  'first first-command minimal -' 'first other-command full -'
+refuse_list 'install.sh refuses a Tool list with an unknown Install mode' \
+  'tools.list line 1: first has the mode ful, which is not minimal or full' \
+  'first first-command ful -'
+refuse_list 'install.sh refuses a Tool list where a Tool needs one that is not listed above it' \
+  'tools.list line 1: first needs second, which is not a Tool listed above it' \
+  'first first-command minimal second' 'second second-command minimal -'
+rm "${checkout}/tools.list"
+run_installer "${checkout}" ./install.sh full
+check_refused 'install.sh refuses to run without a Tool list' "cannot read the Tool list ${checkout}/tools.list"
+cp "${work}/tools.list" "${checkout}/tools.list"
 
 ###
 # bin/dotfiles
@@ -117,7 +180,14 @@ elevate_log="${work}/elevate.log"
 bash_path="$(command -v bash)"
 
 mkdir -p "${runner}/bin"
-cp "${repo}/bin/dotfiles" "${runner}/bin/dotfiles"
+cp "${repo}/bin/dotfiles" "${repo}/bin/tool_list.sh" "${runner}/bin/"
+# Each stand-in Tool's command differs from its name, as ripgrep's rg does
+cat > "${runner}/tools.list" <<'EOF'
+present    present-command   minimal  -
+scripted   scripted-command  minimal  -
+packaged   packaged-command  minimal  -
+unstepped  -                 minimal  -
+EOF
 
 # $elevate prefixes every package manager command, so this stand-in records
 # each one and runs none
@@ -179,7 +249,7 @@ check_tool() {
 }
 
 new_tool present install configure
-run_tool present present
+run_tool present present-command
 check_tool 'bin/dotfiles only configures a Tool whose command is on the machine' \
   $'🟢 present is already installed\n🔵 Configuring present' 'present configure' ''
 
@@ -187,6 +257,12 @@ new_tool scripted install configure
 run_tool scripted
 check_tool "bin/dotfiles runs a missing Tool's own Install step, then its Configure step" \
   $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
+
+# Its command is -, so nothing can show that it is installed
+new_tool unstepped install configure
+run_tool unstepped
+check_tool 'bin/dotfiles only configures a Tool that has no command' \
+  '🔵 Configuring unstepped' 'unstepped configure' ''
 
 new_tool packaged configure
 # Without the frontend, a debconf question waits on the terminal for an answer

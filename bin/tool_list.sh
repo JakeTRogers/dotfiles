@@ -1,0 +1,82 @@
+# shellcheck shell=bash
+# The reader of the Tool list, tools.list at the top of the Checkout, which
+# names every Tool the Installer sets up. install.sh and bin/dotfiles source
+# this file, call read_tool_list once, and then ask about Tools by name. It
+# uses only bash builtins, so it works on a machine with nothing installed.
+
+# The Tools in the order the Tool list names them, then each Tool's command
+# and Install mode by its name
+declare -ga _tool_names=()
+declare -gA _tool_command=() _tool_mode=()
+
+# read_tool_list FILE reads the Tool list from FILE, which tools.list itself
+# describes. The functions below answer from what it read. When it cannot use
+# the list, it prints the reason and returns 1.
+read_tool_list() {
+  local file="${1}" line=0 name command mode needs need problem
+  local -a needed
+
+  _tool_names=()
+  _tool_command=()
+  _tool_mode=()
+  if [[ ! -f "${file}" || ! -r "${file}" ]]; then
+    echo "🔴 cannot read the Tool list ${file}" >&2
+    return 1
+  fi
+  while read -r name command mode needs || [[ -n "${name}" ]]; do
+    line=$((line + 1))
+    if [[ -z "${name}" || "${name}" == '#'* ]]; then
+      continue
+    fi
+    problem=''
+    read -r -a needed <<< "${needs}"
+    if [[ -z "${needs}" ]]; then
+      problem='a Tool needs four columns: name, command, mode and needs'
+    elif [[ -n "${_tool_mode[${name}]:-}" ]]; then
+      problem="${name} is listed twice"
+    elif [[ "${mode}" != minimal && "${mode}" != full ]]; then
+      problem="${name} has the mode ${mode}, which is not minimal or full"
+    elif [[ "${needs}" != - ]]; then
+      for need in "${needed[@]}"; do
+        if [[ -z "${_tool_mode[${need}]:-}" ]]; then
+          problem="${name} needs ${need}, which is not a Tool listed above it"
+          break
+        fi
+      done
+    fi
+    if [[ -n "${problem}" ]]; then
+      echo "🔴 ${file} line ${line}: ${problem}" >&2
+      return 1
+    fi
+    if [[ "${command}" == - ]]; then
+      command=''
+    fi
+    _tool_names+=("${name}")
+    _tool_command[${name}]="${command}"
+    _tool_mode[${name}]="${mode}"
+  done < "${file}"
+}
+
+# list_tools [MODE] prints the Tools that the Install mode MODE, minimal or
+# full, includes, or every Tool without MODE: one per line, in the order the
+# Installer runs them
+list_tools() {
+  local mode="${1:-full}" name
+
+  for name in "${_tool_names[@]}"; do
+    if [[ "${mode}" == full || "${_tool_mode[${name}]}" == minimal ]]; then
+      printf '%s\n' "${name}"
+    fi
+  done
+}
+
+# is_tool NAME succeeds when the Tool list names the Tool NAME
+is_tool() {
+  [[ -n "${_tool_mode[${1}]:-}" ]]
+}
+
+# tool_command NAME prints the command that shows the Tool NAME is installed,
+# or an empty line for a Tool with no Install step
+tool_command() {
+  printf '%s\n' "${_tool_command[${1}]}"
+}

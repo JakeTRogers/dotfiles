@@ -11,7 +11,8 @@ name on the command line; key bindings are listed to be pressed, not inserted.
 
 Inside the picker: `ALT-A` folds in the ~330 aliases oh-my-zsh plugins provide, which are
 hidden by default so they do not bury this config's own entries. `SHIFT-↑/↓` scrolls the
-preview, `CTRL-/` resizes it, `CTRL-Y` copies the name.
+preview, `CTRL-/` resizes it, and `CTRL-Y` copies the name where `wl-copy` or `xclip` is
+installed: the picker lists that key only then.
 
 This replaces the binding list fzf-git installs on the same chord, which showed only the
 `CTRL-G` chords in a one-shot `zle -M` message area with no search and no detail. The other

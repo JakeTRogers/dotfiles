@@ -13,6 +13,8 @@ alias grepify=' tr -s "\n" "|" | sed "s/|$//"'
 alias h='history'
 # IPv4 address per interface, loopback excluded, as a table
 alias ip4="command ip -o -4 a | grep -v ': lo' | sed 's/[0-9]\+\:\s*//;s/\// \//' | column -t"
+# kubectl
+alias k=kubectl
 # List all, long, with type indicators
 alias l='ls -alF'
 # List all, long

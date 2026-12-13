@@ -9,7 +9,7 @@ here — plus the tmux bindings from `tmux/tmux.conf` and its plugins — with a
 showing full help for whichever entry is highlighted. Selecting a function or alias puts its
 name on the command line; key bindings are listed to be pressed, not inserted.
 
-Inside the picker: `ALT-A` folds in the ~330 aliases oh-my-zsh plugins provide, which are
+Inside the picker: `ALT-A` folds in the ~230 aliases oh-my-zsh plugins provide, which are
 hidden by default so they do not bury this config's own entries. `SHIFT-↑/↓` scrolls the
 preview, `CTRL-/` resizes it, and `CTRL-Y` copies the name where `wl-copy` or `xclip` is
 installed: the picker lists that key only then.
@@ -146,7 +146,7 @@ order. Its commit-first picker (no file arguments) remains newest-first.
 Mixed standard Git Tab completions and branch/tag lists keep their existing
 behavior. Rebase execution order is unchanged.
 
-Generated/vendored completions: `_bat`, `_fd`, `_just`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
+Generated/vendored completions: `_bat`, `_fd`, `_just`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`), `_gh` (from `gh completion -s zsh`), `_kubectl` (from `kubectl completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
 
 #### `scripts/`
 

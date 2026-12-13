@@ -81,6 +81,11 @@ expect "zshrc has the ssh-agent plugin use the agent it finds and add no key at 
 expect "zshrc leaves the wd plugin to the wd function" '0' \
   "$(_zshrc_signing 'print -r -- ${plugins[(Ie)wd]}')"
 
+# The gh and kubectl plugins regenerate their completions at every shell
+# start; omz/completions ships _gh and _kubectl instead.
+expect "zshrc loads neither the gh nor the kubectl plugin" '0 0' \
+  "$(_zshrc_signing 'print -r -- ${plugins[(Ie)gh]} ${plugins[(Ie)kubectl]}')"
+
 # zshrc autoloads every file in $ZSH_CUSTOM/functions and must leave its loop
 # variable out of the interactive shell. The stub oh-my-zsh.sh sets no
 # ZSH_CUSTOM, so the probe passes one that holds a single function file, and

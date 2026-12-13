@@ -32,7 +32,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
       - Patched gitstatusd that reads repos with relative worktrees, on x86_64 (see [omz/gitstatusd/](omz/gitstatusd/))
     - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)
     - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting)
-    - Built-in plugins: colored-man-pages, colorize, gh, git, gpg-agent, kubectl, ssh-agent (loaded only when there is a forwarded agent or a `~/.ssh` directory; it adds no key at shell start, so a key is added when ssh first uses it if `~/.ssh/config` sets `AddKeysToAgent yes`, or else by running `ssh-add`), tmux (loaded only when tmux is installed), wd (loaded the first time `wd` runs)
+    - Built-in plugins: colored-man-pages, colorize, git, gpg-agent, ssh-agent (loaded only when there is a forwarded agent or a `~/.ssh` directory; it adds no key at shell start, so a key is added when ssh first uses it if `~/.ssh/config` sets `AddKeysToAgent yes`, or else by running `ssh-add`), tmux (loaded only when tmux is installed), wd (loaded the first time `wd` runs)
     - Custom functions and completions (see [omz/](omz/))
 - [bat](https://github.com/sharkdp/bat) - A cat clone with syntax highlighting
   - Custom Tokyo Night theme

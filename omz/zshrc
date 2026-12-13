@@ -87,10 +87,8 @@ DISABLE_MAGIC_FUNCTIONS="true"
 plugins=(
   colored-man-pages
   colorize
-  gh
   git
   gpg-agent
-  kubectl
   ssh-agent
   tmux
   fzf-tab
@@ -102,6 +100,9 @@ plugins=(
 (( $+commands[tmux] )) || plugins=("${(@)plugins:#tmux}")
 # Oh My Zsh's wd plugin is not in the list: it runs its whole script at every
 # shell start. The wd function in omz/functions loads it the first time it runs.
+# Nor are its gh and kubectl plugins, which regenerate their completions at
+# every shell start: omz/completions ships _gh and _kubectl, and aliases.zsh
+# keeps the one kubectl alias in use, k.
 
 # Keep dedicated commit-history and Dependabot pull request completions
 # newest-first when filtering.

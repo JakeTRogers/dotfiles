@@ -13,7 +13,7 @@ This directory builds gitstatusd with a one-line patch that accepts `extensions.
 | `build.sh`                | Builds `gitstatusd-linux-x86_64` in podman or docker                             |
 | `test.sh`                 | Checks that a binary reads a repo and a worktree that use relative paths         |
 
-The binary is never committed. The [gitstatusd workflow](../../.github/workflows/gitstatusd.yml) builds it and attaches it to a GitHub release, and the omz Configure step downloads it to `~/.local/share/gitstatusd/<version>/gitstatusd` after checking it against `release_sha256`. `zshrc` sets `GITSTATUS_DAEMON` to that file only when `<version>` matches the gitstatus that powerlevel10k bundles, because powerlevel10k refuses a gitstatusd of any other version. Otherwise the prompt uses powerlevel10k's own gitstatusd.
+The binary is never committed. The [gitstatusd workflow](../../.github/workflows/gitstatusd.yml) builds it and attaches it to a GitHub release, and the omz Configure step downloads it to `~/.local/share/gitstatusd/<version>/gitstatusd` after checking it against `release_sha256`. `zshrc` sets `GITSTATUS_DAEMON` to that file only when `<version>` matches the gitstatus that powerlevel10k bundles, because powerlevel10k refuses a gitstatusd of any other version. Otherwise the prompt uses powerlevel10k's own gitstatusd, which the Configure step fetches only then.
 
 ## Build and test locally
 

@@ -9,9 +9,14 @@
 # directory, a stand-in for $elevate that records each command instead of
 # running it, and stand-ins first on PATH for the programs that would write
 # outside HOME. Needs cmp from diffutils, stat and touch from GNU coreutils,
-# and zsh, which runs the omz Configure step.
+# git, and zsh, which runs the omz Configure step.
 
 set -euo pipefail
+
+# A git hook runs with GIT_DIR, GIT_INDEX_FILE and the like set for the repo
+# being committed to. Drop them, or every git command below acts on that repo.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="${here%/*}"
@@ -19,6 +24,14 @@ repo="${here%/*}"
 work="$(mktemp -d)"
 trap 'rm -rf -- "${work}"' EXIT
 work="$(cd "${work}" && pwd -P)"
+
+# Isolate git from the caller's config, hooks and templates, and let it read
+# local repositories only, so no check can reach the network
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig" GIT_ALLOW_PROTOCOL=file
+git config --global user.name test
+git config --global user.email test@example.invalid
+git config --global init.defaultBranch main
+git config --global commit.gpgsign false
 
 failures=0
 fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
@@ -451,6 +464,111 @@ else
     fail "omz kept a dangling link into the Checkout: $(ls -l "${link_dirs[@]}")"
   fi
 fi
+
+###
+# omz: the gitstatusd it fetches
+###
+# powerlevel10k is pinned to a fixture whose gitstatus/install records that it
+# ran, in place of downloading powerlevel10k's own gitstatusd, and whose
+# build.info names gitstatus v1.5.5. A stand-in curl hands out a stand-in
+# patched gitstatusd, or fails while ${work}/curl.fails exists.
+p10k_fixture="${work}/p10k"
+git init -q --template= "${p10k_fixture}"
+mkdir "${p10k_fixture}/gitstatus"
+cat > "${p10k_fixture}/gitstatus/install" <<EOF
+#!/bin/sh
+echo "gitstatus/install \$*" >> "${command_log}"
+EOF
+chmod +x "${p10k_fixture}/gitstatus/install"
+echo 'gitstatus_version="v1.5.5"' > "${p10k_fixture}/gitstatus/build.info"
+git -C "${p10k_fixture}" add .
+git -C "${p10k_fixture}" commit -q -m powerlevel10k
+mkdir -p "${omz_checkout}/bin"
+cp "${repo}/bin/pin_checkout" "${omz_checkout}/bin/"
+echo "powerlevel10k ${p10k_fixture} $(git -C "${p10k_fixture}" rev-parse HEAD)" > "${omz_checkout}/omz/pins"
+
+echo 'a stand-in patched gitstatusd' > "${work}/gitstatusd"
+patched_sha256="$(sha256sum "${work}/gitstatusd")"
+patched_sha256="${patched_sha256%% *}"
+cat > "${bin}/curl" <<EOF
+#!/bin/sh
+echo "curl \$*" >> "${command_log}"
+[ ! -e "${work}/curl.fails" ] || exit 22
+while [ "\$#" -gt 1 ]; do
+  if [ "\$1" = -o ]; then
+    cp "${work}/gitstatusd" "\$2"
+    exit 0
+  fi
+  shift
+done
+exit 2
+EOF
+chmod +x "${bin}/curl"
+
+# pin_release TAG pins the patched gitstatusd release TAG, or none when TAG is
+# empty, in the stand-in Checkout
+pin_release() {
+  printf "release_repo='example/dotfiles'\nrelease_tag='%s'\nrelease_sha256='%s'\n" "${1}" "${patched_sha256}" \
+    > "${omz_checkout}/omz/gitstatusd/gitstatusd.env"
+}
+
+# check_gitstatus NAME FETCHED passes when the last Configure step exited 0
+# and ran powerlevel10k's gitstatus/install when FETCHED is yes, or did not
+# when it is no
+check_gitstatus() {
+  local name="${1}" fetched="${2}" ran=no
+  if grep -q '^gitstatus/install' "${command_log}" 2> /dev/null; then
+    ran=yes
+  fi
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "${ran}" != "${fetched}" ]; then
+    fail "${name}: ran gitstatus/install: ${ran}: $(cat "${work}/out")"
+  else
+    pass "${name}"
+  fi
+}
+
+patched="${home}/.local/share/gitstatusd/v1.5.5/gitstatusd"
+pin_release gitstatusd-v1.5.5-1
+new_home
+checkout="${omz_checkout}" configure omz
+check_gitstatus "omz fetches no gitstatusd of powerlevel10k's own where the patched one installs" no
+if cmp -s "${work}/gitstatusd" "${patched}"; then
+  pass 'omz installs the patched gitstatusd that matches powerlevel10k'
+else
+  fail "omz did not install the patched gitstatusd at ${patched}: $(cat "${work}/out")"
+fi
+checkout="${omz_checkout}" configure omz
+check_gitstatus 'omz fetches no gitstatusd on a Re-run with the patched one installed' no
+
+# Each case in which the prompt uses powerlevel10k's own gitstatusd fetches
+# it, when this run brought powerlevel10k to its pin
+touch "${work}/curl.fails"
+new_home
+checkout="${omz_checkout}" configure omz
+check_gitstatus "omz fetches powerlevel10k's own gitstatusd when the patched one fails to download" yes
+rm -f -- "${work}/curl.fails"
+
+pin_release gitstatusd-v1.5.4-1
+new_home
+checkout="${omz_checkout}" configure omz
+check_gitstatus "omz fetches powerlevel10k's own gitstatusd when the patched one is another version" yes
+checkout="${omz_checkout}" configure omz
+check_gitstatus "omz fetches no gitstatusd on a Re-run that leaves powerlevel10k where it was" no
+
+pin_release ''
+new_home
+checkout="${omz_checkout}" configure omz
+check_gitstatus "omz fetches powerlevel10k's own gitstatusd when no patched release is pinned" yes
+
+pin_release gitstatusd-v1.5.5-1
+printf '#!/bin/sh\necho aarch64\n' > "${bin}/uname"
+chmod +x "${bin}/uname"
+new_home
+checkout="${omz_checkout}" configure omz
+check_gitstatus "omz fetches powerlevel10k's own gitstatusd on a machine that is not x86_64" yes
+rm -f -- "${bin}/uname" "${bin}/curl"
 
 ###
 # bat: a ~/.config/bat that is already there

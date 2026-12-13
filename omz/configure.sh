@@ -10,6 +10,7 @@ zsh_custom="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
 # risk from a compromised upstream branch. `just pins` lists the pins that are
 # behind. Oh My Zsh's own line is the Install step's.
 p10k_dir="${zsh_custom}/themes/powerlevel10k"
+p10k_moved=false
 while read -r name url commit; do
   case "${name}" in
     ohmyzsh) continue ;;
@@ -20,18 +21,16 @@ while read -r name url commit; do
   "${DOTFILES_LOCATION}/bin/pin_checkout" "${url}" "${commit}" "${pin_dir}"
   [[ "${before}" != "${commit}" ]] || continue
   echo "🟢 ${name} is now at its pin, ${commit[1,7]}"
-  # powerlevel10k names the gitstatusd it needs, with its sha256, in its own
-  # gitstatus/install.info. Fetch that one now, so the first prompt does not
-  # have to; gitstatus/install leaves a gitstatusd that is already there
-  # alone. The pin file is on stdin, which it must not read.
   if [[ "${name}" == powerlevel10k ]]; then
-    "${pin_dir}/gitstatus/install" < /dev/null
+    p10k_moved=true
   fi
 done < "${DOTFILES_LOCATION}/omz/pins"
 
 # patched gitstatusd: powerlevel10k's own gitstatusd cannot read repos with
 # relative worktrees. zshrc points powerlevel10k at this copy when its
 # version matches the gitstatus powerlevel10k bundles. See omz/gitstatusd/README.md.
+# Each case that leaves the prompt with powerlevel10k's own sets p10k_own.
+p10k_own=true
 source "${DOTFILES_LOCATION}/omz/gitstatusd/gitstatusd.env"
 # empty when powerlevel10k has no build.info, which the version check below reports
 p10k_gitstatus_version="$( (. "${p10k_dir}/gitstatus/build.info" && print -r -- "${gitstatus_version:-}") 2> /dev/null || true)"
@@ -45,6 +44,7 @@ elif [[ "${gitstatusd_version}" != "${p10k_gitstatus_version}" ]]; then
   echo "⚠️ patched gitstatusd ${release_tag} does not match powerlevel10k's gitstatus ${p10k_gitstatus_version:-(unknown)}, so the prompt uses powerlevel10k's own gitstatusd"
 elif [[ -x "${gitstatusd_path}" ]] && echo "${release_sha256}  ${gitstatusd_path}" | sha256sum --check --status 2> /dev/null; then
   echo "🟢 patched gitstatusd ${release_tag} is already installed"
+  p10k_own=false
 else
   echo "Installing patched gitstatusd ${release_tag}"
   gitstatusd_download="$(mktemp)"
@@ -53,10 +53,21 @@ else
     echo "${release_sha256}  ${gitstatusd_download}" | sha256sum --check --status 2> /dev/null; then
     mkdir -p "${gitstatusd_path:h}"
     install -m 755 "${gitstatusd_download}" "${gitstatusd_path}"
+    p10k_own=false
   else
     echo "⚠️ patched gitstatusd ${release_tag} failed to download or verify, so the prompt uses powerlevel10k's own gitstatusd"
   fi
   rm -f "${gitstatusd_download}"
+fi
+
+# powerlevel10k names the gitstatusd it needs, with its sha256, in its own
+# gitstatus/install.info. When the prompt uses that one, fetch it once this run
+# brought powerlevel10k to a new commit, so the first prompt does not have to;
+# gitstatus/install leaves a gitstatusd that is already there alone. When the
+# patched one is installed the prompt never runs powerlevel10k's own, so it is
+# not fetched.
+if [[ "${p10k_moved}" == true && "${p10k_own}" == true ]]; then
+  "${p10k_dir}/gitstatus/install"
 fi
 
 ln -sf "${DOTFILES_LOCATION}/omz/aliases.zsh" "${zsh_custom}/aliases.zsh"

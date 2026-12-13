@@ -45,7 +45,7 @@ expect "gwtland succeeds and leaves the shell in the start branch's worktree" "r
 expect "gwtland rebases onto the start branch and fast-forwards it, keeping the fixup!" \
   'fixup! W1|W1|C2|C1' "$(_gwl_log main)"
 expect "gwtland updates the files of the worktree the start branch is checked out in" \
-  $'W1\nfixup! W1' "$(<"$gwl/w")"
+  $'W1\nfixup! W1' "$(cat -- "$gwl/w")"
 expect "gwtland removes the worktree and deletes its branch" ' ' "$(_gwl_kept)"
 expect "gwtland says the landed commits need gresign" 1 \
   "$(print -r -- "$gwl_out" | grep -c '^⚠️ main has 2 new unsigned commits: the maintainer must run gresign before pushing it')"
@@ -173,7 +173,7 @@ expect "gwtland fails when the fast-forward would overwrite files" 1 "$gwl_rc"
 expect "gwtland says the fast-forward failed and the worktree is kept" 1 \
   "$(print -r -- "$gwl_out" | grep -c "could not fast-forward main in $gwl .*the worktree is kept")"
 expect "gwtland keeps the worktree, its branch and the files in the way" 'dir branch mine' \
-  "$(_gwl_kept) $(<"$gwl/w")"
+  "$(_gwl_kept) $(cat -- "$gwl/w")"
 rm -f -- "$gwl/w"
 gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
 expect "gwtland lands once the files in the way are gone" "0  " "$gwl_rc $(_gwl_kept)"

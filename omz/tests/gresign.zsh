@@ -214,7 +214,7 @@ expect "gresign folds the fixup into its older target" 'C2 reworded|C3|C4|C5|C6|
 expect "gresign signs from the older fixup target on" 'G G G G G G' \
   "$(_gresign_sigs "$resign_base..HEAD")"
 expect "gresign keeps uncommitted changes through the fixup probe" $'1\n2\n3\ndirty' \
-  "$(<"$sandbox/w/f")"
+  "$(cat -- "$sandbox/w/f")"
 expect "gresign's fixup probe leaves no stash behind" '' \
   "$(git -C "$sandbox/w" stash list)"
 _fixture_git -C "$sandbox/w" checkout -q -- f

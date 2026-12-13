@@ -58,6 +58,7 @@ as a shell function in `omz/*.zsh` or `fzf/*.zsh` instead of `functions/`.
 - **`aliases.zsh`** - Shell aliases, symlinked to `$ZSH_CUSTOM/aliases.zsh`
 - **`install.sh`** - The omz Install step, which brings Oh My Zsh to its pin in place of running Oh My Zsh's own installer
 - **`configure.sh`** - The omz Configure step, which brings powerlevel10k and the plugins to their pins, installs the patched gitstatusd (see [`gitstatusd/`](#gitstatusd)), and links `zshrc`, `p10k.zsh`, `variables.zsh`, `aliases.zsh`, `functions/`, the completions and the scripts
+- **`configure_test.sh`** - The checks of that Configure step, which `bin/configure_test omz` runs in a throwaway home directory
 
 ### Directories
 

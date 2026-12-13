@@ -1,9 +1,11 @@
 # shellcheck shell=bash
-# What the bash checks share: agents/test.sh, bin/configure_test,
-# bin/installer_test and bin/pins_test source this file first, and end with
-# finish_checks. It runs the checks apart from the caller's terminal and
-# environment, keeps git off the caller's config and off the network, and gives
-# the checks:
+# What the bash checks share. agents/test.sh, bin/installer_test, bin/pins_test
+# and bin/configure_test source this file first, and so does each
+# <tool>/configure_test.sh that bin/configure_test runs, through
+# bin/configure_harness.sh. Each script of checks ends with finish_checks.
+#
+# This file runs the checks apart from the caller's terminal and environment,
+# keeps git off the caller's config and off the network, and gives the checks:
 #
 #   ${work}      a throwaway directory, deleted when the script exits
 #   pass NAME    reports a check that passed
@@ -17,7 +19,8 @@
 # - an interactive zsh exports colour variables, which pprint prints
 # - a program can ask a question on /dev/tty, whatever its stdin is. setsid,
 #   which macOS lacks, leaves no terminal to ask on.
-# Ctrl-C reaches only this first run, which passes it on to the checks.
+# Ctrl-C reaches only this first run, which passes it on to the checks. A script
+# that isolated checks run, as bin/configure_test does, is not started again.
 if [ -z "${CHECKS_ISOLATED-}" ]; then
   isolated=(env -i CHECKS_ISOLATED=1 HOME="${HOME}" PATH="${PATH}" TERM=dumb)
   for name in LANG LC_ALL TMPDIR; do

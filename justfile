@@ -48,9 +48,9 @@ test *files:
 test-agents:
     agents/test.sh
 
-# Run the Configure step checks, which change nothing on this machine
-test-configure:
-    bin/configure_test
+# Run the Configure step checks, which change nothing on this machine, for every Tool or only the ones named
+test-configure *tools:
+    bin/configure_test {{ tools }}
 
 # Run the plugin pin checks, which use local fixture repositories and no network
 test-pins:

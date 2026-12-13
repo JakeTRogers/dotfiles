@@ -103,13 +103,17 @@ repos:
         files: ^(install\.sh|tools\.list|bin/(dotfiles|tool_list\.sh|machine_choices\.sh|installer_test|test_harness\.sh))$
       - id: configure-test
         name: Configure step checks
-        # shellcheck only reads a configure.sh. This runs the Configure steps
-        # named below against a throwaway HOME that already holds files, with
-        # a stand-in for $elevate, so nothing on the machine changes.
+        # shellcheck only reads a configure.sh. This runs the Configure step
+        # of each Tool with a changed file below through the checks in its
+        # <tool>/configure_test.sh, against a throwaway HOME that already
+        # holds files, with a stand-in for $elevate, so nothing on the machine
+        # changes. A change to one of the files in bin/ runs every Tool's
+        # checks, and a Tool with no checks passes.
         language: system
         entry: bin/configure_test
-        pass_filenames: false
-        files: ^((zsh|omz|bat|gpg|getRelease|vim|tmux)/configure\.sh|bin/(configure_test|test_harness\.sh))$
+        # One run with every file: it picks the Tools itself, each once
+        require_serial: true
+        files: ^([^/]+/configure(_test)?\.sh|bin/(configure_test|configure_harness\.sh|test_harness\.sh))$
       - id: agents-test
         name: agents Tool checks
         # Pipes Claude Code's JSON into the agents Tool's hooks in throwaway
@@ -135,8 +139,9 @@ repos:
         # has other meanings too, as in a test's setup or a variable list, so
         # those stay a call for review. devcontainer.json and .devcontainer
         # are file names, so they are allowed. vim/ and neovim/ are left out but
-        # for their Configure steps, since this was not checked against the rest.
+        # for their Configure steps and the checks of those, since this was not
+        # checked against the rest.
         language: pygrep
         entry: 'setup complete|SETUP|bootstrap is|\bdev container|(?<!\.)\bdevcontainer\b(?!\.json)|the host''s|dotfiles repo path|Update with:'
         types: [ text ]
-        exclude: ^(CHANGELOG\.md|GLOSSARY\.md|\.pre-commit-config\.yaml|fzf/fzf-git\.sh|omz/completions/.*|omz/p10k\.zsh|(vim|neovim)/(?!configure\.sh$).*)$
+        exclude: ^(CHANGELOG\.md|GLOSSARY\.md|\.pre-commit-config\.yaml|fzf/fzf-git\.sh|omz/completions/.*|omz/p10k\.zsh|(vim|neovim)/(?!configure(_test)?\.sh$).*)$

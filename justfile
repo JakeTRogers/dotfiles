@@ -20,6 +20,10 @@ test *files:
 test-agents:
     agents/test.sh
 
+# Run the Configure step checks, which change nothing on this machine
+test-configure:
+    bin/configure_test
+
 # Run the plugin pin checks, which use local fixture repositories and no network
 test-pins:
     bin/pins_test

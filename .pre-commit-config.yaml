@@ -71,6 +71,15 @@ repos:
         entry: bin/installer_test
         pass_filenames: false
         files: ^(install\.sh|tools\.list|bin/(dotfiles|tool_list\.sh|machine_choices\.sh|installer_test))$
+      - id: configure-test
+        name: Configure step checks
+        # shellcheck only reads a configure.sh. This runs the Configure steps
+        # named below against a throwaway HOME that already holds files, with
+        # a stand-in for $elevate, so nothing on the machine changes.
+        language: system
+        entry: bin/configure_test
+        pass_filenames: false
+        files: ^(zsh/configure\.sh|bin/configure_test)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

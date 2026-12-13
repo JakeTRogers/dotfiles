@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Check the Configure steps of Tools without changing the machine: what each
+# one writes, and what it leaves alone, in a home directory that already holds
+# files.
+#
+#   bin/configure_test
+#
+# Every check runs a Tool's own configure.sh with HOME in a throwaway
+# directory and a stand-in for $elevate that records each command instead of
+# running it. Needs cmp from diffutils, and stat and touch from GNU coreutils.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="${here%/*}"
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "${work}"' EXIT
+work="$(cd "${work}" && pwd -P)"
+
+failures=0
+fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
+pass() { echo "🟢 ${1}"; }
+
+home="${work}/home"
+elevate_log="${work}/elevate.log"
+
+# $elevate prefixes every command a Configure step runs as root, so this
+# stand-in records each one and runs none
+cat > "${work}/elevate" <<EOF
+#!/bin/sh
+echo "\$*" >> "${elevate_log}"
+EOF
+chmod +x "${work}/elevate"
+
+# new_home empties HOME, as on a machine the Installer has never run on
+new_home() {
+  rm -rf -- "${home}"
+  mkdir "${home}"
+}
+
+# configure TOOL runs the Configure step of TOOL from the Tool's directory, as
+# bin/dotfiles does, in HOME as it is. Its output goes to ${work}/out and its
+# exit status to ${status}.
+configure() {
+  rm -f -- "${elevate_log}"
+  status=0
+  (
+    cd "${repo}/${1}" &&
+      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME HOME="${home}" DOTFILES_LOCATION="${repo}" INSTALL_MODE='' \
+        elevate="${work}/elevate" ./configure.sh
+  ) > "${work}/out" 2>&1 || status=$?
+}
+
+# check_file NAME FILE LINE... passes when the last Configure step exited 0
+# and FILE holds exactly LINEs
+check_file() {
+  local name="${1}" file="${2}"
+  shift 2
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif ! printf '%s\n' "$@" | cmp -s - "${file}"; then
+    fail "${name}: ${file} holds $(cat "${file}" 2>&1)"
+  else
+    pass "${name}"
+  fi
+}
+
+# check_kept NAME FILE WARNING passes when the last Configure step exited 0,
+# left FILE as its copy in ${work}/before holds it, and printed a ⚠️ line
+# that holds WARNING
+check_kept() {
+  local name="${1}" file="${2}" warning="${3}"
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif ! cmp -s "${work}/before" "${file}"; then
+    fail "${name}: ${file} now holds $(cat "${file}" 2>&1)"
+  elif ! grep '^⚠️ ' "${work}/out" | grep -qF -- "${warning}"; then
+    fail "${name}: no ⚠️ line holds '${warning}': $(cat "${work}/out")"
+  else
+    pass "${name}"
+  fi
+}
+
+###
+# zsh: the hand-off to zsh, in a marked block of ~/.profile
+###
+profile="${home}/.profile"
+handoff_start='# >>> dotfiles zsh >>>'
+handoff_end='# <<< dotfiles zsh <<<'
+
+# A machine with no ~/.profile gets one that holds the block and nothing
+# else. The checks below expect the block as this run wrote it.
+new_home
+configure zsh
+block=()
+[ ! -f "${profile}" ] || mapfile -t block < "${profile}"
+if [ "${status}" -ne 0 ]; then
+  fail "zsh failed on a machine with no ~/.profile: exit status ${status}: $(cat "${work}/out")"
+elif [ "${#block[@]}" -lt 3 ] || [ "${block[0]}" != "${handoff_start}" ] ||
+  [ "${block[${#block[@]} - 1]}" != "${handoff_end}" ] ||
+  [ "$(grep -cxF -e "${handoff_start}" -e "${handoff_end}" "${profile}")" -ne 2 ]; then
+  fail "zsh did not create ~/.profile as one marked block: $(cat "${profile}" 2>&1)"
+elif ! grep -q 'exec zsh' "${profile}"; then
+  fail "the block zsh wrote does not start zsh: $(cat "${profile}")"
+else
+  pass 'zsh creates a missing ~/.profile that holds only its marked block'
+fi
+
+# Before the block had markers, every run replaced the whole file
+new_home
+printf '%s\n' '# my own lines' 'export KEEP_ME=1' > "${profile}"
+configure zsh
+check_file 'zsh adds its block after the lines ~/.profile already holds' "${profile}" \
+  '# my own lines' 'export KEEP_ME=1' '' "${block[@]}"
+touch -d '2001-01-01 00:00:00' "${profile}"
+written="$(stat -c '%Y' "${profile}")"
+configure zsh
+check_file 'zsh writes its block once, however often it runs' "${profile}" \
+  '# my own lines' 'export KEEP_ME=1' '' "${block[@]}"
+if [ "$(stat -c '%Y' "${profile}")" = "${written}" ]; then
+  pass 'zsh does not write a ~/.profile that already holds its block'
+else
+  fail 'zsh wrote a ~/.profile that already held its block'
+fi
+
+# A Re-run brings the block to what the Checkout holds, where it stands
+new_home
+printf '%s\n' 'before=kept' "${handoff_start}" 'a line from an earlier Checkout' "${handoff_end}" 'after=kept' > "${profile}"
+configure zsh
+check_file 'zsh replaces only the lines between its markers' "${profile}" \
+  'before=kept' "${block[@]}" 'after=kept'
+
+new_home
+printf 'export KEEP_ME=1' > "${profile}"
+configure zsh
+check_file 'zsh keeps a last line that does not end in a newline' "${profile}" \
+  'export KEEP_ME=1' '' "${block[@]}"
+
+# The file is written in place, so a link stays a link and the mode stays
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${home}/own_profile"
+chmod 600 "${home}/own_profile"
+ln -s own_profile "${profile}"
+configure zsh
+check_file 'zsh writes through a ~/.profile that is a symlink' "${home}/own_profile" \
+  'export KEEP_ME=1' '' "${block[@]}"
+if [ -L "${profile}" ] && [ "$(stat -c '%a' "${home}/own_profile")" = 600 ]; then
+  pass 'zsh keeps the symlink at ~/.profile and the mode of its file'
+else
+  fail "zsh replaced the symlink at ~/.profile or changed the mode of its file: $(ls -l "${home}")"
+fi
+
+# Markers that do not pair up do not say which lines are the block's, and
+# taking every line after a start marker for the block would delete the
+# user's own
+check_unpaired() {
+  local name="${1}"
+  shift
+  new_home
+  printf '%s\n' "$@" > "${profile}"
+  cp "${profile}" "${work}/before"
+  configure zsh
+  check_kept "${name}" "${profile}" "${profile}"
+}
+check_unpaired 'zsh leaves a ~/.profile alone whose start marker has no end marker' \
+  'before=kept' "${handoff_start}" 'after=kept'
+check_unpaired 'zsh leaves a ~/.profile alone whose end marker has no start marker' \
+  'before=kept' "${handoff_end}" 'after=kept'
+check_unpaired 'zsh leaves a ~/.profile alone that holds two marked blocks' \
+  "${handoff_start}" "${handoff_end}" 'between=kept' "${handoff_start}" "${handoff_end}"
+
+# What every run wrote as the whole of ~/.profile before the block had
+# markers. A machine set up by an earlier Checkout has these lines at the top
+# of the file, and they would run before the block.
+mapfile -t unmarked <<'UNMARKED'
+# override shell assignment
+if [ -z "${NOZSH}" ] && [ $TERM = "xterm" -o $TERM = "xterm-256color" -o $TERM = "screen" ] && type zsh &> /dev/null; then
+  export SHELL=$(which zsh)
+  if [[ -o login ]]; then
+    exec zsh -l
+  else
+    exec zsh
+  fi
+fi
+UNMARKED
+new_home
+printf '%s\n' "${unmarked[@]}" > "${profile}"
+configure zsh
+check_file 'zsh replaces the unmarked lines an earlier Checkout wrote with its block' "${profile}" "${block[@]}"
+
+new_home
+printf '%s\n' "${unmarked[@]}" 'export ADDED_LATER=1' > "${profile}"
+configure zsh
+check_file 'zsh keeps the lines added after the unmarked ones' "${profile}" \
+  'export ADDED_LATER=1' '' "${block[@]}"
+
+# Only the whole of what an earlier Checkout wrote is taken for its own
+new_home
+printf '%s\n' "${unmarked[@]:0:8}" > "${profile}"
+configure zsh
+check_file 'zsh keeps unmarked lines that are not all of what an earlier Checkout wrote' "${profile}" \
+  "${unmarked[@]:0:8}" '' "${block[@]}"
+
+if [ "${failures}" -ne 0 ]; then
+  echo "🔴 ${failures} check(s) failed"
+  exit 1
+fi
+echo "🟢 all Configure step checks passed"

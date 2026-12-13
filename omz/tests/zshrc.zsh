@@ -1,4 +1,4 @@
-# covers: omz/zshrc omz/checkout_reminder.zsh
+# covers: omz/zshrc omz/checkout_reminder.zsh gpg/gpg-agent.conf
 #
 # zshrc chooses the editor from what is installed: Minimal mode has no nvim,
 # and a Rebuild of a Dev container with a Home volume leaves only vi. Start an
@@ -58,6 +58,15 @@ expect "zshrc leaves a malformed GIT_CONFIG_COUNT alone" 'x =' \
 # would move it off that pin.
 expect "zshrc keeps Oh My Zsh's update reminder off" 'disabled' \
   "$(_zshrc_signing 'zstyle -s :omz:update mode mode; print -r -- "$mode"')"
+
+# The gpg-agent plugin asks gpgconf at every start, and hooks a
+# gpg-connect-agent before every command, unless a style says whether
+# gpg-agent is the ssh agent. That is so only when gpg-agent.conf turns
+# enable-ssh-support on, which this repo's does not.
+local gpg_ssh=no
+grep -q '^[[:space:]]*enable-ssh-support' "$repo/gpg/gpg-agent.conf" && gpg_ssh=yes
+expect "zshrc tells the gpg-agent plugin what gpg-agent.conf says of ssh support" "$gpg_ssh" \
+  "$(_zshrc_signing 'zstyle -s :omz:plugins:gpg-agent ssh-support v; print -r -- "$v"')"
 
 # zshrc autoloads every file in $ZSH_CUSTOM/functions and must leave its loop
 # variable out of the interactive shell. The stub oh-my-zsh.sh sets no

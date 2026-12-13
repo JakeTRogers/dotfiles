@@ -109,6 +109,12 @@ zstyle ':fzf-tab:complete:(gciaf|gcif|ghdr|ghist):*' fzf-flags --no-sort
 zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
 zstyle ':fzf-tab:complete:git_tag_semver:argument-[12]' fzf-flags --no-sort
 
+# gpg/gpg-agent.conf leaves enable-ssh-support off, so gpg-agent is not the
+# ssh agent. Saying so saves the gpg-agent plugin asking gpgconf at every
+# start and running gpg-connect-agent before every command; it then only
+# exports GPG_TTY. A machine that turns enable-ssh-support on sets this to yes.
+zstyle ':omz:plugins:gpg-agent' ssh-support no
+
 # ssh-agent config. zstyle sets one style per call.
 zstyle :omz:plugins:ssh-agent agent-forwarding yes
 zstyle :omz:plugins:ssh-agent lifetime 12h

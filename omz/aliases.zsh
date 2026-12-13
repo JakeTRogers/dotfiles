@@ -43,6 +43,10 @@ alias sscp='scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 alias toCSV="awk 'BEGIN { OFS=\",\" } { \$1=\$1; print }'"
 
 # git stuff
+# Merge a pull request, the current branch's by default, and delete its branch (gh pr merge -d)
+alias ghm='gh pr merge -d'
+# Watch a GitHub Actions run until it finishes (gh run watch)
+alias ghrw='gh run watch'
 # ⚠ Unstage and discard changes to the given paths
 alias grsw='git restore --staged --worktree'
 

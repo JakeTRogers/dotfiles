@@ -42,6 +42,10 @@ alias sscp='scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 # Convert whitespace-separated stdin into CSV
 alias toCSV="awk 'BEGIN { OFS=\",\" } { \$1=\$1; print }'"
 
+# git stuff
+# ⚠ Unstage and discard changes to the given paths
+alias grsw='git restore --staged --worktree'
+
 # date stuff
 # Today as YYYY-MM-DD
 alias d='date +%Y-%m-%d'

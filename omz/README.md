@@ -168,6 +168,7 @@ A few commands are deliberately powerful — know what they do before running th
 - **`gpushstack`** - **force-pushes every branch in the current stack** to its upstream or to origin; each push is `--force-with-lease --force-if-includes`, so it fails rather than overwrite a commit you have not integrated, except for a branch pushed to a differently named branch, which only `--force-with-lease` guards
 - **`update_git_mirrors_in_subdirs`** - runs `git push --mirror` in every subdirectory repo, which **deletes remote refs that don't exist locally**
 - **`sssh` / `sscp`** (aliases) - ssh/scp with host-key checking disabled (`StrictHostKeyChecking=no`, throwaway known_hosts); convenient for ephemeral hosts, but offers no MITM protection
+- **`grsw`** (alias) - `git restore --staged --worktree`: **throws away the staged and unstaged changes** to the paths given; git refuses it without a path
 - **`ccm` / `copipe`** - send staged diffs / arbitrary input to GitHub Copilot, i.e. off the machine
 
 The first three list what they are about to do and ask before touching a remote; `--dry-run`

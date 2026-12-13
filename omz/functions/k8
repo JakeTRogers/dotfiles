@@ -89,6 +89,10 @@ case "$subcommand" in
   exposed|flapping|ingress|nodes|finalizers) _require column || return 1 ;;
 esac
 
+# column succeeds whatever came before it in the pipe, so without pipe_fail a
+# failed kubectl would be lost.
+setopt local_options pipe_fail
+
 case "$subcommand" in
   bad)
     "${kubectl_cmd[@]}" get pods "${scope[@]}" \
@@ -145,7 +149,7 @@ case "$subcommand" in
             ( [ (.spec.rules // [])[] | .host // empty ]
               | if length == 0 then "-" else join(",") end )
           ]
-      ) | @tsv' | column -t
+      ) | @tsv' | column -t || return
 
     # Traefik IngressRoute is a CRD; only report it where it is installed.
     if "${kubectl_cmd[@]}" get ingressroute "${scope[@]}" -o json >/dev/null 2>&1; then

@@ -63,6 +63,15 @@ for gundo_flag gundo_commits gundo_where in \
     "$gundo_before" "$(_gundo_state "$gundo_repo")"
 done
 
+# A mistyped --help is refused, not ignored: the commit stays
+_root_repo "$sandbox/typo" 2
+gundo_before="$(_gundo_state "$sandbox/typo")"
+expect "gundo with an argument it does not know gives a usage error" \
+  $'🔴 gundo: unexpected argument: --hlep\nRun \'gundo --help\' for usage.\nstatus 1' \
+  "$(TESTCWD="$sandbox/typo" _isolated 'gundo --hlep 2>&1; print -r -- "status $?"')"
+expect "gundo with an argument it does not know undoes nothing" \
+  "$gundo_before" "$(_gundo_state "$sandbox/typo")"
+
 _root_repo "$sandbox/leak1" 1
 expect "gundo on the root commit leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/leak1" _leak_diff 'gundo')"

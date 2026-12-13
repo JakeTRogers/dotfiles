@@ -85,12 +85,15 @@ smoke mode="" image="ubuntu:26.04":
     # GETRELEASE_TOKEN, when set, is passed in to raise getRelease's GitHub API
     # rate limit, as the Smoke workflow does.
     podman run --rm --security-opt label=disable -v "$PWD:/dotfiles:Z" -w /dotfiles -e GETRELEASE_TOKEN {{ image }} sh -c '
-      # Bootstrap, as in .github/workflows/smoke.yml
+      # Bootstrap, as in .github/workflows/smoke.yml, which says why it
+      # installs nothing else
       if command -v apt-get > /dev/null; then
-        apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates tar gzip
+        apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates
       elif command -v dnf > /dev/null; then
-        dnf install -q -y git ca-certificates tar gzip
+        dnf install -q -y git ca-certificates
+      elif command -v microdnf > /dev/null; then
+        microdnf install -y git ca-certificates
       elif command -v zypper > /dev/null; then
-        zypper -nq install git ca-certificates tar gzip findutils
+        zypper -nq install git ca-certificates
       fi
       ./install.sh {{ mode }} && sh bin/smoke_verify {{ mode }}'

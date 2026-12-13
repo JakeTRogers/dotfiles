@@ -1,3 +1,79 @@
+## v4.12.0 (2026-12-13)
+
+### Feature
+
+- **omz**: add sysup, which runs the machine's upgrade chores
+- **omz**: add dotup, which Re-runs the Installer from anywhere
+- **omz**: make dutop a function that takes a directory
+- **omz**: add ghm and ghrw for merging and watching on GitHub
+- **omz**: add grsw to unstage and discard changes in one command
+- **installer**: leave out Exclusions with --exclude and --include
+- **installer**: save the Install mode as Machine choices
+- **pins**: add the pin tool to list and move the plugin pins
+- **pins**: add pin_checkout to bring a directory to its pin
+
+### Fix
+
+- **omz**: refuse arguments gundo does not know
+- use the glossary's terms in messages, comments and docs
+- **installer**: mark every status line and print failures on stderr
+- **installer**: stop every Installer script on an unset variable
+- **omz**: print status lines one way, failures named and on stderr
+- **omz**: answer --help in every function before it acts
+- **vim**: download pathogen only when its pin moved
+- **getRelease**: record getRelease in its own history
+- **getRelease**: match the relocate statuses getRelease 2.x reports
+- **omz**: turn the Powerlevel10k instant prompt on for real
+- **bat**: rebuild the theme cache at shell start after a Tool upgrade
+- **omz**: let the tmux plugin's wrapper run a bare tmux
+- **getRelease**: delete with sudo only in /usr/local/bin
+- **gpg**: create ~/.gnupg with mode 700
+- **bat**: warn and skip when ~/.config/bat is not a symlink
+- **omz**: delete only the dangling links that point into the Checkout
+- **zsh**: write the hand-off to the file bash reads at login
+- **zsh**: hand off to zsh in POSIX sh, from interactive shells only
+- **zsh**: write the hand-off to zsh as a marked block of ~/.profile
+- **fzf**: install tree, which the ALT-C preview runs
+- **omz**: set LANG only to a locale the machine has
+- **fzf**: preview the command of a history entry in CTRL-R
+- **omz**: keep a branch name whole when gpushstack splits its target
+- **omz**: show ctrl-y in the cheat picker only where it copies
+- **omz**: read file names in gcfuh as git status -z gives them
+- **omz**: require column in k8 and get_k8s_images
+- **omz**: take the argument after -- in decode_cert and decode_jwt
+- **omz**: mirror and check only the top of each repository
+- **tmux**: pin tpm and the plugins to commits
+- **omz**: keep zshrc and the ghist completion from leaking variables
+- **omz**: remove the update_vim_plugins alias
+- **omz**: remove update_omz_all, which pulled branch tips
+- **omz**: pin Oh My Zsh, powerlevel10k and the plugins to commits
+- **installer**: find the Checkout from where install.sh is
+- **installer**: refuse an unknown argument
+- **installer**: refuse a name that is not in the Tool list
+- **installer**: fail when the machine has no supported package manager
+- **installer**: stop apt waiting on a debconf question nobody sees
+- **installer**: install packages on an image that has only microdnf
+
+### Refactor
+
+- **installer**: refuse an unknown Tool name in one place
+- **pins**: have pin_checkout name each directory it moves
+- **installer**: name each getRelease Tool's repository in the list
+- **installer**: read the Tools from one list
+- **vim**: read the plugin pins from vim/pins
+
+### Perf
+
+- **installer**: install the OS packages of a run in one call
+- **omz**: install the patched gitstatusd first
+- **omz**: link completions and scripts without a process per file
+- **bat**: build the theme cache only when it is out of date
+- **omz**: ship the gh and kubectl completions instead of their plugins
+- **omz**: load the wd plugin the first time wd runs
+- **omz**: have the ssh-agent plugin add no key at shell start
+- **omz**: tell the gpg-agent plugin that ssh support is off
+- **omz**: build the colour variables without tput
+
 ## v4.11.0 (2026-12-11)
 
 ### Feature

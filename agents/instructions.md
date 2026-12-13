@@ -19,7 +19,7 @@ Work in the current checkout unless the task needs a worktree. When it does:
 
 - Create it at `<repo root>/.worktrees/<name>`, on a new branch that tracks the current branch: `git worktree add -b <name> --track <path> <current branch>`. Claude Code's worktree hooks do this for you. Give any subagent its absolute path.
 - The branch is local scratch: commit there freely, unsigned.
-- To land it, run `gwtland` from inside the worktree. It rebases the branch onto the start branch, fast-forwards the start branch, then removes the worktree and deletes the branch. If it stops, follow its message.
+- To land it, run `cd <worktree> && gwtland` as a command of its own. It rebases the branch onto the start branch, fast-forwards the start branch, then removes the worktree and deletes the branch. If it stops, follow its message. In a pipe, a subshell or `zsh -ic`, `gwtland`'s `cd` back to the start checkout is lost, and your shell stays in the deleted directory.
 
 ## Asking
 

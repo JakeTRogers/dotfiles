@@ -1,0 +1,16 @@
+#######################################
+# _joincsv_sorted - print a CSV file the way join reads it, for joincsv
+#
+# join pairs rows by their first column only when both files are sorted, and a
+# carriage return would end up in the middle of a joined line.
+#
+# Arguments:
+#   $1  CSV file, a regular one, since it is read twice
+# Outputs:
+#   The header line, then the other lines sorted, without carriage returns
+#######################################
+
+emulate -L zsh
+# Read through redirections, since head and sed would take a name that starts
+# with - for an option
+{ head -n1 <"$1"; sed 1d <"$1" | sort } | sed 's/\r//'

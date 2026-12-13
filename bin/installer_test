@@ -516,6 +516,41 @@ mapfile -t own_without_neovim < <(awk '!/^#/ && NF && $1 != "neovim" { print $1 
 run_installer "${own}" ./install.sh full --exclude neovim
 excluded='neovim' check_run "install.sh full --exclude neovim runs every other Tool of the Checkout's own Tool list" \
   "${own}" full full "${own_without_neovim[@]}"
+# A machine that lacks the commands of most Tools, as a minimal OS image does:
+# this PATH holds only what install.sh runs, since the caller's may hold them
+bare_machine="${work}/bare_machine"
+mkdir "${bare_machine}"
+for command in bash dirname git mkdir; do
+  ln -s "$(command -v "${command}")" "${bare_machine}/${command}"
+done
+# A Workstation without tmux has to leave tmux-fingers out with it
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh full --exclude tmux
+check_refused "install.sh full --exclude tmux is refused while the Checkout's own Tool list includes tmux-fingers" \
+  '🔴 tmux-fingers needs tmux, which is excluded on this machine, and its command tmux is not on PATH' "${hint}"
+mapfile -t own_without_tmux < <(awk '!/^#/ && NF && $1 !~ /^tmux(-fingers)?$/ { print $1 }' "${repo}/tools.list")
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh full --exclude tmux --exclude tmux-fingers
+excluded='tmux tmux-fingers' check_run "install.sh full leaves tmux out together with tmux-fingers" \
+  "${own}" full full "${own_without_tmux[@]}"
+
+# getRelease's Install step runs tar, gzip and find, and omz's and bat's
+# Configure steps run find too, so a machine can exclude the Tools that bring
+# them only when it has them already
+not_on_machine='which is excluded on this machine, and its command'
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude tar
+check_refused 'install.sh refuses to exclude tar on a machine that lacks it, since getRelease unpacks its release with it' \
+  "🔴 getRelease needs tar, ${not_on_machine} tar is not on PATH" "${hint}"
+printf '#!/bin/sh\n' > "${bare_machine}/tar"
+chmod +x "${bare_machine}/tar"
+mapfile -t own_without_tar < <(awk '!/^#/ && $3 == "minimal" && $1 != "tar" { print $1 }' "${repo}/tools.list")
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude tar
+excluded='tar' check_run 'install.sh allows tar as an Exclusion on a machine that has it' \
+  "${own}" '' minimal "${own_without_tar[@]}"
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude gzip --exclude findutils
+check_refused 'install.sh refuses to exclude gzip and findutils on a machine that lacks them' \
+  "🔴 getRelease needs gzip, ${not_on_machine} gzip is not on PATH" \
+  "🔴 getRelease needs findutils, ${not_on_machine} find is not on PATH" \
+  "🔴 omz needs findutils, ${not_on_machine} find is not on PATH" \
+  "🔴 bat needs findutils, ${not_on_machine} find is not on PATH" "${hint}"
 
 # refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
 # of LINEs with REASON before it runs a Tool or saves the Install mode
@@ -604,27 +639,30 @@ EOF
 }
 
 # A stand-in getRelease records each call in ${release_log}, and puts the
-# released Tool's command on PATH, unless ${work}/release.empty exists, as
-# when a release holds no such binary. It fails while ${work}/release.fails
-# exists. The PATH it runs with holds no chmod.
+# released Tool's command in ~/.local/bin, unless ${work}/release.empty exists,
+# as when a release holds no such binary. It fails while ${work}/release.fails
+# exists. The PATH it runs with holds neither mkdir nor chmod.
 cat > "${work}/getRelease" <<EOF
 #!/bin/sh
 echo "getRelease \$*" >> "${release_log}"
 [ ! -e "${work}/release.fails" ] || exit 1
 if [ ! -e "${work}/release.empty" ]; then
-  printf '#!/bin/sh\\n' > "${bin}/released-command"
-  "$(command -v chmod)" +x "${bin}/released-command"
+  "$(command -v mkdir)" -p "${home}/.local/bin"
+  printf '#!/bin/sh\\n' > "${home}/.local/bin/released-command"
+  "$(command -v chmod)" +x "${home}/.local/bin/released-command"
 fi
 EOF
 chmod +x "${work}/getRelease"
 
 # run_tool ARGUMENTS COMMAND... runs bin/dotfiles with ARGUMENTS, a Tool or
 # --packages and Tools separated by spaces, and a PATH that holds only bash
-# and each COMMAND, of which getRelease is the stand-in above. Its output
-# goes to ${work}/out and its exit status to ${status}. A saved_choices set
-# for the call is a line that the machine's Machine choices hold. A
-# split_streams set for the call leaves only stdout in ${work}/out, and puts
-# stderr in ${work}/err.
+# and each COMMAND, of which getRelease is the stand-in above. ~/.local/bin
+# comes first on that PATH, as install.sh puts it, and holds nothing but a
+# home_command set for the call, with the file mode home_mode, or else 755.
+# The output goes to ${work}/out and the exit status to ${status}. A
+# saved_choices set for the call is a line that the machine's Machine choices
+# hold. A split_streams set for the call leaves only stdout in ${work}/out, and
+# puts stderr in ${work}/err.
 run_tool() {
   local -a arguments
   local command
@@ -634,6 +672,11 @@ run_tool() {
   mkdir "${bin}" "${home}"
   if [ -n "${saved_choices:-}" ]; then
     write_choices "${saved_choices}"
+  fi
+  if [ -n "${home_command:-}" ]; then
+    mkdir -p "${home}/.local/bin"
+    printf '#!/bin/sh\n' > "${home}/.local/bin/${home_command}"
+    chmod "${home_mode:-755}" "${home}/.local/bin/${home_command}"
   fi
   ln -s "${bash_path}" "${bin}/bash"
   for command in "$@"; do
@@ -654,7 +697,7 @@ run_tool() {
 
 # run_dotfiles ARGUMENT... runs bin/dotfiles as run_tool sets it up
 run_dotfiles() {
-  PATH="${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
+  PATH="${home}/.local/bin:${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
     "${bash_path}" "${runner}/bin/dotfiles" "$@"
 }
 
@@ -712,7 +755,7 @@ check_tool 'bin/dotfiles installs a Tool with no Install step of its own with yu
   $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/yum -q install -y packaged'
 
-# microdnf 3, the only package manager in RHEL 8 and 9 minimal images, has no -q
+# microdnf 3, the only package manager in RHEL 9 and 10 minimal images, has no -q
 run_tool packaged microdnf
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with microdnf' \
   $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
@@ -770,17 +813,46 @@ check_tool 'bin/dotfiles installs a Tool that names a repository with getRelease
 check_release 'bin/dotfiles gives getRelease the repository the Tool list names' \
   'getRelease -u https://github.com/example/released'
 
+# An OS package may have brought the command in, as Fedora's git does bat. A
+# Rebuild would lose that copy, so getRelease puts its own in ~/.local/bin, and
+# the run names the other one.
 run_tool released getRelease released-command
-check_tool 'bin/dotfiles only configures a Tool that names a repository when its command is there' \
+check_tool 'bin/dotfiles installs a Tool that names a repository when its command is only elsewhere on PATH' \
+  "⚪ Installing released
+🟢 released installed successfully
+🔵 ${bin}/released-command is left as it is, and zsh now runs ~/.local/bin/released-command instead
+🔵 Configuring released" 'released configure' ''
+check_release 'bin/dotfiles runs getRelease for a Tool whose command is only elsewhere on PATH' \
+  'getRelease -u https://github.com/example/released'
+
+home_command=released-command run_tool released getRelease
+check_tool 'bin/dotfiles only configures a Tool that names a repository when its command is in ~/.local/bin' \
   $'🟢 released is already installed\n🔵 Configuring released' 'released configure' ''
-check_release 'bin/dotfiles runs no getRelease for a Tool whose command is there' ''
+check_release 'bin/dotfiles runs no getRelease for a Tool whose command is in ~/.local/bin' ''
+
+# As a later run on that machine finds it: the other copy is named only once
+home_command=released-command run_tool released getRelease released-command
+check_tool 'bin/dotfiles names no other copy of a command that is already in ~/.local/bin' \
+  $'🟢 released is already installed\n🔵 Configuring released' 'released configure' ''
+check_release 'bin/dotfiles runs no getRelease for a Tool whose command is in ~/.local/bin and elsewhere' ''
+
+# bash finds a file that is not executable when PATH holds no other
+home_command=released-command home_mode=644 run_tool released getRelease
+check_tool 'bin/dotfiles installs a Tool whose command in ~/.local/bin is not executable, and names no other copy' \
+  $'⚪ Installing released\n🟢 released installed successfully\n🔵 Configuring released' 'released configure' ''
 
 # A release that holds no such command
 touch "${work}/release.empty"
 run_tool released getRelease
 rm -f -- "${work}/release.empty"
 check_tool_failed 'bin/dotfiles fails a Tool whose command getRelease did not install' \
-  $'⚪ Installing released\n🔴 released install failed: getRelease did not put released-command on PATH'
+  $'⚪ Installing released\n🔴 released install failed: getRelease did not put released-command in ~/.local/bin'
+
+touch "${work}/release.empty"
+run_tool released getRelease released-command
+rm -f -- "${work}/release.empty"
+check_tool_failed 'bin/dotfiles fails a Tool whose command getRelease did not install, also when it is elsewhere on PATH' \
+  $'⚪ Installing released\n🔴 released install failed: getRelease did not put released-command in ~/.local/bin'
 
 touch "${work}/release.fails"
 run_tool released getRelease
@@ -907,7 +979,7 @@ touch "${work}/release.empty"
 split_streams=yes run_tool released getRelease
 rm -f -- "${work}/release.empty"
 check_on_stderr 'bin/dotfiles prints on stderr that getRelease did not install the command' \
-  '🔴 released install failed: getRelease did not put released-command on PATH'
+  '🔴 released install failed: getRelease did not put released-command in ~/.local/bin'
 
 touch "${work}/install.fails"
 split_streams=yes run_tool packaged yum

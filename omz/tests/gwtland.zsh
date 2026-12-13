@@ -1,9 +1,9 @@
 # gwtland: land a linked worktree's branch for real. _gwl_fixture builds a
 # main checkout m on main (C1) and a worktree m/.worktrees/wt on branch wt,
 # created with --track main as the worktree hooks do, holding W1 and a fixup!
-# of it. The repo config turns on the settings gwtland must override: an
-# autosquash would fold the fixup!, updateRefs would move other branches, and
-# verifySignatures would refuse the unsigned commits.
+# of it, which gwtland folds. The repo config turns on the settings gwtland must
+# override: updateRefs would move other branches, and verifySignatures would
+# refuse the unsigned commits.
 local gwl gwl_wt gwl_out gwl_rc gwl_main gwl_tip
 integer gwl_n=0
 _gwl_commit() {  # _gwl_commit <dir> <file> <subject>: append subject to file and commit it
@@ -17,7 +17,6 @@ _gwl_fixture() {  # a fresh fixture: the main checkout in $gwl, the worktree in 
   gwl=${gwl:A}
   gwl_wt="$gwl/.worktrees/wt"
   _fixture_identity "$gwl"
-  _fixture_git -C "$gwl" config rebase.autoSquash true
   _fixture_git -C "$gwl" config rebase.updateRefs true
   _fixture_git -C "$gwl" config merge.verifySignatures true
   _gwl_commit "$gwl" f C1
@@ -25,8 +24,10 @@ _gwl_fixture() {  # a fresh fixture: the main checkout in $gwl, the worktree in 
   _gwl_commit "$gwl_wt" w W1
   _gwl_commit "$gwl_wt" w "fixup! W1"
 }
+# GIT_EDITOR=false turns an editor that should not open into a failure
 _gwl_run() {  # _gwl_run <snippet> [dir]: run in the worktree with no ambient git config; combined output
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="${2:-$gwl_wt}" _isolated "$1" 2>&1
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_EDITOR=false \
+    TESTCWD="${2:-$gwl_wt}" _isolated "$1" 2>&1
 }
 _gwl_log() {  # _gwl_log <rev>: its subjects, newest first
   git -C "$gwl" log --format=%s "$1" | paste -sd '|'
@@ -34,29 +35,131 @@ _gwl_log() {  # _gwl_log <rev>: its subjects, newest first
 _gwl_kept() {  # whether the worktree and its branch are still there
   print -r -- "$([[ -d $gwl_wt ]] && print dir) $(git -C "$gwl" rev-parse --verify --quiet refs/heads/wt >/dev/null && print branch)"
 }
+_gwl_paused() {  # whether a rebase is in progress in the worktree
+  [[ -d $(git -C "$gwl_wt" rev-parse --path-format=absolute --git-path rebase-merge) ]] && print yes
+}
 
 # The start branch is checked out in the main worktree and has moved on: the
-# branch is rebased onto it and main is fast-forwarded there
+# branch is rebased onto it, its own fixup! is folded and main is fast-forwarded
+# there. A signature would fail here, and the branch side has W1 in its history.
 _gwl_fixture
 _gwl_commit "$gwl" f C2
+_fixture_git -C "$gwl" branch side wt~1
+_fixture_git -C "$gwl" config commit.gpgsign true
+_fixture_git -C "$gwl" config gpg.program false
 gwl_out="$(_gwl_run 'gwtland; print -r -- "rc=$? pwd=$PWD"')"
 expect "gwtland succeeds and leaves the shell in the start branch's worktree" "rc=0 pwd=$gwl" \
   "$(print -r -- "$gwl_out" | tail -n 1)"
-expect "gwtland rebases onto the start branch and fast-forwards it, keeping the fixup!" \
-  'fixup! W1|W1|C2|C1' "$(_gwl_log main)"
+expect "gwtland rebases onto the start branch and fast-forwards it, folding the branch's own fixup!" \
+  'W1|C2|C1' "$(_gwl_log main)"
+expect "gwtland moves no other branch when it rebases" 'W1|C1' "$(_gwl_log side)"
 expect "gwtland updates the files of the worktree the start branch is checked out in" \
   $'W1\nfixup! W1' "$(cat -- "$gwl/w")"
 expect "gwtland removes the worktree and deletes its branch" ' ' "$(_gwl_kept)"
 expect "gwtland says the landed commits need gresign" 1 \
-  "$(print -r -- "$gwl_out" | grep -c '^⚠️ main has 2 new unsigned commits: the maintainer must run gresign before pushing it')"
+  "$(print -r -- "$gwl_out" | grep -c '^⚠️ main has 1 new unsigned commit: the maintainer must run gresign before pushing it')"
+expect "gwtland says how many commits it landed and how many fixups it folded" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^✅ Landed 1 commit (1 fixup folded) from wt on main, ')"
 
-# A branch already on the start branch's tip is landed as it is
+# The branch's own fixup! is folded also when the start branch has not moved on
 _gwl_fixture
-gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
+_fixture_git -C "$gwl" branch side wt~1
+gwl_tip="$(git -C "$gwl" rev-parse side)"
 gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
 expect "gwtland lands a branch already on the start branch's tip" 0 "$gwl_rc"
-expect "gwtland does not rewrite a branch already on the start branch's tip" \
+expect "gwtland folds the branch's own fixup! on the start branch's tip" 'W1|C1' "$(_gwl_log main)"
+expect "gwtland moves no other branch when it folds" "$gwl_tip" "$(git -C "$gwl" rev-parse side)"
+
+# A fixup of a landed commit has no target in the branch, so there is nothing to
+# fold and the branch is landed as it is
+_gwl_fixture
+_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+_gwl_commit "$gwl_wt" a "fixup! C1"
+gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
+gwl_out="$(_gwl_run 'gwtland')"
+expect "gwtland does not rewrite a branch on the start branch's tip with nothing to fold" \
   "$gwl_tip" "$(git -C "$gwl" rev-parse main)"
+expect "gwtland says nothing of folded fixups when it folds none" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^✅ Landed 2 commits from wt on main, ')"
+
+# Fixups of a landed commit stay commits of their own, in order, next to a
+# fixup! that folds
+_gwl_fixture
+_gwl_commit "$gwl_wt" a "fixup! C1"
+_gwl_commit "$gwl_wt" b "fixup! C1"
+_gwl_commit "$gwl_wt" w "fixup! W1"
+_gwl_commit "$gwl" f C2
+gwl_out="$(_gwl_run 'gwtland')"
+expect "gwtland keeps the fixups of a landed commit, in order, and folds the branch's own" \
+  'fixup! C1|b|fixup! C1|a|W1|w|C2|f|C1|f' \
+  "$(git -C "$gwl" log --format=%s --name-only main | sed '/^$/d' | paste -sd '|')"
+expect "gwtland counts only the folded fixups" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^✅ Landed 3 commits (2 fixups folded) from wt on main, ')"
+
+# gresign may fold a landed commit and its fixup on the start branch while the
+# worktree is open. The branch's copies of the two are then empty and dropped,
+# so a later fixup of that commit must not fold into what it now comes after.
+_gwl_fixture
+_gwl_commit "$gwl" a C2
+_gwl_commit "$gwl" b "fixup! C2"
+_fixture_git -C "$gwl_wt" reset -q --hard main
+_gwl_commit "$gwl_wt" w W1
+_gwl_commit "$gwl_wt" c "fixup! C2"
+_fixture_git -C "$gwl" reset -q --soft HEAD~1
+_fixture_git -C "$gwl" commit -q --amend --no-edit
+# --dry-run does not rebase, so it still counts both fixups as ones that fold
+gwl_out="$(_gwl_run 'gwtland --dry-run')"
+expect "gwtland --dry-run says its count is an estimate when the rebase can drop a target" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^  fold 2 fixups into .* and keep 0 for gresign to fold (an estimate: .* already on main, ')"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland keeps the fixup of a commit that was folded on the start branch meanwhile" \
+  '0 fixup! C2|W1|C2|C1' "$gwl_rc $(_gwl_log main)"
+
+# Folding can leave a later commit empty: here fixup! W1 adds h again after W3
+# removes it, so it folds in ahead of W2, which then adds nothing. That commit is
+# dropped, and not counted as a folded fixup.
+_gwl_fixture
+_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+_gwl_commit "$gwl_wt" h W2
+_fixture_git -C "$gwl_wt" rm -q h
+_fixture_git -C "$gwl_wt" commit -qm W3
+print -r -- W2 > "$gwl_wt/h"
+_fixture_git -C "$gwl_wt" add h
+_fixture_git -C "$gwl_wt" commit -qm "fixup! W1"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland drops a commit that folding leaves empty" '0 W3|W1|C1' "$gwl_rc $(_gwl_log main)"
+expect "gwtland does not count a dropped commit as a folded fixup" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^✅ Landed 2 commits (1 fixup folded) from wt on main, ')"
+
+# The branch's own amend! and squash!: the one replaces its target's message, the
+# other adds to it. Without a terminal no editor opens for the squash!
+_gwl_message() {  # the whole message of main's newest commit, on one line
+  git -C "$gwl" log -1 --format=%B main | sed '/^$/d' | paste -sd '|'
+}
+_gwl_fixture
+print -r -- $'amend! W1\n\nW1 reworded\n\nnew body' > "$sandbox/amend"
+_fixture_git -C "$gwl_wt" commit -q --allow-empty -F "$sandbox/amend"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland replaces a commit's message with that of the branch's own amend!" \
+  '0 W1 reworded|new body' "$gwl_rc $(_gwl_message)"
+_gwl_squash_fixture() {  # a fresh fixture whose fixup! is a squash! with a body instead
+  _gwl_fixture
+  _fixture_git -C "$gwl_wt" commit -q --amend -m "squash! W1" -m "more on W1"
+}
+_gwl_squash_fixture
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland keeps both messages of a squash! without a terminal" \
+  '0 W1|more on W1 W1|C1' "$gwl_rc $(_gwl_message) $(_gwl_log main)"
+
+# With a terminal, the user's editor opens on the squash!'s message
+_gwl_squash_fixture
+printf '#!/bin/sh\necho "edited by hand" > "$1"\n' > "$sandbox/editor"
+chmod +x "$sandbox/editor"
+gwl_out="$(_gwl_run "export GIT_EDITOR=${(qq)sandbox}/editor"'
+  zmodload zsh/zpty
+  zpty land gwtland
+  while zpty -r land; do :; done')"
+expect "gwtland opens the editor for a squash! in a terminal" 'edited by hand' "$(_gwl_message)"
 
 # The start branch is checked out nowhere: it is fast-forwarded with fetch,
 # and the main worktree stays on its own branch
@@ -67,17 +170,36 @@ gwl_out="$(_gwl_run 'gwtland; print -r -- "rc=$? pwd=$PWD"')"
 expect "gwtland lands on a start branch no worktree has, from the main worktree" "rc=0 pwd=$gwl" \
   "$(print -r -- "$gwl_out" | tail -n 1)"
 expect "gwtland fast-forwards a start branch no worktree has" \
-  'fixup! W1|W1|C2|C1' "$(_gwl_log main)"
+  'W1|C2|C1' "$(_gwl_log main)"
 expect "gwtland leaves the main worktree on its own branch" 'other C1' \
   "$(git -C "$gwl" symbolic-ref --short HEAD) $(_gwl_log other)"
 
 # --dry-run checks and plans, and changes nothing
 _gwl_fixture
+_gwl_commit "$gwl_wt" a "fixup! C1"
+_gwl_commit "$gwl_wt" b "fixup! C1"
+gwl_main="$(git -C "$gwl" rev-parse main)" gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
+gwl_out="$(_gwl_run 'gwtland --dry-run')"; gwl_rc=$?
+expect "gwtland --dry-run counts the fixups it would fold and those it would keep" '0 1' \
+  "$gwl_rc $(print -r -- "$gwl_out" | grep -c "^  fold 1 fixup into wt's own commits, unsigned, and keep 2 for gresign to fold\$")"
+expect "gwtland --dry-run does not say it keeps a branch as it is when it would fold" 0 \
+  "$(print -r -- "$gwl_out" | grep -c 'as it is')"
+expect "gwtland --dry-run changes nothing when there are fixups to fold" "$gwl_main $gwl_tip dir branch" \
+  "$(git -C "$gwl" rev-parse main wt | paste -sd ' ') $(_gwl_kept)"
+# With no target of its own, the branch has none that the rebase can drop
+_gwl_fixture
+_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+_gwl_commit "$gwl_wt" a "fixup! C1"
+_gwl_commit "$gwl" f C2
+gwl_out="$(_gwl_run 'gwtland --dry-run')"
+expect "gwtland --dry-run does not call its count an estimate when it would fold nothing" 1 \
+  "$(print -r -- "$gwl_out" | grep -c "^  fold 0 fixups into wt's own commits, unsigned, and keep 1 for gresign to fold\$")"
+_gwl_fixture
 _gwl_commit "$gwl" f C2
 gwl_main="$(git -C "$gwl" rev-parse main)" gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
 gwl_out="$(_gwl_run 'gwtland --dry-run')"
-expect "gwtland --dry-run plans the rebase and the merge" 2 \
-  "$(print -r -- "$gwl_out" | grep -cE '^  (rebase wt \(2 commits\) onto main|fast-forward main in .* with git merge --ff-only wt)')"
+expect "gwtland --dry-run plans the rebase, the fold and the merge" 3 \
+  "$(print -r -- "$gwl_out" | grep -cE '^  (rebase wt \(2 commits\) onto main|fold 1 fixup into .* and keep 0 for|fast-forward main in .* with git merge --ff-only wt)')"
 expect "gwtland --dry-run changes nothing" "$gwl_main $gwl_tip dir branch" \
   "$(git -C "$gwl" rev-parse main wt | paste -sd ' ') $(_gwl_kept)"
 
@@ -127,7 +249,7 @@ expect "gwtland's refusals change nothing" "$gwl_main $gwl_tip dir branch" \
 # The start branch given as an argument lands a branch with no upstream
 gwl_out="$(_gwl_run 'gwtland main')"; gwl_rc=$?
 expect "gwtland <start branch> lands a branch with no upstream" 0 "$gwl_rc"
-expect "gwtland <start branch> fast-forwards that branch" 'fixup! W1|W1|C2|C1' "$(_gwl_log main)"
+expect "gwtland <start branch> fast-forwards that branch" 'W1|C2|C1' "$(_gwl_log main)"
 
 # A rebase that conflicts stops, and is left in progress for the caller
 _gwl_fixture
@@ -137,14 +259,62 @@ gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
 expect "gwtland fails when the rebase conflicts" 1 "$gwl_rc"
 expect "gwtland says how to finish or abort a conflicting rebase" 1 \
   "$(print -r -- "$gwl_out" | grep -c 'stopped on a conflict.*GIT_EDITOR=true git -c commit.gpgsign=false rebase --continue.*then run gwtland again.*git rebase --abort')"
-expect "gwtland leaves the conflicting rebase in progress" yes \
-  "$([[ -d $(git -C "$gwl_wt" rev-parse --path-format=absolute --git-path rebase-merge) ]] && print yes)"
+expect "gwtland leaves the conflicting rebase in progress" yes "$(_gwl_paused)"
 expect "gwtland keeps the worktree and the start branch when the rebase conflicts" "$gwl_main dir branch" \
   "$(git -C "$gwl" rev-parse main) $(_gwl_kept)"
 gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
 expect "gwtland refuses while a rebase is in progress" 1 "$gwl_rc"
 expect "gwtland says a rebase is in progress" 1 "$(print -r -- "$gwl_out" | grep -c 'gwtland: a rebase is in progress')"
 _fixture_git -C "$gwl_wt" rebase --abort
+
+# A fixup! that conflicts with its target stops the rebase in the same way, with
+# the start branch where it was; once it is finished, gwtland lands the branch
+_gwl_fixture
+_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+_gwl_commit "$gwl_wt" w W2
+_gwl_commit "$gwl_wt" w "fixup! W1"
+gwl_main="$(git -C "$gwl" rev-parse main)"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland fails when the branch's own fixup! conflicts" 1 "$gwl_rc"
+expect "gwtland says that a fixup may have stopped the rebase, and how to finish or abort it" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^🔴 gwtland: .*stopped.*fixup.*GIT_EDITOR=true git -c commit.gpgsign=false rebase --continue.*then run gwtland again.*git rebase --abort')"
+expect "gwtland leaves the rebase in progress and the start branch alone when a fixup! conflicts" \
+  "yes $gwl_main dir branch" "$(_gwl_paused) $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
+gwl_out="$(_gwl_run 'gwtland')"
+expect "gwtland says that a fixup may have paused the rebase in progress" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^🔴 gwtland: a rebase is in progress.*fixup')"
+# The fixup!'s line now comes before W2's, so W2 conflicts after it
+local gwl_resolved
+for gwl_resolved in $'W1\nfixup! W1' $'W1\nfixup! W1\nW2'; do
+  print -r -- "$gwl_resolved" > "$gwl_wt/w"
+  _fixture_git -C "$gwl_wt" add w
+  GIT_EDITOR=true _fixture_git -C "$gwl_wt" rebase --continue
+done
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland lands the branch once the fixup!'s conflicts are resolved" \
+  "0 W2|W1|C1 $gwl_resolved  " "$gwl_rc $(_gwl_log main) $(git -C "$gwl" show main:w) $(_gwl_kept)"
+
+# A fixup! that undoes all of its target stops the rebase with no conflict
+_gwl_fixture
+_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+_fixture_git -C "$gwl_wt" rm -q w
+_fixture_git -C "$gwl_wt" commit -qm "fixup! W1"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland stops at a fixup! that undoes its target, without calling it a conflict" '1 yes 1 0' \
+  "$gwl_rc $(_gwl_paused) $(print -r -- "$gwl_out" | grep -c '^🔴 gwtland: .*stopped.*undoes') $(print -r -- "$gwl_out" | grep -c '^🔴.*stopped on a conflict')"
+GIT_EDITOR=true _fixture_git -C "$gwl_wt" rebase --continue
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland lands the branch once a fixup! that undoes its target is continued" \
+  '0 W1|C1 f' "$gwl_rc $(_gwl_log main) $(git -C "$gwl" ls-tree --name-only main)"
+
+# When git refuses the fold, as for a pre-rebase hook, its reason is passed on
+_gwl_fixture
+printf '#!/bin/sh\necho "the hook refuses" >&2\nexit 1\n' > "$gwl/.git/hooks/pre-rebase"
+chmod +x "$gwl/.git/hooks/pre-rebase"
+gwl_main="$(git -C "$gwl" rev-parse main)"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland passes on why git refuses to fold, and lands nothing" "1 1 $gwl_main dir branch" \
+  "$gwl_rc $(print -r -- "$gwl_out" | grep -c '^the hook refuses$') $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
 
 # A cherry-pick of several commits paused after a conflict resolved with git
 # commit has no CHERRY_PICK_HEAD, but still has commits to apply. The picks

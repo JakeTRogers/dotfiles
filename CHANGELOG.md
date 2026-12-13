@@ -1,3 +1,39 @@
+## v5.0.0 (2026-12-13)
+
+### BREAKING CHANGE
+
+- a machine that saved tmux as an Exclusion and has no
+tmux is refused on its next Full mode run, because tmux-fingers needs
+tmux. Run `./install.sh --exclude tmux-fingers` there once.
+
+### Feature
+
+- **agents**: have agents check their fixups with gresign --dry-run
+- **omz**: show how the fixups fold with gresign --dry-run
+- **omz**: fold a worktree's own fixups in gwtland
+
+### Fix
+
+- **installer**: install tar, gzip and find
+- **installer**: put getRelease Tools in ~/.local/bin beside OS packages
+- **omz**: fold fixups in gresign on git older than 2.44
+- **tmux**: install tmux-fingers with getRelease, not its own wizard
+- **omz**: show the prompt copipe sends with its escapes as they are
+- **agents**: run commands written for bash in the Bash tool's zsh
+- **omz**: keep every character of a claim in decode_jwt --yaml
+- **omz**: refuse a token in decode_jwt that does not decode in full
+- **omz**: print valid JSON from decode_jwt and fail on bad tokens
+- **omz**: return the failure of any program in a cluster or cert pipe
+- **omz**: refuse files joincsv cannot read
+- **omz**: fail in ghist when its argument shows no history
+- **omz**: stage files whose names git quotes in gaf
+- **omz**: search with rgf for a pattern that starts with -
+- **omz**: refuse arguments to git_delete_head_semver_tags
+
+### Refactor
+
+- **omz**: share gresign's fixup probe in _autosquash_todo
+
 ## v4.12.0 (2026-12-13)
 
 ### Feature

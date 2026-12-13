@@ -3,6 +3,8 @@
 This repo manages my dotfiles and works nicely with the VS Code Dev Containers extension. It handles the installation and, where applicable, configuration of:
 
 - [Curl](https://github.com/curl/curl)
+- [tar](https://www.gnu.org/software/tar/) and [gzip](https://www.gnu.org/software/gzip/) - unpack the release that getRelease's Install step downloads
+- [findutils](https://www.gnu.org/software/findutils/) - `find`, which the getRelease, omz and bat Tools need
 - [Git](https://git-scm.com/)
   - [gitconfig](https://git-scm.com/book/en/v2/Customizing-Git-Git-Configuration) - shared settings, linked to `~/.config/git/config`; your identity lives in a per-machine `~/.gitconfig` (see [Git identity](#git-identity))
   - [.gitignore_global](https://git-scm.com/docs/gitignore)
@@ -42,7 +44,8 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
-  - getRelease, bat, fd, fzf, ripgrep and delta (and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - A copy from the OS package manager, such as the bat that Fedora installs along with git, stays as it is, and the Installer still adds its own in `~/.local/bin`, which zsh finds first. The run that adds it prints one line that names the other copy. To keep only the OS package, make the Tool an Exclusion
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p`, `git add -p`, `git blame` and `git grep`
   - Linked to `delta.gitconfig` next to the XDG git config, which [git/gitconfig](git/gitconfig) includes when the file exists, so a machine without the link keeps `less -F -X` as its pager. It uses the same Tokyo Night theme as bat
@@ -71,12 +74,13 @@ The following are only installed in Full mode:
   - [.tmux.conf](https://github.com/tmux/tmux/blob/master/example_tmux.conf)
   - [Tmux Plugin Manager](https://github.com/tmux-plugins/tpm) - tpm and all plugins are pinned to specific commits in [tmux/pins](tmux/pins) to reduce supply chain risk. The Installer fetches them and tpm only loads them, so a plugin moves only when its pin does: `prefix + I` finds every plugin in place and fetches nothing, and `prefix + U` fails on each one, since a pinned directory has no branch and no remote to pull from. The exception is a plugin named in `tmux.conf` without a line in `tmux/pins`, which `prefix + I` would fetch from its default branch
     - [dracula/tmux-dracula](https://draculatheme.com/tmux)
-    - [tmux-fingers](https://github.com/Morantron/tmux-fingers)
     - [tmux-logging](https://github.com/tmux-plugins/tmux-logging)
     - [tmux-pain-control](https://github.com/tmux-plugins/tmux-pain-control)
     - [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect)
     - [tmux-sensible](https://github.com/tmux-plugins/tmux-sensible)
     - [tmux-yank](https://github.com/tmux-plugins/tmux-yank)
+- [tmux-fingers](https://github.com/Morantron/tmux-fingers) - Copies text from the screen of a tmux pane with a short hint (`prefix + F`), or moves the cursor to it (`prefix + G`)
+  - Installed by getRelease into `~/.local/bin`, not by tpm. `tmux.conf` runs its `load-config` command, which makes both bindings, and starts without them on a machine that has no tmux-fingers
 - Vim configuration - `.vimrc` symlink, pathogen, and plugins (Minimal mode installs the vim package only)
 - [just](https://github.com/casey/just) - A command runner for project-specific recipes, installed by getRelease into `~/.local/bin`
   - Its upstream zsh completion completes recipe names from the nearest `justfile`
@@ -86,30 +90,34 @@ The following are only installed in Full mode:
 The installation process is handled by the `install.sh` script. It has 2 Install modes:
 
 - `./install.sh minimal` - with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
-  - curl, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
+  - curl, tar, gzip, findutils, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
-  - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
-  - On the RHEL 9 family, such as Rocky Linux 9, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`
+  - neovim, tmux (tmux.conf, TPM, plugins), tmux-fingers, vim configuration (vimrc, pathogen, plugins), just
+  - On the RHEL 9 and 10 families, such as Rocky Linux 9 and 10, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`
+  - tmux-fingers has no release file for Linux on arm64, so Full mode stops at its Install step there. Leave it out the same way: `./install.sh full --exclude tmux-fingers`
+
+The Installer installs OS packages with apt, microdnf, yum or zypper, whichever it finds first. The oldest supported release of the RHEL family is 9.
 
 Either argument also saves the Install mode as the machine's Machine choices, in `${XDG_CONFIG_HOME:-~/.config}/dotfiles/choices`, and `./install.sh` without arguments applies what is saved. So on a machine that saved Full mode, a bare `./install.sh` runs Full mode, and going back to Minimal mode takes an explicit `./install.sh minimal`. A machine with no Machine choices, such as a new Dev container, runs Minimal mode on a bare `./install.sh` and saves none. A Workstation set up before Machine choices existed has none either, until it next runs `./install.sh full`.
 
-The choices file is not tracked in this repo. It holds one `key=value` pair per line, such as `mode=full` and `exclude=neovim tmux`, and may be edited by hand: the Installer keeps every line it does not change. A saved mode other than `minimal` or `full` stops a bare `./install.sh` before anything on the machine changes, with a message that names the file.
+The choices file is not tracked in this repo. It holds one `key=value` pair per line, such as `mode=full` and `exclude=neovim tmux tmux-fingers`, and may be edited by hand: the Installer keeps every line it does not change. A saved mode other than `minimal` or `full` stops a bare `./install.sh` before anything on the machine changes, with a message that names the file.
 
 Any other argument is refused with a usage line, before anything on the machine changes. `install.sh` finds the Checkout from its own location, so it can be started from any directory, as in `~/dotfiles/install.sh full`.
 
-The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it, the GitHub repository getRelease installs it from when it is one of those, and the Tools it needs. The needs are checked when a machine excludes a Tool, as described next.
+The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it, the GitHub repository getRelease installs it from when it is one of those, and the Tools it needs. A Tool that getRelease installs counts as installed only when its command is in `~/.local/bin`, and any other Tool when its command is on `PATH`. The needs are checked when a machine excludes a Tool, as described next.
 
-A machine can leave Tools out of its Install mode, as a jump server that runs Full mode without neovim and tmux does:
+A machine can leave Tools out of its Install mode, as a jump server that runs Full mode without neovim and tmux does. tmux-fingers needs tmux, so it is left out too:
 
 ```sh
-./install.sh full --exclude neovim --exclude tmux
+./install.sh full --exclude neovim --exclude tmux --exclude tmux-fingers
 ```
 
-- `--exclude <tool>` adds an Exclusion and `--include <tool>` removes one. Both may be repeated, and given with or without `full` or `minimal`. The Installer saves the Exclusions in the choices file, as `exclude=neovim tmux`, and every later `./install.sh` applies them.
+- `--exclude <tool>` adds an Exclusion and `--include <tool>` removes one. Both may be repeated, and given with or without `full` or `minimal`. The Installer saves the Exclusions in the choices file, as `exclude=neovim tmux tmux-fingers`, and every later `./install.sh` applies them.
 - For each Exclusion among the Tools of its Install mode, a run leaves out the Tool's Install step and its Configure step and prints `⏭️ neovim is excluded on this machine`. An Exclusion for a Tool outside the Install mode, such as neovim in Minimal mode, is saved and has no other effect.
 - An Exclusion removes nothing. A Tool that an earlier run installed stays installed and configured, and the Installer only names it as excluded.
 - A name that is not in the Tool list, on the command line or in the choices file, stops the run before anything on the machine changes, with the valid names listed.
-- Before it changes anything, the Installer also refuses a run in which a Tool it includes needs an Exclusion, and names both Tools: `./install.sh --exclude getRelease` is refused on a new machine because bat, among others, needs getRelease. Exclude the Tools that need it too. The run is allowed when the Exclusion's command is already on the machine, as when the OS image provides git. omz has no command on `PATH` that could show this, so a machine that excludes omz excludes fzf too.
+- Before it changes anything, the Installer also refuses a run in which a Tool it includes needs an Exclusion, and names both Tools: `./install.sh --exclude getRelease` is refused on a new machine because bat, among others, needs getRelease. Exclude the Tools that need it too. The run is allowed when the Exclusion's command is already on the machine, anywhere on `PATH`, as when the OS image provides git. omz has no command on `PATH` that could show this, so a machine that excludes omz excludes fzf too.
+- A machine that excludes getRelease but brings its own must have that one install into `~/.local/bin`, with `getRelease config set installDir '~/.local/bin'`. Otherwise the run stops at the first Tool that getRelease puts elsewhere.
 - `just tool <name>` installs and configures one Tool even when it is an Exclusion, since it asks for that Tool by name.
 - A new Dev container has no Machine choices, because the Dev Containers extension cannot pass arguments to `install.sh`, so its first build has no Exclusions. Run `./install.sh --exclude <tool>` in it by hand; a Home volume then keeps the choice.
 

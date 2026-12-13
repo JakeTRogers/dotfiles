@@ -10,6 +10,8 @@ function _gresign() {
   fi
 
   _arguments -s -S \
+    '(-n --dry-run)'{-n,--dry-run}'[fold the fixups in a throwaway clone and report how that goes]' \
     '--no-squash[sign only; keep fixup!, squash! and amend! commits unfolded]' \
+    '(-h --help)'{-h,--help}'[show help]' \
     '1:boundary:(($refs))'
 }

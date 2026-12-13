@@ -24,6 +24,18 @@ expect "get_k8s_images splits image and tag" \
 expect "get_k8s_images with an unknown container kind gives a usage error" \
   $'🔴 get_k8s_images: unknown container kind: side\nRun \'get_k8s_images --help\' for usage.\nrc=1' \
   "$(PATH="$stub_bin:$PATH" _isolated 'get_k8s_images --kind app,side ns ctx; print -r -- "rc=$?"' 2>&1)"
+# The table goes through several pipes, whose last program succeeds whatever
+# the ones before it did
+local down_bin="$sandbox/down-bin"
+mkdir -p "$down_bin"
+_failing_stub "$down_bin/kubectl"
+_images_rc() {  # _images_rc <kubectl stub's directory> <args>: the status alone
+  PATH="$1:$PATH" _isolated_rc 'get_k8s_images "$@"' "${@:2}"
+}
+expect "get_k8s_images returns 0 for one namespace" rc=0 "$(_images_rc "$stub_bin" ns ctx)"
+expect "get_k8s_images returns 0 for every namespace" rc=0 "$(_images_rc "$stub_bin" - ctx)"
+expect "get_k8s_images fails for one namespace when kubectl does" rc=1 "$(_images_rc "$down_bin" ns ctx)"
+expect "get_k8s_images fails for every namespace when kubectl does" rc=1 "$(_images_rc "$down_bin")"
 expect "get_k8s_images leaves no globals behind" '' \
   "$(PATH="$stub_bin:$PATH" _leak_diff 'get_k8s_images --kind app,init a-namespace a-context')"
 

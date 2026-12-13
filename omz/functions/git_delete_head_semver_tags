@@ -13,6 +13,12 @@ commit can be rebased/squashed freely and tagged later (see git_tag_semver).
 EOF
   return 0
 fi
+# Ignored, an assumed option such as --dry-run would delete the tags
+if (( $# )); then
+  pprint "🔴 git_delete_head_semver_tags: unexpected argument: $1" "$fgRed" >&2
+  pprint "Run 'git_delete_head_semver_tags --help' for usage." "$fgYellow" >&2
+  return 1
+fi
 
 if ! git rev-parse --git-dir &>/dev/null; then
   pprint "🔴 git_delete_head_semver_tags: not a git repository" "$fgRed" >&2

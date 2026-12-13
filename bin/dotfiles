@@ -41,7 +41,7 @@ install_packages() {
     ${elevate:-} env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null &&
       ${elevate:-} env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$@" > /dev/null
   elif cmd_exists 'microdnf'; then
-    # microdnf 3, as in RHEL 8 and 9 minimal images, has no -q
+    # microdnf 3, as in RHEL 9 and 10 minimal images, has no -q
     ${elevate:-} /usr/bin/microdnf install -y "$@" > /dev/null
   elif cmd_exists 'yum'; then
     ${elevate:-} /usr/bin/yum -q install -y "$@" > /dev/null
@@ -60,24 +60,49 @@ installs_os_package() {
   [ -n "$(tool_command "${1}")" ] && [ -z "$(tool_repo "${1}")" ] && [ ! -f "${DOTFILES_LOCATION}/${1}/install.sh" ]
 }
 
+# is_installed TOOL succeeds when the command of TOOL shows that it is
+# installed: for a Tool that getRelease installs, when it is an executable in
+# ~/.local/bin, and for any other, when it is on PATH. A copy elsewhere, such
+# as one that an OS package brought in, does not count for the first kind: a
+# Rebuild loses it, and a Tool upgrade with getRelease leaves it as it is. See
+# docs/adr/0001-getrelease-tools-install-in-home.md.
+is_installed() {
+  local cmd
+
+  cmd="$(tool_command "${1}")"
+  if [ -n "$(tool_repo "${1}")" ]; then
+    [ -f "${HOME}/.local/bin/${cmd}" ] && [ -x "${HOME}/.local/bin/${cmd}" ]
+  else
+    cmd_exists "${cmd}"
+  fi
+}
+
 # install_release TOOL COMMAND REPO installs TOOL from the release of the
 # GitHub repository REPO that getRelease picks, the newest its cooldown lets
-# through, and fails unless that puts COMMAND on PATH
+# through, and fails unless that puts COMMAND in ~/.local/bin. A copy of
+# COMMAND that is elsewhere on PATH stays, and this names it.
 install_release() {
-  local tool="${1}" cmd="${2}" url="https://github.com/${3}"
+  local tool="${1}" cmd="${2}" url="https://github.com/${3}" other
 
+  # Looked up before getRelease runs, since ~/.local/bin comes first on PATH.
+  # With no executable on PATH, type prints a file that is not one.
+  other="$(type -P "${cmd}")" || true
+  [ -x "${other}" ] || other=''
   if ! getRelease -u "${url}"; then
     echo "🔴 ${tool} install failed: getRelease could not install ${url}" >&2
     exit 1
-  elif ! cmd_exists "${cmd}"; then
-    echo "🔴 ${tool} install failed: getRelease did not put ${cmd} on PATH" >&2
+  elif ! is_installed "${tool}"; then
+    echo "🔴 ${tool} install failed: getRelease did not put ${cmd} in ~/.local/bin" >&2
     exit 1
   fi
   echo "🟢 ${tool} installed successfully"
+  if [ -n "${other}" ]; then
+    echo "🔵 ${other} is left as it is, and zsh now runs ~/.local/bin/${cmd} instead"
+  fi
 }
 
-# install TOOL COMMAND runs the Install step of TOOL unless COMMAND, which
-# shows that it is installed, is already on the machine
+# install TOOL COMMAND runs the Install step of TOOL, whose command is COMMAND,
+# unless it is already installed
 install() {
   local tool="${1}" cmd="${2}" repo
 
@@ -85,7 +110,7 @@ install() {
   # a Tool with no command has no Install step, only a Configure step
   if [ -z "${cmd}" ]; then
     return
-  elif cmd_exists "${cmd}"; then
+  elif is_installed "${tool}"; then
     echo "🟢 ${tool} is already installed"
   else
     echo "⚪ Installing ${tool}"
@@ -109,12 +134,11 @@ install() {
 # OS package of each TOOL whose Install step that is and whose command is not
 # on the machine, and prints nothing when there is none
 install_missing_packages() {
-  local tool cmd
+  local tool
   local -a missing=()
 
   for tool in "$@"; do
-    cmd="$(tool_command "${tool}")"
-    if installs_os_package "${tool}" && ! cmd_exists "${cmd}"; then
+    if installs_os_package "${tool}" && ! is_installed "${tool}"; then
       missing+=("${tool}")
     fi
   done

@@ -23,11 +23,15 @@ jobs:
           # Dev container; also covers apt for Debian-based Lab servers. Required.
           - image: ubuntu:26.04
             experimental: false
-          # Lab server (RHEL 9). Advisory, because getRelease API rate limits can flake.
-          - image: rockylinux:9
+          # Lab server (RHEL family). Release 9 is supported too, but only 10 is
+          # tested. Advisory, because getRelease API rate limits can flake.
+          - image: rockylinux:10
             experimental: true
-          # zypper coverage. No machine runs SUSE in Minimal mode; the Leap
-          # Workstation runs Full mode. Advisory.
+          # microdnf coverage, on an image that lacks tar. Advisory.
+          - image: rockylinux:10-minimal
+            experimental: true
+          # zypper coverage, on an image that lacks find. No machine runs SUSE in
+          # Minimal mode; the Leap Workstation runs Full mode. Advisory.
           - image: opensuse/leap:16.1
             experimental: true
     continue-on-error: ${{ matrix.experimental }}
@@ -39,16 +43,20 @@ jobs:
       # when a person starts it, and sets its own
       env:
         DEBIAN_FRONTEND: noninteractive
-      # tar/gzip are required by getRelease/install.sh. No sudo: as root the
-      # Installer elevates nothing, and getRelease installs without sudo.
-      # The Leap 16 image also lacks findutils, which the Installer needs for find
+      # Only git and ca-certificates, which the checkout step needs before the
+      # Installer runs. The Installer installs everything else it needs, such
+      # as tar, so anything added here would hide a Tool missing from the Tool
+      # list. No sudo: as root the Installer elevates nothing, and getRelease
+      # installs without sudo.
       run: |
         if command -v apt-get > /dev/null; then
-          apt-get update -qq && apt-get install -y -qq git ca-certificates tar gzip
+          apt-get update -qq && apt-get install -y -qq git ca-certificates
         elif command -v dnf > /dev/null; then
-          dnf install -q -y git ca-certificates tar gzip
+          dnf install -q -y git ca-certificates
+        elif command -v microdnf > /dev/null; then
+          microdnf install -y git ca-certificates
         elif command -v zypper > /dev/null; then
-          zypper -nq install git ca-certificates tar gzip findutils
+          zypper -nq install git ca-certificates
         else
           echo "no supported package manager found" && exit 1
         fi

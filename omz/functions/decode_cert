@@ -139,7 +139,9 @@ else
   certigo_cmd='connect'
 fi
 
-# Decode the certificate using certigo
+# Decode the certificate using certigo. jq and yq succeed on the empty input a
+# failed certigo leaves them, so without pipe_fail its failure would be lost.
+setopt local_options pipe_fail
 case "$output_format" in
   raw)
     certigo "$certigo_cmd" --json "$target"
@@ -151,5 +153,3 @@ case "$output_format" in
     certigo "$certigo_cmd" --json "$target" | jq "$filter" | yq -P
     ;;
 esac
-
-return 0

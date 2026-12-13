@@ -114,7 +114,9 @@ for k in "${kind_list[@]}"; do
 done
 kind_filter="${kind_filter%, }"
 
-# Extract, normalize, count
+# Extract, normalize, count. column ends the pipe and succeeds whatever came
+# before it, so without pipe_fail a failed kubectl would be lost.
+setopt local_options pipe_fail
 kubectl --context "$context" get pods "${ns_args[@]}" -o json \
 | jq -r "
   .items[]
@@ -148,5 +150,3 @@ kubectl --context "$context" get pods "${ns_args[@]}" -o json \
       } | column -t
     fi
   }
-
-return 0

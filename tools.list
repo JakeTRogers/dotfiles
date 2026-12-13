@@ -7,7 +7,9 @@
 #   name     the Tool, which is also its directory in the Checkout when it
 #            has an Install step or a Configure step of its own
 #   command  the command that shows the Tool is installed, or - for a Tool
-#            with no Install step
+#            with no Install step. For a Tool with a repository it must be in
+#            ~/.local/bin, where getRelease installs it, and a copy elsewhere
+#            does not count. For any other Tool it may be anywhere on PATH.
 #   mode     the Install mode that includes the Tool: minimal for both Install
 #            modes, full for Full mode only
 #   repo     the GitHub repository, as owner/repo, whose release getRelease
@@ -19,7 +21,7 @@
 #            One that the Tool needs only in Full mode ends in :full, as in
 #            curl:full. The Installer refuses a run that includes the Tool
 #            while one it needs is an Exclusion, unless that one's command is
-#            already on the machine.
+#            already on the machine, anywhere on PATH.
 #
 # omz is a zsh function, never a command on PATH, so the Installer runs omz's
 # Install step every time, and that step looks for oh-my-zsh itself. For the
@@ -33,23 +35,27 @@
 # neovim needs none: its Install step is the OS package, and its Configure
 # step only links its config.
 
-# name      command     mode     repo                needs
-curl        curl        minimal  -                   -
-less        less        minimal  -                   -
-tree        tree        minimal  -                   -
-git         git         minimal  -                   -
-gpg         gpg         minimal  -                   -
-vim         vim         minimal  -                   curl:full git:full
-zsh         zsh         minimal  -                   -
-omz         omz         minimal  -                   curl git zsh
-getRelease  getRelease  minimal  -                   curl
-bat         bat         minimal  sharkdp/bat         getRelease
-fd          fd          minimal  sharkdp/fd          getRelease
-fzf         fzf         minimal  junegunn/fzf        getRelease omz
-ripgrep     rg          minimal  BurntSushi/ripgrep  getRelease
-delta       delta       minimal  dandavison/delta    getRelease bat
-jq          jq          minimal  -                   -
-agents      -           minimal  -                   jq
-neovim      nvim        full     -                   -
-tmux        tmux        full     -                   git
-just        just        full     casey/just          getRelease
+# name        command       mode     repo                    needs
+curl          curl          minimal  -                       -
+tar           tar           minimal  -                       -
+gzip          gzip          minimal  -                       -
+findutils     find          minimal  -                       -
+less          less          minimal  -                       -
+tree          tree          minimal  -                       -
+git           git           minimal  -                       -
+gpg           gpg           minimal  -                       -
+vim           vim           minimal  -                       curl:full git:full
+zsh           zsh           minimal  -                       -
+omz           omz           minimal  -                       curl git zsh findutils
+getRelease    getRelease    minimal  -                       curl tar gzip findutils
+bat           bat           minimal  sharkdp/bat             getRelease findutils
+fd            fd            minimal  sharkdp/fd              getRelease
+fzf           fzf           minimal  junegunn/fzf            getRelease omz
+ripgrep       rg            minimal  BurntSushi/ripgrep      getRelease
+delta         delta         minimal  dandavison/delta        getRelease bat
+jq            jq            minimal  -                       -
+agents        -             minimal  -                       jq
+neovim        nvim          full     -                       -
+tmux          tmux          full     -                       git
+tmux-fingers  tmux-fingers  full     Morantron/tmux-fingers  getRelease tmux
+just          just          full     casey/just              getRelease

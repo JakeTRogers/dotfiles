@@ -11,8 +11,9 @@
 emulate -L zsh
 
 # [[ =~ ]] writes its capture variables into the enclosing scope unless
-# they are declared local first.
+# they are declared local first. This function reads $match.
 local MATCH MBEGIN MEND
+local -a match mbegin mend
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: ghist [-N | COMMIT]
@@ -48,9 +49,38 @@ git rev-parse --git-dir >/dev/null 2>&1 || { pprint "🔴 ghist: not a git repos
 
 local log_format='%C(yellow)%h%C(reset) %C(green)%G?%C(reset) %C(blue)%an%C(reset) %C(cyan)%cr%C(reset) %s %C(auto)%d%C(reset)'
 
+# git log's status is never returned: leaving the pager early kills it with
+# SIGPIPE. Whatever would make it fail is refused before it runs instead.
+local count
+if [[ $1 =~ ^-0*([0-9]+)$ ]]; then
+  count="${match[1]}"
+  # The largest count git holds. Judged here, since an older git accepts a larger
+  # one; by its length first, since zsh cannot hold a long number either.
+  if (( ${#count} > 10 || count > 2147483647 )); then
+    pprint "🔴 ghist: number too large: $1" "$fgRed" >&2
+    return 1
+  fi
+elif [[ $1 == -?* ]]; then
+  pprint "🔴 ghist: unknown option: $1" "$fgRed" >&2
+  pprint "Run 'ghist --help' for usage." "$fgYellow" >&2
+  return 1
+elif [[ -n $1 ]]; then
+  # rev-parse --verify also takes ^COMMIT, which excludes a commit
+  if [[ $1 == '^'* ]] || ! git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1; then
+    pprint "🔴 ghist: not a commit: $1" "$fgRed" >&2
+    return 1
+  fi
+fi
+
+# -N and COMMIT both show history that ends at HEAD
+if [[ -n $1 ]] && ! git rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+  pprint "🔴 ghist: no commits on $(git symbolic-ref --short -q HEAD) yet" "$fgRed" >&2
+  return 1
+fi
+
 # Handle -N syntax (e.g., -5)
-if [[ $1 =~ ^-[0-9]+$ ]]; then
-  git log --decorate --pretty=format:"$log_format" --graph --date-order -n "${1#-}"
+if [[ -n $count ]]; then
+  git log --decorate --pretty=format:"$log_format" --graph --date-order -n "$count"
   return 0
 fi
 
@@ -59,11 +89,8 @@ if [[ -n $1 ]]; then
   # A root commit has no parent for COMMIT^ to name; excluding nothing shows
   # the history from the root itself.
   local history_range="$1^..HEAD"
-  if git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1 &&
-     ! git rev-parse --verify --quiet "$1^" >/dev/null 2>&1; then
-    history_range=HEAD
-  fi
-  git log --decorate --pretty=format:"$log_format" --graph --date-order "$history_range"
+  git rev-parse --verify --quiet "$1^" >/dev/null 2>&1 || history_range=HEAD
+  git log --decorate --pretty=format:"$log_format" --graph --date-order "$history_range" --
   return 0
 fi
 

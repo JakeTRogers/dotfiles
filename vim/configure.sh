@@ -11,9 +11,18 @@ if [ "${INSTALL_MODE}" = 'full' ]; then
   # upstream branch. `just pins` lists the pins that are behind
   plugin_names=()
   while read -r plugin_name repo commit; do
-    # pathogen is one file from its pinned commit, not a plugin directory
+    # pathogen is one file from its pinned commit, not a plugin directory. The
+    # commit of the last download that succeeded is recorded beside it, so a
+    # Re-run downloads it again, and needs the network, only when the pin moved
+    # or the file is missing. The download takes the file's place once it is
+    # whole, so one that breaks off leaves the file that the record names
     if [ "$plugin_name" = 'vim-pathogen' ]; then
-      curl -fLSso "${HOME}/.vim/autoload/pathogen.vim" "https://raw.githubusercontent.com/tpope/vim-pathogen/${commit}/autoload/pathogen.vim"
+      pathogen="${HOME}/.vim/autoload/pathogen.vim"
+      if [ ! -f "$pathogen" ] || [ "$(cat "${HOME}/.vim/autoload/.pathogen-pin" 2> /dev/null)" != "$commit" ]; then
+        curl -fLSso "${pathogen}.download" "https://raw.githubusercontent.com/tpope/vim-pathogen/${commit}/autoload/pathogen.vim"
+        mv -f "${pathogen}.download" "$pathogen"
+        echo "$commit" > "${HOME}/.vim/autoload/.pathogen-pin"
+      fi
       continue
     fi
     plugin_dir="${HOME}/.vim/bundle/${plugin_name}"

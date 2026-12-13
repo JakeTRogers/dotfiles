@@ -71,11 +71,14 @@ if [ "$mode" = full ]; then
   # just is a Full mode Tool that getRelease installs, so it belongs there too
   excluded just || test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }
   # each vim plugin is at the commit vim/pins records for it; pathogen is one
-  # file from its pinned commit, not a plugin directory
+  # file, downloaded from the commit recorded beside it
   while read -r name _ commit; do
     ! excluded vim || break
-    [ "$name" != vim-pathogen ] || continue
-    got="$(git -C "$HOME/.vim/bundle/$name" rev-parse HEAD || true)"
+    if [ "$name" = vim-pathogen ]; then
+      got="$(cat "$HOME/.vim/autoload/.pathogen-pin" || true)"
+    else
+      got="$(git -C "$HOME/.vim/bundle/$name" rev-parse HEAD || true)"
+    fi
     [ "$got" = "$commit" ] || { echo "vim plugin $name: expected $commit, got '$got'"; exit 1; }
   done < vim/pins
   # tpm and each tmux plugin are at the commit tmux/pins records for them

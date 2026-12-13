@@ -43,6 +43,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
   - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - A copy from the OS package manager, such as the bat that Fedora installs along with git, stays as it is, and the Installer still adds its own in `~/.local/bin`, which zsh finds first. The run that adds it prints one line that names the other copy. To keep only the OS package, make the Tool an Exclusion
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p`, `git add -p`, `git blame` and `git grep`
   - Linked to `delta.gitconfig` next to the XDG git config, which [git/gitconfig](git/gitconfig) includes when the file exists, so a machine without the link keeps `less -F -X` as its pager. It uses the same Tokyo Night theme as bat
@@ -99,7 +100,7 @@ The choices file is not tracked in this repo. It holds one `key=value` pair per 
 
 Any other argument is refused with a usage line, before anything on the machine changes. `install.sh` finds the Checkout from its own location, so it can be started from any directory, as in `~/dotfiles/install.sh full`.
 
-The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it, the GitHub repository getRelease installs it from when it is one of those, and the Tools it needs. The needs are checked when a machine excludes a Tool, as described next.
+The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it, the GitHub repository getRelease installs it from when it is one of those, and the Tools it needs. A Tool that getRelease installs counts as installed only when its command is in `~/.local/bin`, and any other Tool when its command is on `PATH`. The needs are checked when a machine excludes a Tool, as described next.
 
 A machine can leave Tools out of its Install mode, as a jump server that runs Full mode without neovim and tmux does. tmux-fingers needs tmux, so it is left out too:
 
@@ -111,7 +112,8 @@ A machine can leave Tools out of its Install mode, as a jump server that runs Fu
 - For each Exclusion among the Tools of its Install mode, a run leaves out the Tool's Install step and its Configure step and prints `⏭️ neovim is excluded on this machine`. An Exclusion for a Tool outside the Install mode, such as neovim in Minimal mode, is saved and has no other effect.
 - An Exclusion removes nothing. A Tool that an earlier run installed stays installed and configured, and the Installer only names it as excluded.
 - A name that is not in the Tool list, on the command line or in the choices file, stops the run before anything on the machine changes, with the valid names listed.
-- Before it changes anything, the Installer also refuses a run in which a Tool it includes needs an Exclusion, and names both Tools: `./install.sh --exclude getRelease` is refused on a new machine because bat, among others, needs getRelease. Exclude the Tools that need it too. The run is allowed when the Exclusion's command is already on the machine, as when the OS image provides git. omz has no command on `PATH` that could show this, so a machine that excludes omz excludes fzf too.
+- Before it changes anything, the Installer also refuses a run in which a Tool it includes needs an Exclusion, and names both Tools: `./install.sh --exclude getRelease` is refused on a new machine because bat, among others, needs getRelease. Exclude the Tools that need it too. The run is allowed when the Exclusion's command is already on the machine, anywhere on `PATH`, as when the OS image provides git. omz has no command on `PATH` that could show this, so a machine that excludes omz excludes fzf too.
+- A machine that excludes getRelease but brings its own must have that one install into `~/.local/bin`, with `getRelease config set installDir '~/.local/bin'`. Otherwise the run stops at the first Tool that getRelease puts elsewhere.
 - `just tool <name>` installs and configures one Tool even when it is an Exclusion, since it asks for that Tool by name.
 - A new Dev container has no Machine choices, because the Dev Containers extension cannot pass arguments to `install.sh`, so its first build has no Exclusions. Run `./install.sh --exclude <tool>` in it by hand; a Home volume then keeps the choice.
 

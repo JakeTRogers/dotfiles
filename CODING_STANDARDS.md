@@ -11,7 +11,7 @@ Each status line the Installer prints starts with one status marker. Continuatio
 | 🟢     | Success, or the work was already done                   |
 | 🔴     | Failure                                                 |
 | ⚠️     | Warning: something is wrong, but the Installer continues |
-| 🔵     | Configuring a Tool (its Configure step)                 |
+| 🔵     | Configuring a Tool (its Configure step), or a note      |
 | ⚪     | Installing a Tool (its Install step)                    |
 | ⏭️     | An Exclusion, which the run leaves out                  |
 

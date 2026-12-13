@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 
-set -eu
+set -euo pipefail
 : "${DOTFILES_LOCATION:?DOTFILES_LOCATION must be set to the dotfiles repo path}"
 
 zsh_custom="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"

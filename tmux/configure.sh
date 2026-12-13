@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 ln -sf "${DOTFILES_LOCATION}/tmux/tmux.conf" "${HOME}/.tmux.conf"
 
@@ -12,12 +12,12 @@ ln -sf "${DOTFILES_LOCATION}/tmux/tmux.conf" "${HOME}/.tmux.conf"
 # default branch. `just pins` lists the pins that are behind
 while read -r plugin_name repo commit; do
   plugin_dir="${HOME}/.tmux/plugins/${plugin_name}"
-  "${DOTFILES_LOCATION}/bin/pin_checkout" "$repo" "$commit" "$plugin_dir"
+  "${DOTFILES_LOCATION}/bin/pin_checkout" "${repo}" "${commit}" "${plugin_dir}"
   # A directory that tpm fetched, before the pins, keeps the remote that
   # tpm's prefix + U merges from, which would move the plugin off its pin.
   # Without a remote, prefix + U fails, as it does in a directory made here
-  for remote in $(git -C "$plugin_dir" remote); do
-    git -C "$plugin_dir" remote remove "$remote"
+  for remote in $(git -C "${plugin_dir}" remote); do
+    git -C "${plugin_dir}" remote remove "${remote}"
   done
   echo "🟢 ${plugin_name} is at its pin ${commit:0:7}"
 done < "${DOTFILES_LOCATION}/tmux/pins"

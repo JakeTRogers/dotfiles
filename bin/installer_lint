@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Check the conventions of the Installer's scripts that shellcheck does not:
+# install.sh, bin/dotfiles and each Tool's install.sh and configure.sh, bash
+# and zsh alike. Pre-commit gives it the files.
+#
+#   bin/installer_lint FILE...
+#
+# - The first command is set -euo pipefail, so an unset variable or a failed
+#   stage of a pipe stops the script, as a failed command does.
+# - A function is defined as name() {, without the function keyword.
+
+set -euo pipefail
+
+failures=0
+fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
+
+for file in "$@"; do
+  # the first line that is neither empty nor a comment, the shebang included
+  first="$(awk '!/^[[:space:]]*(#|$)/ { print; exit }' "${file}")"
+  if [ "${first}" != 'set -euo pipefail' ]; then
+    fail "${file}: the first command is '${first}', not 'set -euo pipefail'"
+  fi
+  while IFS= read -r line; do
+    fail "${file}:${line%%:*}: define the function as name() {, without the function keyword"
+  done < <(grep -nE '^[[:space:]]*function[[:space:]]' "${file}" || true)
+done
+
+if [ "${failures}" -ne 0 ]; then
+  exit 1
+fi

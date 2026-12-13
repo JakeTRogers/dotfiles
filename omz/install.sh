@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 
-set -eu
+set -euo pipefail
 : "${DOTFILES_LOCATION:?DOTFILES_LOCATION must be set to the dotfiles repo path}"
 
 # Oh My Zsh is pinned to a commit in omz/pins, to reduce supply chain risk from

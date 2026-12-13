@@ -39,7 +39,7 @@ has_relocate() {
 
   version="$(getRelease version 2> /dev/null)" || return 1
   [[ "${version}" =~ ${version_re} ]] || return 1
-  (( BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 7) ))
+  ((BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 7)))
 }
 
 # has_json_escape succeeds when getRelease's JSON output, from Go's
@@ -75,7 +75,7 @@ remove_old_copy() {
     return 1
   fi
   # shellcheck disable=SC2086,SC2154  # $elevate is exported by install.sh and must word-split
-  $elevate rm -f -- "$1"
+  ${elevate:-} rm -f -- "$1"
 }
 
 # print_entry prints relocate's outcome for one binary, from the fields of its

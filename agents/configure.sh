@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 # Copy the one instruction file to each agent's user-level instruction file,
 # so every repo and Dev container gets the same rules. Copy rather than link: a

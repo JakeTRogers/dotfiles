@@ -26,6 +26,27 @@ repos:
         # git-template hooks listed are pre-commit-generated shims (post-merge is not)
         exclude_types: [ zsh ]
         exclude: ^(omz/(install|configure)\.sh|fzf/fzf-git\.sh|git/git-template/hooks/(commit-msg|pre-commit|pre-push|prepare-commit-msg))$
+      - id: shellcheck
+        alias: shellcheck-braces
+        name: shellcheck braces (Installer scripts)
+        # The Installer's bash scripts brace every expansion, as in ${HOME}.
+        # Other scripts, such as bin/smoke_verify, are written without braces
+        # throughout, so the check is on for these only. omz's are zsh.
+        files: ^(install\.sh|bin/dotfiles|[^/]+/(install|configure)\.sh)$
+        exclude: ^omz/
+        args: [ --enable=require-variable-braces ]
+  - repo: https://github.com/MaxWinterstein/shfmt-py
+    rev: 259c873d8ebd3f0c90052cf29b5cb829391bc1b3  # frozen: v4.2.0
+    hooks:
+      - id: shfmt
+        name: shfmt (Installer scripts)
+        # Rewrites a script whose indentation or spacing differs. omz's are
+        # zsh, which shfmt cannot parse in full. Other scripts are left out:
+        # shfmt would rewrite over 100 lines there, and put spaces into the array
+        # keys in bin/pins.
+        files: ^(install\.sh|bin/dotfiles|[^/]+/(install|configure)\.sh)$
+        exclude: ^omz/
+        args: [ -w, -i, "2", -ci, -sr ]
   - repo: https://github.com/rhysd/actionlint
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:
@@ -36,6 +57,14 @@ repos:
         # you installed it. Otherwise they are skipped silently.
   - repo: local
     hooks:
+      - id: installer-lint
+        name: Installer script conventions
+        # What shellcheck does not check in the Installer's scripts, bash and
+        # zsh alike: the set line that starts each one, and how functions are
+        # defined
+        language: system
+        entry: bin/installer_lint
+        files: ^(install\.sh|bin/dotfiles|[^/]+/(install|configure)\.sh)$
       - id: zsh-syntax
         name: zsh syntax check (zsh -n)
         language: system

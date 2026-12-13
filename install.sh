@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 ###
 # Installation of packages, configurations, and dotfiles
@@ -77,7 +77,7 @@ else
 fi
 
 # create elevate variable to use sudo if needed
-if [ "$EUID" -eq 0 ]; then
+if [ "${EUID}" -eq 0 ]; then
   elevate=''
 else
   elevate='sudo'

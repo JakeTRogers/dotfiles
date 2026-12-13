@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 # bat reads its settings and themes from ~/.config/bat, which is linked to
 # this repo's. In a ~/.config/bat that is a directory of the user's own, ln

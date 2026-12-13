@@ -15,7 +15,7 @@
 # Exclusions out of its run, and never runs this for one. `just tool <name>`
 # does: it asks for one Tool by name, so that Tool gets both steps even on a
 # machine that excludes it, and stays an Exclusion for the next install.sh.
-set -e
+set -euo pipefail
 
 if [ -z "${DOTFILES_LOCATION:-}" ]; then
   echo "🔴 DOTFILES_LOCATION is not set. Run install.sh, or 'just tool <name>' for one Tool" >&2
@@ -24,7 +24,7 @@ fi
 source "${DOTFILES_LOCATION}/bin/tool_list.sh"
 read_tool_list "${DOTFILES_LOCATION}/tools.list"
 
-function cmd_exists() {
+cmd_exists() {
   command -v "${1}" &> /dev/null
 }
 
@@ -33,20 +33,20 @@ function cmd_exists() {
 # them all. It exits when the machine has no package manager it supports.
 # $elevate is exported by install.sh and must word-split ('' or 'sudo')
 # shellcheck disable=SC2086,SC2154
-function install_packages() {
+install_packages() {
   if cmd_exists 'apt'; then
     # Without the frontend, a debconf question, such as tzdata's, waits on the
     # terminal for an answer while its text goes to /dev/null. env carries
     # the variable through sudo.
-    $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null &&
-      $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$@" > /dev/null
+    ${elevate:-} env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null &&
+      ${elevate:-} env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$@" > /dev/null
   elif cmd_exists 'microdnf'; then
     # microdnf 3, as in RHEL 8 and 9 minimal images, has no -q
-    $elevate /usr/bin/microdnf install -y "$@" > /dev/null
+    ${elevate:-} /usr/bin/microdnf install -y "$@" > /dev/null
   elif cmd_exists 'yum'; then
-    $elevate /usr/bin/yum -q install -y "$@" > /dev/null
+    ${elevate:-} /usr/bin/yum -q install -y "$@" > /dev/null
   elif cmd_exists 'zypper'; then
-    $elevate /usr/bin/zypper -q install -y "$@" > /dev/null
+    ${elevate:-} /usr/bin/zypper -q install -y "$@" > /dev/null
   else
     echo "🔴 unable to install $*: no supported package manager (apt, microdnf, yum, zypper)"
     exit 1
@@ -56,14 +56,14 @@ function install_packages() {
 # installs_os_package TOOL succeeds when the Install step of TOOL is the OS
 # package named as the Tool: it has a command, no repository in the Tool list
 # and no install.sh of its own
-function installs_os_package() {
+installs_os_package() {
   [ -n "$(tool_command "${1}")" ] && [ -z "$(tool_repo "${1}")" ] && [ ! -f "${DOTFILES_LOCATION}/${1}/install.sh" ]
 }
 
 # install_release TOOL COMMAND REPO installs TOOL from the release of the
 # GitHub repository REPO that getRelease picks, the newest its cooldown lets
 # through, and fails unless that puts COMMAND on PATH
-function install_release() {
+install_release() {
   local tool="${1}" cmd="${2}" url="https://github.com/${3}"
 
   if ! getRelease -u "${url}"; then
@@ -78,7 +78,7 @@ function install_release() {
 
 # install TOOL COMMAND runs the Install step of TOOL unless COMMAND, which
 # shows that it is installed, is already on the machine
-function install () {
+install() {
   local tool="${1}" cmd="${2}" repo
 
   repo="$(tool_repo "${tool}")"
@@ -106,7 +106,7 @@ function install () {
 # install_missing_packages TOOL... installs, in one package manager call, the
 # OS package of each TOOL whose Install step that is and whose command is not
 # on the machine, and prints nothing when there is none
-function install_missing_packages() {
+install_missing_packages() {
   local tool cmd
   local -a missing=()
 
@@ -123,7 +123,7 @@ function install_missing_packages() {
 }
 
 # configure TOOL runs the Configure step of TOOL, when it has one
-function configure () {
+configure() {
   local tool="${1}"
 
   if [ -f "${DOTFILES_LOCATION}/${tool}/configure.sh" ]; then
@@ -133,7 +133,7 @@ function configure () {
 }
 
 # refuse_unknown NAME... exits when a NAME is not a Tool
-function refuse_unknown() {
+refuse_unknown() {
   local name
   local -a tools
 

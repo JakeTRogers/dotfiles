@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 # gpg expects a home directory that only its owner can enter, and warns on
 # every call about one that others can. A new one gets that mode whatever the
@@ -9,7 +9,7 @@ set -e
 gnupg_dir="${HOME}/.gnupg"
 if [ -d "${gnupg_dir}" ]; then
   mode="$(stat -L -c '%a' "${gnupg_dir}")"
-  if (( 8#${mode} & 8#077 )); then
+  if ((8#${mode} & 8#077)); then
     echo "⚠️ ${gnupg_dir} has mode ${mode}, which lets other accounts into it; gpg expects 700, so run: chmod 700 '${gnupg_dir}'"
   fi
 else

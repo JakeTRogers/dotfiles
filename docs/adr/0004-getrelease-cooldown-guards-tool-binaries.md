@@ -10,5 +10,5 @@ bat, fd, fzf, ripgrep, delta and just are installed at their newest release, wit
 ## Consequences
 
 - A Tool upgrade of these six Tools stays outside the Checkout: `getRelease upgrade --all` moves them, and two machines can hold different versions.
-- The cooldown does not cover getRelease itself. Its Install step takes `releases/latest` and checks it against the checksum file of the same release, and the Configure step upgrades an old getRelease with `--cooldown 0`. getRelease is the maintainer's own project, so its releases are trusted as this repo is.
+- The cooldown does not cover getRelease's own install. Its Install step takes `releases/latest` and checks it against the checksum file of the same release, and the Configure step upgrades an old getRelease with `--cooldown 0`. getRelease is the maintainer's own project, so its releases are trusted as this repo is. The Configure step then has getRelease record itself in its history, by installing the release that runs once more through itself, so `getRelease upgrade --all` moves getRelease too, under the cooldown, from then on.
 - The omz, tmux and vim plugins come from Git repositories with no releases to cool down, so this decision does not cover them. They are pinned to commits in pin files, and `just pins` applies the same 10-day wait when it offers a newer commit.

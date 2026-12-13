@@ -10,7 +10,8 @@ set -euo pipefail
 # so on a machine that already has getRelease only this Configure step runs.
 # That is why it also installs, upgrades and removes binaries: it makes sure
 # the getRelease on PATH can relocate, then moves whatever getRelease installed
-# elsewhere into ~/.local/bin.
+# elsewhere into ~/.local/bin, and last has getRelease record itself in its
+# history, so that getRelease upgrade --all moves it with the other Tools.
 readonly home_bin_dir="${HOME}/.local/bin"
 readonly install_command='install -m 755 {source} {target}'
 # where getRelease installed binaries with sudo before they moved into
@@ -25,6 +26,7 @@ readonly old_install_path="${old_install_dir}/getRelease"
 # 4, and in `history list` installPath is the last field of each binary.
 # Values stay JSON-escaped.
 readonly version_re='^getRelease ([0-9]+)\.([0-9]+)\.'
+readonly release_re='^getRelease ([0-9]+\.[0-9]+\.[^ ]+)'
 readonly install_path_re='^ +"installPath": "(.*)"$'
 readonly entry_field_re='^      "([a-zA-Z]+)": "(.*)",?$'
 readonly entry_end_re='^    },?$'
@@ -129,7 +131,12 @@ if ! history_json="$(getRelease history list --format json)"; then
   exit 1
 fi
 
+getrelease_recorded=false
 if is_recorded "${history_json}" "${getrelease_path}"; then
+  getrelease_recorded=true
+fi
+
+if [[ "${getrelease_recorded}" == true ]]; then
   # relocate moves it below. One too old to relocate is first upgraded where it
   # is, with its current installCommand; the Install step also trusts
   # releases/latest with no cooldown. A failed upgrade is reported by the check
@@ -218,6 +225,24 @@ getRelease config set installCommand "${install_command}"
 if [[ "${old_copies_remain}" == true ]]; then
   echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above"
   exit 1
+fi
+
+# The Install step downloads getRelease without getRelease, so its history
+# does not record it, and getRelease upgrade --all, which works from that
+# history, would never move it. Installing the getRelease that now runs from
+# ~/.local/bin once more, through itself, records it. The call names its own
+# release, since the cooldown would put an older one in its place, and passes
+# --cooldown 0, since a named release younger than the cooldown is refused and
+# the Install step takes the newest. From then on getRelease upgrade --all
+# moves it under the cooldown. Without a network this waits for a later run.
+if [[ "${getrelease_recorded}" == false ]]; then
+  if [[ "$(getRelease version 2> /dev/null)" =~ ${release_re} ]] &&
+    record_output="$(getRelease "JakeTRogers/getRelease@v${BASH_REMATCH[1]}" --cooldown 0 2>&1)"; then
+    echo "🟢 getRelease recorded itself in its history, so getRelease upgrade --all moves it"
+  else
+    printf '%s\n' "${record_output:-}"
+    echo "⚠️ getRelease could not record itself in its history, so getRelease upgrade --all leaves it out until a later Installer run records it"
+  fi
 fi
 
 echo "🟢 getRelease installs into ${home_bin_dir} without sudo"

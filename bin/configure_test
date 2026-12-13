@@ -57,13 +57,14 @@ new_home() {
 # configure TOOL runs the Configure step of TOOL from the Tool's directory, as
 # bin/dotfiles does, in HOME as it is. Its output goes to ${work}/out and its
 # exit status to ${status}. A checkout set for the call is the Checkout the
-# step is told it runs from, in place of this one.
+# step is told it runs from, in place of this one, and a path_first set for
+# the call is a directory that goes on PATH before the stand-ins.
 configure() {
   rm -f -- "${elevate_log}" "${command_log}"
   status=0
   (
     cd "${repo}/${1}" &&
-      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u ZSH_CUSTOM HOME="${home}" PATH="${bin}:${PATH}" \
+      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u ZSH_CUSTOM HOME="${home}" PATH="${path_first:+${path_first}:}${bin}:${PATH}" \
         DOTFILES_LOCATION="${checkout:-${repo}}" INSTALL_MODE='' elevate="${work}/elevate" ./configure.sh
   ) > "${work}/out" 2>&1 || status=$?
 }
@@ -547,22 +548,50 @@ done
 ###
 # getRelease: the old copies it removes with $elevate
 ###
-# A stand-in getRelease answers what the step asks of it. Its history records
-# the stand-in itself, so the step neither installs nor upgrades getRelease,
-# and relocate prints the report in ${work}/report.json, in the layout of
-# getRelease's own JSON.
+# A stand-in getRelease answers what the step asks of it. Its history is
+# ${work}/history.json, which records the stand-in itself until a check says
+# otherwise, so the step neither installs nor upgrades getRelease. relocate
+# prints the report in ${work}/report.json, both in the layout of getRelease's
+# own JSON. An install of getRelease itself is recorded in ${command_log}, and
+# fails while ${work}/install.fails exists.
 cat > "${bin}/getRelease" <<EOF
 #!/bin/sh
 case "\${1} \${2:-}" in
   'version '*) echo 'getRelease 2.1.0 (linux/amd64)' ;;
-  'history list') printf '[\n  {\n    "binaries": [\n      {\n        "installPath": "%s"\n      }\n    ]\n  }\n]\n' "${bin}/getRelease" ;;
+  'history list') cat "${work}/history.json" ;;
   'history path') echo "${home}/.local/share/getRelease/history.json" ;;
   'relocate '*) cat "${work}/report.json" ;;
   'config set') ;;
+  'JakeTRogers/getRelease@'*)
+    echo "getRelease \$*" >> "${command_log}"
+    if [ -e "${work}/install.fails" ]; then
+      echo 'Error: the stand-in could not reach GitHub' >&2
+      exit 1
+    fi
+    ;;
   *) echo "the stand-in getRelease has no answer for: \$*" >&2; exit 1 ;;
 esac
 EOF
 chmod +x "${bin}/getRelease"
+
+# history_records PATH... gives the stand-in getRelease a history that
+# records one binary at each PATH, or none
+history_records() {
+  local path separator=''
+  if [ "$#" -eq 0 ]; then
+    echo '[]' > "${work}/history.json"
+    return
+  fi
+  {
+    printf '['
+    for path in "$@"; do
+      printf '%s\n  {\n    "binaries": [\n      {\n        "installPath": "%s"\n      }\n    ]\n  }' "${separator}" "${path}"
+      separator=','
+    done
+    printf '\n]\n'
+  } > "${work}/history.json"
+}
+history_records "${bin}/getRelease"
 
 # relocate_report FROM... writes the report of a relocate that moved one
 # binary from each FROM into ~/.local/bin and could not remove the old copy
@@ -671,6 +700,68 @@ check_status_line failed "${moved_to}" "installing ${moved_to}: exit status 1" f
   "🔴 getRelease failed example/tool: installing ${moved_to}: exit status 1"
 check_status_line install-failed "${moved_to}" 'exit status 1' false \
   "🔴 getRelease failed example/tool: installing ${moved_to}: exit status 1"
+
+###
+# getRelease: its own record in its history
+###
+# The Install step downloads getRelease with curl, so its history did not
+# record it, and getRelease upgrade --all, which works from that history,
+# never moved it. Installing it once through itself records it, at the
+# release that runs: the cooldown would put an older one in its place.
+record='getRelease JakeTRogers/getRelease@v2.1.0 --cooldown 0'
+installs_line="🟢 getRelease installs into ${home}/.local/bin without sudo"
+mkdir -p "${work}/home_bin"
+cp "${bin}/getRelease" "${work}/home_bin/getRelease"
+
+# configure_unrecorded runs the step with the stand-in at
+# ~/.local/bin/getRelease, as the Install step leaves it, and a history that
+# records nothing
+configure_unrecorded() {
+  new_home
+  mkdir -p "${home}/.local/bin"
+  cp "${work}/home_bin/getRelease" "${home}/.local/bin/getRelease"
+  history_records
+  relocate_report
+  path_first="${home}/.local/bin" configure getRelease
+}
+
+configure_unrecorded
+if [ "${status}" -ne 0 ]; then
+  fail "getRelease failed with an unrecorded getRelease in ~/.local/bin: exit status ${status}: $(cat "${work}/out")"
+elif [ "$(cat "${command_log}" 2> /dev/null)" != "${record}" ]; then
+  fail "getRelease ran $(cat "${command_log}" 2> /dev/null), not ${record}"
+elif [ "$(tail -n 1 "${work}/out")" != "${installs_line}" ]; then
+  fail "getRelease did not end with '${installs_line}': $(cat "${work}/out")"
+else
+  pass 'getRelease records an unrecorded getRelease in ~/.local/bin at the release that runs'
+fi
+
+history_records "${home}/.local/bin/getRelease"
+relocate_report
+path_first="${home}/.local/bin" configure getRelease
+if [ "${status}" -ne 0 ]; then
+  fail "getRelease failed once its history recorded it: exit status ${status}: $(cat "${work}/out")"
+elif [ -e "${command_log}" ]; then
+  fail "getRelease installed itself again once its history recorded it: $(cat "${command_log}")"
+else
+  pass 'getRelease does not install itself again once its history records it'
+fi
+
+# A Re-run that cannot reach GitHub still finishes, and a later one records it
+touch "${work}/install.fails"
+configure_unrecorded
+rm -f -- "${work}/install.fails"
+if [ "${status}" -ne 0 ]; then
+  fail "getRelease failed when it could not record itself: exit status ${status}: $(cat "${work}/out")"
+elif ! grep -qxF 'Error: the stand-in could not reach GitHub' "${work}/out" ||
+  ! grep '^⚠️ ' "${work}/out" | grep -qF 'could not record itself in its history'; then
+  fail "getRelease did not warn that it could not record itself, with getRelease's error: $(cat "${work}/out")"
+elif [ "$(tail -n 1 "${work}/out")" != "${installs_line}" ]; then
+  fail "getRelease did not end with '${installs_line}': $(cat "${work}/out")"
+else
+  pass 'getRelease warns and goes on when it cannot record itself'
+fi
+history_records "${bin}/getRelease"
 
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"

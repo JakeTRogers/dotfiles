@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 
 set -euo pipefail
-: "${DOTFILES_LOCATION:?DOTFILES_LOCATION must be set to the dotfiles repo path}"
+: "${DOTFILES_LOCATION:?DOTFILES_LOCATION must be set to the Checkout's path}"
 
 zsh_custom="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
 
@@ -100,7 +100,7 @@ fi
 # link every completion, in one ln
 ln -sf -t "${zsh_custom}/completions" "${DOTFILES_LOCATION}/omz/completions"/*
 
-### SETUP CUSTOM SCRIPTS ###
+# link the omz scripts into ~/bin
 # remove this repo's dead symlinks from the custom scripts directory or create it if it doesn't exist
 if [ -e "${HOME}/bin" ]; then
   remove_dead_links "${HOME}/bin"

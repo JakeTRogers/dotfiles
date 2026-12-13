@@ -1,4 +1,4 @@
-# gresign: sign the commits after the branch base for real, with a throwaway
+# gresign: sign the commits after the Branch base for real, with a throwaway
 # SSH key, so no key of the user's is ever touched. The fixture is a feature
 # branch of two unsigned commits on a pushed main, with one of them pushed too.
 (
@@ -28,7 +28,7 @@
 _gresign_view() {  # signature, tree and message of each commit, oldest first
   git -C "$sandbox/w" log --reverse --format='%G? %T %s|%b' "$@" | tr '\n' ' '
 }
-_gresign_subjects() {  # subjects after the branch base, oldest first
+_gresign_subjects() {  # subjects after the Branch base, oldest first
   git -C "$sandbox/w" log --reverse --format=%s "$resign_base..HEAD" | tr '\n' '|'
 }
 _gresign_sigs() {  # $@ = git log arguments; each commit's %G?, oldest first
@@ -38,9 +38,9 @@ local before resign_out resign_rc head_before
 resign_out="$(TESTCWD="$sandbox/w" _isolated 'gresign' 2>&1)"
 resign_rc=$?
 expect "gresign succeeds on a feature branch" 0 "$resign_rc"
-expect "gresign signs every commit after the branch base" 'G G' \
+expect "gresign signs every commit after the Branch base" 'G G' \
   "$(_gresign_sigs origin/main..HEAD)"
-expect "gresign leaves the branch base unsigned and in place" \
+expect "gresign leaves the Branch base unsigned and in place" \
   "$(git -C "$sandbox/w" rev-parse origin/main)" "$(git -C "$sandbox/w" rev-parse HEAD~2)"
 expect "gresign reports how many commits it signed" 1 \
   "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main$')"

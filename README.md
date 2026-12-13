@@ -133,9 +133,9 @@ Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `
   signingkey = <gpg key id>
 ```
 
-Git reads both files, and `~/.gitconfig` takes precedence. In a dev container, the VS Code Dev Containers extension copies the host's `~/.gitconfig` into the container and forwards your GPG keys. This repo then links the shared settings. As a result, your identity and signing key reach the container without a bind mount and without changes to the project's `devcontainer.json`.
+Git reads both files, and `~/.gitconfig` takes precedence. In a Dev container, the VS Code Dev Containers extension copies the Host's `~/.gitconfig` into the Dev container and forwards your GPG keys. This repo then links the shared settings. As a result, your identity and signing key reach the Dev container without a bind mount and without changes to the project's `devcontainer.json`.
 
-The extension copies only `~/.gitconfig` itself and ignores `[include]` directives, so keep the identity directly in that file. Changes reach a container only when it is rebuilt.
+The extension copies only `~/.gitconfig` itself and ignores `[include]` directives, so keep the identity directly in that file. Changes reach a Dev container only at its next Rebuild.
 
 ## Plugin pins
 

@@ -136,7 +136,7 @@ check_run() {
     fail "${name}: did not name exactly the Exclusions ${excluded:-}: $(cat "${work}/out")"
   elif [ "$(cat "${state}" 2> /dev/null)" != "commit=$(git -C "${checkout}" rev-parse HEAD)"$'\n'"mode=${recorded_mode}"$'\n'"exclude=${excluded:-}" ]; then
     fail "${name}: recorded $(cat "${state}" 2> /dev/null)"
-  elif [ "$(tail -n 1 "${work}/out")" != '🟢 dotfiles setup complete' ]; then
+  elif [ "$(tail -n 1 "${work}/out")" != '🟢 the Installer finished' ]; then
     fail "${name}: did not report that it finished: $(cat "${work}/out")"
   else
     pass "${name}"

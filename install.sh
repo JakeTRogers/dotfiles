@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ###
-# Installation of packages, configurations, and dotfiles
+# The Installer: runs each Tool's Install step and Configure step
 ###
 
 # The arguments are this machine's Machine choices to save and then run. One
@@ -226,4 +226,4 @@ if commit="$(git -C "${DOTFILES_LOCATION}" rev-parse HEAD 2> /dev/null)"; then
   printf 'commit=%s\nmode=%s\nexclude=%s\n' "${commit}" "${mode}" "${applied_exclusions[*]}" > "${state_dir}/installed"
 fi
 
-echo "🟢 dotfiles setup complete"
+echo "🟢 the Installer finished"

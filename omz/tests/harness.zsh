@@ -120,7 +120,7 @@ _fixture_failed() {  # _fixture_failed <name>: report a setup that failed, with 
 
 # $1/w on feat (C3), branched from main (C1 C2) on the bare $1/up.git, whose
 # HEAD names main. The local main is left behind at C1, so only origin/main is
-# the real branch base.
+# the real Branch base.
 _fixture_feature_branch() {  # _fixture_feature_branch <dir>
   (
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null

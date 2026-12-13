@@ -4,7 +4,7 @@ set -euo pipefail
 
 # Shared settings go to the XDG path so ~/.gitconfig is left for this
 # machine's identity (user.name, user.email, user.signingkey). The Dev
-# Containers extension copies the host's ~/.gitconfig into each container,
+# Containers extension copies the Host's ~/.gitconfig into each Dev container,
 # which brings the identity along without a bind mount. It copies only that
 # one file and ignores [include] directives, so the identity must be inline.
 git_xdg_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/git"

@@ -3,9 +3,9 @@ _gcfuh_base_in() {  # _gcfuh_base_in <repo>: "<name> <hash>"
   print -r -- "$(TESTCWD="$1" _isolated '_gcfuh_base -n') $(TESTCWD="$1" _isolated '_gcfuh_base')"
 }
 
-# on a feature branch the scope is the branch base
+# on a feature branch the scope is the Branch base
 _fixture_feature_branch "$sandbox/feat"
-expect "_gcfuh_base uses the branch base on a feature branch" \
+expect "_gcfuh_base uses the Branch base on a feature branch" \
   "origin/main $(git -C "$sandbox/feat/w" rev-parse origin/main)" "$(_gcfuh_base_in "$sandbox/feat/w")"
 
 # on the default branch itself the merge base is HEAD, so the scope falls back

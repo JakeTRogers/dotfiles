@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 
 set -euo pipefail
-: "${DOTFILES_LOCATION:?DOTFILES_LOCATION must be set to the dotfiles repo path}"
+: "${DOTFILES_LOCATION:?DOTFILES_LOCATION must be set to the Checkout's path}"
 
 # Oh My Zsh is pinned to a commit in omz/pins, to reduce supply chain risk from
 # a compromised upstream branch. Its own installer is not used: it checks out

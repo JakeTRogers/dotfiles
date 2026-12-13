@@ -181,7 +181,7 @@ root_out="$(_root_ghist "$sandbox/three" no-such-ref)"
 expect "ghist does not take an unknown ref for a root commit" 0 \
   "$(print -r -- "$root_out" | grep -c R1)"
 
-# The completion offers the commits ahead of the branch base in history order:
+# The completion offers the commits ahead of the Branch base in history order:
 # here topic is two commits ahead of main
 _fixture_default_branch "$sandbox/topic"
 _fixture_git -C "$sandbox/topic/w" branch -m topic

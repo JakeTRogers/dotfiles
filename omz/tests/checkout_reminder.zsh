@@ -46,7 +46,7 @@ _fixture_git -C "$sandbox/seed" commit -q --allow-empty -m C2
 _fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
 _fixture_git -C "$checkout" fetch -q origin
 expect "checkout_reminder: a Checkout behind origin prints the pull-and-install command" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: dotup' \
+  'dotfiles: ~/dotfiles is behind origin/main. Re-run with: dotup' \
   "$(_start_shell)"
 
 # pulled, but the Installer has not run since
@@ -78,11 +78,11 @@ _fixture_git -C "$sandbox/seed" commit -q --allow-empty -m C3
 _fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
 _fixture_git -C "$checkout" fetch -q origin
 expect "checkout_reminder: with Machine choices the pull-and-install command is bare" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: dotup' \
+  'dotfiles: ~/dotfiles is behind origin/main. Re-run with: dotup' \
   "$(_start_shell)"
 rm -f "$choices"
 expect "checkout_reminder: the pull-and-install command keeps Full mode" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: dotup full' \
+  'dotfiles: ~/dotfiles is behind origin/main. Re-run with: dotup full' \
   "$(_start_shell)"
 
 # the same, but on a topic branch

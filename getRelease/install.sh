@@ -35,7 +35,7 @@ detect_arch() {
 }
 
 if [[ "$(uname -s)" != 'Linux' ]]; then
-  echo '🔴 getRelease bootstrap is only supported on Linux' >&2
+  echo "🔴 getRelease's Install step runs only on Linux" >&2
   exit 1
 fi
 

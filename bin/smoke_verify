@@ -1,6 +1,6 @@
 #!/bin/sh
 # Verify an install, as the Install Smoke Test does for Minimal mode. Run it as
-# `sh bin/smoke_verify` from the checkout, in the container that ran ./install.sh,
+# `sh bin/smoke_verify` from the Checkout, in the container that ran ./install.sh,
 # or as `sh bin/smoke_verify full` after ./install.sh full.
 set -e
 

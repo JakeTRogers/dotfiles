@@ -128,3 +128,15 @@ repos:
         entry: bin/cheatsheet_audit
         pass_filenames: false
         files: ^(omz/(aliases\.zsh|README\.md|functions/[^/]+)|fzf/[^/]+\.zsh)$
+      - id: glossary-wording
+        name: glossary wording
+        # Phrases that are always wrong here: a word GLOSSARY.md avoids, or a
+        # term in lower case. A bare setup, container, update or branch base
+        # has other meanings too, as in a test's setup or a variable list, so
+        # those stay a call for review. devcontainer.json and .devcontainer
+        # are file names, so they are allowed. vim/ and neovim/ are left out but
+        # for their Configure steps, since this was not checked against the rest.
+        language: pygrep
+        entry: 'setup complete|SETUP|bootstrap is|\bdev container|(?<!\.)\bdevcontainer\b(?!\.json)|the host''s|dotfiles repo path|Update with:'
+        types: [ text ]
+        exclude: ^(CHANGELOG\.md|GLOSSARY\.md|\.pre-commit-config\.yaml|fzf/fzf-git\.sh|omz/completions/.*|omz/p10k\.zsh|(vim|neovim)/(?!configure\.sh$).*)$

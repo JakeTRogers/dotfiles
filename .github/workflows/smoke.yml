@@ -56,7 +56,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false  # the Installer downloads and runs third-party code
-    - name: Run installer (minimal mode)
+    - name: Run the Installer (Minimal mode)
       # getRelease calls the GitHub API, which allows only 60 unauthenticated
       # requests per hour per IP, shared by every job on the runner's IP. The
       # job's read-only token raises that. Only this step gets it, under a

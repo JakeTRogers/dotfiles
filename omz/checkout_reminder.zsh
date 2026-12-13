@@ -69,7 +69,7 @@
   # anything above 1 is an error, which says nothing about being behind.
   command git -C $checkout merge-base --is-ancestor $origin_default HEAD 2>/dev/null
   if (( $? == 1 )); then
-    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Update with: dotup$mode_arg"
+    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Re-run with: dotup$mode_arg"
   elif [[ $head != $installed[commit] ]]; then
     # Nothing to pull as of the last fetch. HEAD may hold commits origin
     # lacks, and a --ff-only pull would fail once origin moves on.

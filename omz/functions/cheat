@@ -78,7 +78,7 @@ if [[ "$mode" == audit ]]; then
   repo="$(readlink -f -- "$zc/aliases.zsh" 2>/dev/null)"
   repo="${repo%/omz/aliases.zsh}"
   if [[ -z "$repo" || ! -x "$repo/bin/cheatsheet_audit" ]]; then
-    pprint "🔴 cheat: could not locate the dotfiles repo from $zc/aliases.zsh" "$fgRed" >&2
+    pprint "🔴 cheat: could not locate the Checkout from $zc/aliases.zsh" "$fgRed" >&2
     return 1
   fi
   "$repo/bin/cheatsheet_audit" "$repo"

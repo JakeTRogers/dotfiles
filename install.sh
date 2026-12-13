@@ -186,6 +186,21 @@ if [ "${#changes[@]}" -gt 0 ]; then
   echo "🟢 Saved the Exclusions to the Machine choices in ${choices_file}: ${exclusions[*]:-none}"
 fi
 
+# The OS packages of the run's Tools go in first, in one package manager call,
+# so that a first run does not start the package manager, and on apt refresh
+# its index, once per Tool. When that call fails, as when the machine's
+# repositories lack one of them, each Tool installs its own below, one call
+# each as before, which names the Tool that fails.
+included=()
+for tool in "${tools[@]}"; do
+  if [ -z "${is_excluded[${tool}]:-}" ]; then
+    included+=("${tool}")
+  fi
+done
+if ! "${DOTFILES_LOCATION}/bin/dotfiles" --packages "${included[@]}"; then
+  echo '⚠️ the package manager could not install the OS packages of this run together, so each Tool installs its own'
+fi
+
 # An Exclusion gets neither its Install step nor its Configure step, and
 # nothing of it is removed: a Tool that an earlier run installed stays as it
 # is. One for a Tool outside the Install mode has no effect on this run.

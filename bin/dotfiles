@@ -5,6 +5,12 @@
 # what this and the Tool's own scripts read: DOTFILES_LOCATION, INSTALL_MODE
 # and elevate.
 #
+# Before that, install.sh runs bin/dotfiles --packages <tool>... with every
+# Tool of its run, which installs, in one package manager call, the OS package
+# of each one whose Install step that is and whose command is missing. Each
+# Tool then finds itself installed. When that call fails, each Tool installs
+# its own OS package, which names the one that fails.
+#
 # The Machine choices are not read here. install.sh leaves a machine's
 # Exclusions out of its run, and never runs this for one. `just tool <name>`
 # does: it asks for one Tool by name, so that Tool gets both steps even on a
@@ -22,30 +28,35 @@ function cmd_exists() {
   command -v "${1}" &> /dev/null
 }
 
-# install_package PACKAGE installs an OS package with the machine's package
-# manager
+# install_packages PACKAGE... installs the OS packages PACKAGE... with the
+# machine's package manager, in one call, which fails when it cannot install
+# them all. It exits when the machine has no package manager it supports.
 # $elevate is exported by install.sh and must word-split ('' or 'sudo')
 # shellcheck disable=SC2086,SC2154
-function install_package() {
-  local package="${1}"
-
+function install_packages() {
   if cmd_exists 'apt'; then
     # Without the frontend, a debconf question, such as tzdata's, waits on the
     # terminal for an answer while its text goes to /dev/null. env carries
     # the variable through sudo.
-    $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null
-    $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$package" > /dev/null
+    $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null &&
+      $elevate env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$@" > /dev/null
   elif cmd_exists 'microdnf'; then
     # microdnf 3, as in RHEL 8 and 9 minimal images, has no -q
-    $elevate /usr/bin/microdnf install -y "$package" > /dev/null
+    $elevate /usr/bin/microdnf install -y "$@" > /dev/null
   elif cmd_exists 'yum'; then
-    $elevate /usr/bin/yum -q install -y "$package" > /dev/null
+    $elevate /usr/bin/yum -q install -y "$@" > /dev/null
   elif cmd_exists 'zypper'; then
-    $elevate /usr/bin/zypper -q install -y "$package" > /dev/null
+    $elevate /usr/bin/zypper -q install -y "$@" > /dev/null
   else
-    echo "🔴 unable to install ${package}: no supported package manager (apt, microdnf, yum, zypper)"
-    return 1
+    echo "🔴 unable to install $*: no supported package manager (apt, microdnf, yum, zypper)"
+    exit 1
   fi
+}
+
+# installs_os_package TOOL succeeds when the Install step of TOOL is the OS
+# package named as the Tool: it has a command, and no install.sh of its own
+function installs_os_package() {
+  [ -n "$(tool_command "${1}")" ] && [ ! -f "${DOTFILES_LOCATION}/${1}/install.sh" ]
 }
 
 # install TOOL COMMAND runs the Install step of TOOL unless COMMAND, which
@@ -61,12 +72,32 @@ function install () {
   else
     echo "⚪ Installing ${tool}"
     # install via custom script if present
-    if [ -f "${DOTFILES_LOCATION}/${tool}/install.sh" ]; then
+    if ! installs_os_package "${tool}"; then
       cd "${DOTFILES_LOCATION}/${tool}" && ./install.sh
     # else, install the OS package of the same name
-    else
-      install_package "${tool}"
+    elif ! install_packages "${tool}"; then
+      echo "🔴 the package manager could not install ${tool}"
+      exit 1
     fi
+  fi
+}
+
+# install_missing_packages TOOL... installs, in one package manager call, the
+# OS package of each TOOL whose Install step that is and whose command is not
+# on the machine, and prints nothing when there is none
+function install_missing_packages() {
+  local tool cmd
+  local -a missing=()
+
+  for tool in "$@"; do
+    cmd="$(tool_command "${tool}")"
+    if installs_os_package "${tool}" && ! cmd_exists "${cmd}"; then
+      missing+=("${tool}")
+    fi
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "⚪ Installing the OS packages of ${missing[*]}"
+    install_packages "${missing[@]}"
   fi
 }
 
@@ -80,12 +111,28 @@ function configure () {
   fi
 }
 
-tool="${1:-}"
-if ! is_tool "${tool}"; then
-  mapfile -t tools < <(list_tools)
-  echo "🔴 '${tool}' is not a Tool. The Tool list names: ${tools[*]}" >&2
-  exit 2
+# refuse_unknown NAME... exits when a NAME is not a Tool
+function refuse_unknown() {
+  local name
+  local -a tools
+
+  for name in "$@"; do
+    if ! is_tool "${name}"; then
+      mapfile -t tools < <(list_tools)
+      echo "🔴 '${name}' is not a Tool. The Tool list names: ${tools[*]}" >&2
+      exit 2
+    fi
+  done
+}
+
+if [ "${1:-}" = --packages ]; then
+  shift
+  refuse_unknown "$@"
+  install_missing_packages "$@"
+  exit
 fi
 
+tool="${1:-}"
+refuse_unknown "${tool}"
 install "${tool}" "$(tool_command "${tool}")"
 configure "${tool}"

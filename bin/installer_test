@@ -50,17 +50,22 @@ tool_log="${work}/tools.log"
 
 # new_checkout NAME LIST makes a stand-in Checkout with one commit and prints
 # its path. It holds this Checkout's install.sh, LIST as its Tool list, and a
-# bin/dotfiles that records each Tool it is run for with the Checkout and
-# Install mode it was given.
+# bin/dotfiles that records each time it is run, for a Tool or for the OS
+# packages of the run, with its arguments and the Checkout and Install mode it
+# was given. Asked for the OS packages, it fails while ${packages_fail} exists.
+packages_fail="${work}/packages.fail"
 new_checkout() {
   local checkout="${work}/${1}"
   mkdir -p "${checkout}/bin"
   cp "${repo}/install.sh" "${checkout}/"
   cp "${2}" "${checkout}/tools.list"
   cp "${repo}/bin/tool_list.sh" "${repo}/bin/machine_choices.sh" "${checkout}/bin/"
-  cat > "${checkout}/bin/dotfiles" <<'EOF'
+  cat > "${checkout}/bin/dotfiles" <<EOF
 #!/usr/bin/env bash
-echo "${1} location=${DOTFILES_LOCATION} mode=${INSTALL_MODE}" >> "${TOOL_LOG}"
+echo "\$* location=\${DOTFILES_LOCATION} mode=\${INSTALL_MODE}" >> "\${TOOL_LOG}"
+if [ "\${1}" = --packages ] && [ -e "${packages_fail}" ]; then
+  exit 1
+fi
 EOF
   chmod +x "${checkout}/bin/dotfiles"
   git init -q --template= "${checkout}"
@@ -107,14 +112,16 @@ run_installer_again() {
 }
 
 # check_run NAME CHECKOUT INSTALL_MODE RECORDED_MODE TOOL... passes when the
-# last run_installer ran exactly TOOLs in that order from CHECKOUT, gave each
-# INSTALL_MODE, and recorded CHECKOUT's commit with RECORDED_MODE. An excluded
-# set for the call names the Exclusions the run applied, separated by spaces:
-# the run printed one line for each of them and for no other Tool, and
-# recorded them.
+# last run_installer first had bin/dotfiles install the OS packages of exactly
+# TOOLs, in one call, then ran exactly TOOLs in that order from CHECKOUT, gave
+# each INSTALL_MODE, and recorded CHECKOUT's commit with RECORDED_MODE. An
+# excluded set for the call names the Exclusions the run applied, separated by
+# spaces: the run printed one line for each of them and for no other Tool,
+# and recorded them.
 check_run() {
-  local name="${1}" checkout="${2}" install_mode="${3}" recorded_mode="${4}" tool expected='' lines=''
+  local name="${1}" checkout="${2}" install_mode="${3}" recorded_mode="${4}" tool expected lines=''
   shift 4
+  expected="--packages${*:+ $*} location=${checkout} mode=${install_mode}"$'\n'
   for tool in "$@"; do
     expected+="${tool} location=${checkout} mode=${install_mode}"$'\n'
   done
@@ -298,6 +305,18 @@ choices="${home}/xdg/dotfiles/choices" check_choices 'install.sh saves the Machi
 check_choices 'install.sh with XDG_CONFIG_HOME set saves none under ~/.config'
 config_home="${home}/xdg" run_installer_again "${checkout}" ./install.sh
 check_run 'install.sh applies the Machine choices under XDG_CONFIG_HOME' "${checkout}" full full first second third fourth
+
+# A first run installs the OS packages of its Tools in one package manager
+# call. When that call fails, as when the machine's repositories lack one of
+# them, the run goes on and each Tool installs its own, which names the one
+# that fails.
+touch "${packages_fail}"
+run_installer "${checkout}" ./install.sh full
+rm -f -- "${packages_fail}"
+check_run 'install.sh runs every Tool when their OS packages fail to install together' \
+  "${checkout}" full full first second third fourth
+check_printed 'install.sh says that each Tool installs its own OS package then' \
+  '⚠️ the package manager could not install the OS packages of this run together, so each Tool installs its own'
 
 ###
 # Exclusions: the Tools a machine leaves out of its Install mode
@@ -559,17 +578,23 @@ mkdir -p "${runner}/bin"
 cp "${repo}/bin/dotfiles" "${repo}/bin/tool_list.sh" "${runner}/bin/"
 # Each stand-in Tool's command differs from its name, as ripgrep's rg does
 cat > "${runner}/tools.list" <<'EOF'
-present    present-command   minimal  -
-scripted   scripted-command  minimal  -
-packaged   packaged-command  minimal  -
-unstepped  -                 minimal  -
+present        present-command        minimal  -
+scripted       scripted-command       minimal  -
+packaged       packaged-command       minimal  -
+unstepped      -                      minimal  -
+packaged_too   packaged_too-command   minimal  -
+packaged_also  packaged_also-command  full     -
 EOF
 
 # $elevate prefixes every package manager command, so this stand-in records
-# each one and runs none
+# each one and runs none. An install fails, as when the machine's repositories
+# lack a package, while ${work}/install.fails exists.
 cat > "${work}/elevate" <<EOF
 #!/bin/sh
 echo "\$*" >> "${elevate_log}"
+case " \$* " in
+  *' install '*) [ ! -e "${work}/install.fails" ] || exit 100 ;;
+esac
 EOF
 chmod +x "${work}/elevate"
 
@@ -588,12 +613,15 @@ EOF
   done
 }
 
-# run_tool TOOL COMMAND... runs bin/dotfiles TOOL with a PATH that holds only
-# bash and each COMMAND. Its output goes to ${work}/out and its exit status to
+# run_tool ARGUMENTS COMMAND... runs bin/dotfiles with ARGUMENTS, a Tool or
+# --packages and Tools separated by spaces, and a PATH that holds only bash
+# and each COMMAND. Its output goes to ${work}/out and its exit status to
 # ${status}. A saved_choices set for the call is a line that the machine's
 # Machine choices hold.
 run_tool() {
-  local tool="${1}" command
+  local -a arguments
+  local command
+  read -r -a arguments <<< "${1}"
   shift
   rm -rf -- "${bin}" "${home}" "${step_log}" "${elevate_log}"
   mkdir "${bin}" "${home}"
@@ -607,7 +635,7 @@ run_tool() {
   done
   status=0
   PATH="${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
-    "${bash_path}" "${runner}/bin/dotfiles" "${tool}" > "${work}/out" 2>&1 || status=$?
+    "${bash_path}" "${runner}/bin/dotfiles" "${arguments[@]}" > "${work}/out" 2>&1 || status=$?
 }
 
 # check_tool NAME OUTPUT STEPS ELEVATED passes when the last run_tool exited
@@ -675,6 +703,70 @@ check_tool 'bin/dotfiles installs a Tool with no Install step of its own with zy
   $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/zypper -q install -y packaged'
 
+# A package that the machine's repositories lack fails the Tool, and names it
+touch "${work}/install.fails"
+run_tool packaged yum
+rm -f -- "${work}/install.fails"
+if [ "${status}" -eq 0 ]; then
+  fail "bin/dotfiles reported success when the package manager failed: $(cat "${work}/out")"
+elif [ "$(cat "${work}/out")" != $'⚪ Installing packaged\n🔴 the package manager could not install packaged' ]; then
+  fail "bin/dotfiles printed $(cat "${work}/out") when the package manager failed"
+elif [ -e "${step_log}" ]; then
+  fail "bin/dotfiles configured a Tool it could not install: $(cat "${step_log}")"
+else
+  pass 'bin/dotfiles names the Tool whose OS package fails to install'
+fi
+
+# install.sh asks for the OS packages of every Tool of its run, before it runs
+# them, and gets those that are missing in one package manager call: on apt,
+# one refresh of the index for all of them. Neither the Tool whose command is
+# there, nor one with an Install step of its own, nor one with none is among
+# them.
+every_tool='present scripted packaged unstepped packaged_too packaged_also'
+run_tool "--packages ${every_tool}" apt present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one apt call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged packaged_too packaged_also'
+
+run_tool "--packages ${every_tool}" yum present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one yum call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  '/usr/bin/yum -q install -y packaged packaged_too packaged_also'
+
+run_tool "--packages ${every_tool}" microdnf present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one microdnf call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  '/usr/bin/microdnf install -y packaged packaged_too packaged_also'
+
+run_tool "--packages ${every_tool}" zypper present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one zypper call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  '/usr/bin/zypper -q install -y packaged packaged_too packaged_also'
+
+# A Re-run finds every command there and starts no package manager
+run_tool "--packages ${every_tool}" apt present-command packaged-command packaged_too-command packaged_also-command
+check_tool 'bin/dotfiles --packages starts no package manager when no OS package is missing' '' '' ''
+
+# The Tools are those install.sh names, so an Exclusion or a Tool outside the
+# Install mode gets nothing
+run_tool '--packages packaged_too' apt
+check_tool 'bin/dotfiles --packages installs only the OS packages of the Tools it is given' \
+  '⚪ Installing the OS packages of packaged_too' '' \
+  $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged_too'
+
+# A package the machine's repositories lack fails the whole call, and
+# install.sh then has each Tool install its own
+touch "${work}/install.fails"
+run_tool "--packages ${every_tool}" zypper present-command
+rm -f -- "${work}/install.fails"
+if [ "${status}" -eq 0 ]; then
+  fail "bin/dotfiles --packages reported success when the package manager failed: $(cat "${work}/out")"
+elif [ -e "${step_log}" ]; then
+  fail "bin/dotfiles --packages ran a Tool's step: $(cat "${step_log}")"
+else
+  pass 'bin/dotfiles --packages fails when the package manager fails'
+fi
+
 # check_tool_refused NAME REASON passes when the last bin/dotfiles run failed,
 # printed only REASON, and ran no step and no package manager
 check_tool_refused() {
@@ -694,7 +786,10 @@ check_tool_refused() {
 new_tool unlisted install configure
 run_tool unlisted yum
 check_tool_refused 'bin/dotfiles refuses a name that is not in the Tool list' \
-  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped"
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also"
+run_tool '--packages packaged unlisted' yum
+check_tool_refused 'bin/dotfiles --packages refuses a name that is not in the Tool list' \
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also"
 
 rm -f -- "${step_log}" "${elevate_log}"
 status=0

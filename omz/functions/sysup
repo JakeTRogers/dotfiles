@@ -1,0 +1,163 @@
+#######################################
+# sysup - Bring the OS packages, getRelease Tools, gh skills and uv tools to their newest versions
+# Arguments:
+#   -n, --dry-run  Print the commands, run none
+#   -h, --help     Show help
+#   Steps (optional, all of them when none is named): os, release, skills, uv
+# Outputs:
+#   Each command before it runs, and its own output. A step whose program is
+#   missing is left out with a line saying so. Ends with a summary line per
+#   step. The steps always run in the order above.
+# Returns:
+#   0 when no step failed, 1 when one did or on a usage error
+#######################################
+
+emulate -L zsh
+
+local usage="Usage: sysup [--dry-run] [<step>...]"
+local -a all_steps=(os release skills uv)
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
+$usage
+Bring this machine's software to its newest versions, one step each, and end with a summary line per step. With no step named, every step runs, in this order:
+
+  os       Refresh the package lists, then upgrade the OS packages, with the first of apt-get, dnf, yum or zypper that the machine has, through sudo unless the shell is root. The package manager asks before it changes anything.
+  release  getRelease upgrade --all: the Tool upgrade of the Tools getRelease installs
+  skills   gh skill update --all, when gh has the skill command
+  uv       uv tool upgrade --all
+
+A step whose program is missing is left out with a line saying so, which is not a failure. A step that fails does not stop the steps after it, and sysup then returns 1. When a refresh fails, the upgrade after it does not run.
+
+Oh My Zsh and the plugins pinned in omz/pins are not moved: their pins move with just pins-move in the Checkout, and a Re-run applies them.
+
+Options:
+  -n, --dry-run  Print the commands, run none
+  -h, --help     Show this help
+
+Examples:
+  Every step
+    sysup
+  Only the getRelease Tools and the uv tools
+    sysup release uv
+EOF
+  return 0
+fi
+
+local arg step cmd left_out
+integer dry_run=0 cmd_status failed=0
+local -a chosen steps cmds summary
+for arg in "$@"; do
+  case $arg in
+    -n|--dry-run) dry_run=1 ;;
+    # The guard above only sees $1, so catch --help in any other position too
+    -h|--help)    sysup --help; return 0 ;;
+    -*)
+      pprint "🔴 sysup: unknown option: $arg" "$fgRed" >&2
+      pprint "$usage" "$fgRed" >&2
+      return 1
+      ;;
+    *)
+      if (( ! ${all_steps[(Ie)$arg]} )); then
+        pprint "🔴 sysup: unknown step: $arg (steps: ${all_steps[*]})" "$fgRed" >&2
+        pprint "$usage" "$fgRed" >&2
+        return 1
+      fi
+      chosen+=("$arg")
+      ;;
+  esac
+done
+# The steps run in sysup's order, each once, whatever order they are named in
+if (( ${#chosen} )); then
+  steps=("${(@)all_steps:*chosen}")
+else
+  steps=("${all_steps[@]}")
+fi
+
+for step in "${steps[@]}"; do
+  # Each command is a string of plain words, run split on spaces
+  cmds=() left_out=''
+  case $step in
+    os)
+      if whence -p apt-get >/dev/null; then
+        cmds=('apt-get update' 'apt-get upgrade')
+      elif whence -p dnf >/dev/null; then
+        cmds=('dnf makecache' 'dnf upgrade')
+      elif whence -p yum >/dev/null; then
+        cmds=('yum makecache' 'yum update')
+      elif whence -p zypper >/dev/null; then
+        cmds=('zypper refresh' 'zypper update')
+      else
+        left_out='no apt-get, dnf, yum or zypper is installed'
+      fi
+      # As install.sh chooses elevate
+      if (( ${#cmds} && EUID != 0 )); then
+        if whence -p sudo >/dev/null; then
+          cmds=("${(@)cmds/#/sudo }")
+        else
+          left_out='sudo is not installed, and this shell is not root'
+        fi
+      fi
+      ;;
+    release)
+      if whence -p getRelease >/dev/null; then
+        cmds=('getRelease upgrade --all')
+      else
+        left_out='getRelease is not installed'
+      fi
+      ;;
+    skills)
+      if ! whence -p gh >/dev/null; then
+        left_out='gh is not installed'
+      elif ! command gh skill --help >/dev/null 2>&1; then
+        left_out='gh has no skill command'
+      else
+        cmds=('gh skill update --all')
+      fi
+      ;;
+    uv)
+      if whence -p uv >/dev/null; then
+        cmds=('uv tool upgrade --all')
+      else
+        left_out='uv is not installed'
+      fi
+      ;;
+  esac
+
+  if [[ -n $left_out ]]; then
+    pprint "⏭️ sysup: $step left out: $left_out" "$fgYellow"
+    summary+=("⏭️ $step: left out, $left_out")
+    continue
+  fi
+
+  if (( dry_run )); then
+    for cmd in "${cmds[@]}"; do
+      pprint "🔵 sysup: $step would run: $cmd" "$fgBlue"
+    done
+    summary+=("🔵 $step: dry run, nothing ran")
+    continue
+  fi
+
+  # A command that fails ends its step: an upgrade does not follow a refresh
+  # that failed
+  cmd_status=0
+  for cmd in "${cmds[@]}"; do
+    pprint "🔵 sysup: $step: $cmd" "$fgBlue"
+    command ${=cmd}
+    cmd_status=$?
+    (( cmd_status )) && break
+  done
+  if (( cmd_status )); then
+    pprint "🔴 sysup: $step: $cmd failed with status $cmd_status" "$fgRed" >&2
+    summary+=("🔴 $step: $cmd failed with status $cmd_status")
+    failed=1
+  else
+    summary+=("✅ $step: done")
+  fi
+done
+
+print
+pprint "sysup summary:" "$txBold"
+for arg in "${summary[@]}"; do
+  print -r -- "  $arg"
+done
+return $failed

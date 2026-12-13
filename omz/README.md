@@ -106,6 +106,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`pprint`** - Pretty print utility
 - **`rgd`** - Search with `rg` and show the matches through delta; without delta, when piped, or with a flag delta cannot show (such as `-o` or `-r`), it is plain `rg`
 - **`rgf`** - Fuzzy-find a file containing a pattern and open it at the match in `$EDITOR`
+- **`sysup`** - Bring the machine's software to its newest versions, one step each, all of them when none is named: `os` refreshes and upgrades the OS packages with the first of `apt-get`, `dnf`, `yum` or `zypper` the machine has, with `sudo` unless root; `release` is the Tool upgrade of the getRelease Tools (`getRelease upgrade --all`); `skills` runs `gh skill update --all`; `uv` runs `uv tool upgrade --all`. A step whose program is missing is left out with a line saying so, a step that fails does not stop the others, and it ends with a summary line per step and fails when any step failed (`--dry-run` supported). It leaves the pins alone (see [Pinned Oh My Zsh](#pinned-oh-my-zsh))
 - **`update_git_mirrors_in_subdirs`** - ⚠ Fetch and mirror-push every git repo in the current directory's subdirectories (`--dry-run` supported)
 
 #### `completions/`
@@ -117,7 +118,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_dotup` (reads the Tool names for `--exclude` and `--include` from the Checkout's Tool list), `_dutop`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghdr` (lists the open Dependabot pull requests from GitHub, uncached), `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_dotup` (reads the Tool names for `--exclude` and `--include` from the Checkout's Tool list), `_dutop`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghdr` (lists the open Dependabot pull requests from GitHub, uncached), `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_sysup`, `_update_git_mirrors_in_subdirs`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -175,6 +176,19 @@ A few commands are deliberately powerful — know what they do before running th
 
 The first three list what they are about to do and ask before touching a remote; `--dry-run`
 shows the plan and stops, `--yes` skips the prompt for scripted use.
+
+## Pinned Oh My Zsh
+
+Oh My Zsh, powerlevel10k and the plugins in [`pins`](pins) move only when their pins do:
+`just pins-move` in the Checkout moves the pins, and a Re-run, such as `dotup`, brings the
+machine to them (see [Plugin pins](../README.md#plugin-pins)). `sysup` leaves them alone, and
+their own update commands do not move them:
+
+- `omz update`, in an Oh My Zsh directory the Installer created at its pin, which has no
+  `master` branch and no remote, prints `fatal: invalid reference: master` and exits 1, with
+  `HEAD` still at the pin. In one cloned before the pins, which still has both, it pulls
+  `master` and then checks the pinned commit out again as it ends.
+- `git pull` in a pinned plugin directory fails with `You are not currently on a branch.`
 
 ## Adding New Functions
 

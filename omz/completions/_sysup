@@ -1,0 +1,25 @@
+#compdef sysup
+
+# Completion for "sysup" - bring the OS packages, getRelease Tools, gh skills
+# and uv tools to their newest versions, one step each.
+_sysup() {
+  local curcontext=$curcontext state line
+  local -a steps
+  _arguments -s -S -C \
+    '(- *)'{-h,--help}'[Show help]' \
+    '(-n --dry-run)'{-n,--dry-run}'[Print the commands, run none]' \
+    '*:step:->steps'
+
+  if [[ $state == steps ]]; then
+    steps=(
+      'os:refresh and upgrade the OS packages'
+      'release:getRelease upgrade --all'
+      'skills:gh skill update --all'
+      'uv:uv tool upgrade --all'
+    )
+    # sysup runs the steps in this order, so keep it
+    _describe -V -t steps 'step' steps
+  fi
+}
+
+_sysup "$@"

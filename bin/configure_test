@@ -400,8 +400,11 @@ mkdir -p "${omz_checkout}/omz/gitstatusd" "${omz_checkout}/omz/functions" \
   "${omz_checkout}/omz/completions" "${omz_checkout}/omz/scripts"
 : > "${omz_checkout}/omz/pins"
 echo "release_tag=''" > "${omz_checkout}/omz/gitstatusd/gitstatusd.env"
+omz_completions=(_linked _also_linked)
+omz_scripts=(linked.zsh also_linked.zsh)
 touch "${omz_checkout}/omz/aliases.zsh" "${omz_checkout}/omz/variables.zsh" "${omz_checkout}/omz/zshrc" \
-  "${omz_checkout}/omz/p10k.zsh" "${omz_checkout}/omz/completions/_linked" "${omz_checkout}/omz/scripts/linked.zsh"
+  "${omz_checkout}/omz/p10k.zsh" "${omz_completions[@]/#/${omz_checkout}/omz/completions/}" \
+  "${omz_scripts[@]/#/${omz_checkout}/omz/scripts/}"
 
 # The three directories the step clears of dangling links, as the omz Install
 # step and an earlier run leave them
@@ -418,17 +421,25 @@ for dir in "${link_dirs[@]}"; do
   ln -s "${omz_checkout}/omz/scripts/gone.zsh" "${dir}/gone"
 done
 checkout="${omz_checkout}" configure omz
-kept=1 deleted=1
+kept=1 deleted=1 linked=1
 for dir in "${link_dirs[@]}"; do
   if [ ! -L "${dir}/mine" ] || [ ! -L "${dir}/mine_too" ]; then kept=0; fi
   if [ -L "${dir}/gone" ]; then deleted=0; fi
 done
+for name in "${omz_completions[@]}"; do
+  if [ "$(readlink "${zsh_custom}/completions/${name}")" != "${omz_checkout}/omz/completions/${name}" ]; then linked=0; fi
+done
+for name in "${omz_scripts[@]}"; do
+  if [ "$(readlink "${home}/bin/${name}")" != "${omz_checkout}/omz/scripts/${name}" ]; then linked=0; fi
+done
+# linked before the step clears ${zsh_custom}, which must keep a live link
+if [ "$(readlink "${zsh_custom}/aliases.zsh")" != "${omz_checkout}/omz/aliases.zsh" ]; then linked=0; fi
 if [ "${status}" -ne 0 ]; then
   fail "omz failed in a home with dangling links: exit status ${status}: $(cat "${work}/out")"
-elif [ "$(readlink "${home}/bin/linked.zsh")" != "${omz_checkout}/omz/scripts/linked.zsh" ] ||
-  [ "$(readlink "${zsh_custom}/completions/_linked")" != "${omz_checkout}/omz/completions/_linked" ]; then
-  fail "omz did not link the Checkout's scripts and completions: $(ls -l "${link_dirs[@]}")"
+elif [ "${linked}" -eq 0 ]; then
+  fail "omz did not link every one of the Checkout's scripts and completions: $(ls -l "${link_dirs[@]}")"
 else
+  pass "omz links every one of the Checkout's scripts and completions"
   if [ "${kept}" -eq 1 ]; then
     pass 'omz keeps a dangling link that does not point into the Checkout'
   else

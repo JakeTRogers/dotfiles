@@ -68,10 +68,10 @@ ln -sf "${DOTFILES_LOCATION}/omz/p10k.zsh" "${HOME}/.p10k.zsh"
 # remove_dead_links DIR deletes each symlink directly in DIR that points into
 # the Checkout at a file the Checkout no longer has. Any other dangling link
 # is the user's own and is kept, such as one into a share that is not mounted
-# during the run. (b) quotes what -lname would read as a pattern in the
-# Checkout's path.
+# during the run. -xtype l is true only for a link whose target is missing.
+# (b) quotes what -lname would read as a pattern in the Checkout's path.
 remove_dead_links() {
-  find "${1}" -maxdepth 1 -type l -lname "${(b)DOTFILES_LOCATION}/*" ! -exec test -e {} \; -delete
+  find "${1}" -maxdepth 1 -xtype l -lname "${(b)DOTFILES_LOCATION}/*" -delete
 }
 
 # remove this repo's dead symlinks from the zsh custom directory
@@ -86,10 +86,8 @@ else
   mkdir -p "${zsh_custom}/completions"
 fi
 
-# loop over all completions and symlink them
-for completion in "${DOTFILES_LOCATION}/omz/completions"/*; do
-  ln -sf "${completion}" "${zsh_custom}/completions/$(basename "${completion}")"
-done
+# link every completion, in one ln
+ln -sf -t "${zsh_custom}/completions" "${DOTFILES_LOCATION}/omz/completions"/*
 
 ### SETUP CUSTOM SCRIPTS ###
 # remove this repo's dead symlinks from the custom scripts directory or create it if it doesn't exist
@@ -99,7 +97,5 @@ else
   mkdir -p "${HOME}/bin"
 fi
 
-# loop over all custom scripts and symlink them
-for custom_script in "${DOTFILES_LOCATION}/omz/scripts"/*; do
-  ln -sf "${custom_script}" "${HOME}/bin/$(basename "${custom_script}")"
-done
+# link every custom script, in one ln
+ln -sf -t "${HOME}/bin" "${DOTFILES_LOCATION}/omz/scripts"/*

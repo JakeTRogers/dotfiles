@@ -80,9 +80,10 @@ smoke mode="" image="ubuntu:26.04":
     set -euo pipefail
     # The Workstation enforces SELinux, hence :Z and, since a script runs the
     # container, --security-opt label=disable. An image whose git is older
-    # than 2.48 rejects this Checkout's relative worktrees: rockylinux:9 needs
-    # a fresh clone mounted instead. GETRELEASE_TOKEN, when set, is passed in
-    # to raise getRelease's GitHub API rate limit, as the Smoke workflow does.
+    # than 2.48 rejects this Checkout's relative worktrees, so mount a fresh
+    # clone for one. Every image in the Smoke workflow has a newer git.
+    # GETRELEASE_TOKEN, when set, is passed in to raise getRelease's GitHub API
+    # rate limit, as the Smoke workflow does.
     podman run --rm --security-opt label=disable -v "$PWD:/dotfiles:Z" -w /dotfiles -e GETRELEASE_TOKEN {{ image }} sh -c '
       # Bootstrap, as in .github/workflows/smoke.yml
       if command -v apt-get > /dev/null; then

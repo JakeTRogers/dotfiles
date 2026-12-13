@@ -210,15 +210,21 @@ bash_profile="${home}/.bash_profile"
 bash_login="${home}/.bash_login"
 
 # check_bash_login NAME passes when a bash login shell in HOME as it is, one
-# that is interactive on xterm, becomes the stand-in zsh. bash reads
-# /etc/profile first, which may print lines of its own. Its scripts run programs
-# such as find, so the caller's PATH follows the stand-in: where one is missing,
-# Fedora's command_not_found_handle asks on the terminal whether to install it.
+# that is interactive on xterm, becomes a login zsh. bash reads /etc/profile
+# first, which may print lines of its own, and which sets PATH afresh on Debian
+# and openSUSE. A stand-in would be lost there, so this is the machine's own
+# zsh, which says so from ~/.zlogin, a file that only a login zsh reads. The
+# scripts of /etc/profile run programs such as find, so they get the caller's
+# PATH: where one is missing, Fedora's command_not_found_handle asks on the
+# terminal whether to install it. SHELL starts as bash, as a login sets it.
 check_bash_login() {
   local name="${1}" printed
-  printed="$(env -i HOME="${home}" PATH="${zsh_bin}:${PATH}" TERM=xterm "$(command -v bash)" -lic \
+  # shellcheck disable=SC2016  # the zsh that is started expands SHELL
+  echo 'echo "login zsh started with SHELL=${SHELL}"' > "${home}/.zlogin"
+  printed="$(env -i HOME="${home}" PATH="${PATH}" TERM=xterm SHELL="$(command -v bash)" "$(command -v bash)" -lic \
     'echo still the same shell' < /dev/null 2> /dev/null || true)"
-  if grep -qxF -- "${in_zsh}" <<< "${printed}" && ! grep -qxF 'still the same shell' <<< "${printed}"; then
+  if grep -qx -- 'login zsh started with SHELL=/.*/zsh' <<< "${printed}" &&
+    ! grep -qxF 'still the same shell' <<< "${printed}"; then
     pass "${name}"
   else
     fail "${name}: printed ${printed}"

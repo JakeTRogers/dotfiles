@@ -89,6 +89,7 @@ The installation process is handled by the `install.sh` script. It has 2 Install
   - curl, less, tree, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
   - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
+  - On the RHEL 9 family, such as Rocky Linux 9, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`
 
 Either argument also saves the Install mode as the machine's Machine choices, in `${XDG_CONFIG_HOME:-~/.config}/dotfiles/choices`, and `./install.sh` without arguments applies what is saved. So on a machine that saved Full mode, a bare `./install.sh` runs Full mode, and going back to Minimal mode takes an explicit `./install.sh minimal`. A machine with no Machine choices, such as a new Dev container, runs Minimal mode on a bare `./install.sh` and saves none. A Workstation set up before Machine choices existed has none either, until it next runs `./install.sh full`.
 

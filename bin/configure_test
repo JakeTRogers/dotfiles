@@ -85,6 +85,7 @@ check_kept() {
 ###
 # zsh: the hand-off to zsh, in a marked block of ~/.profile
 ###
+# These machines have no ~/.bash_profile and no ~/.bash_login
 profile="${home}/.profile"
 handoff_start='# >>> dotfiles zsh >>>'
 handoff_end='# <<< dotfiles zsh <<<'
@@ -270,6 +271,112 @@ for shell in sh dash 'bash --norc'; do
   read_handoff "${shell}" -c "${zsh_bin}" TERM=xterm
   check_handoff "${shell}: a shell that is not interactive keeps the shell" 'still the same shell'
 done
+
+###
+# zsh: the hand-off goes into the file a bash login shell reads
+###
+# bash reads only the first of ~/.bash_profile, ~/.bash_login and ~/.profile
+# that it finds. The RHEL family gives every account a ~/.bash_profile, so
+# there the block did nothing in ~/.profile.
+bash_profile="${home}/.bash_profile"
+bash_login="${home}/.bash_login"
+
+# check_bash_login NAME passes when a bash login shell in HOME as it is, one
+# that is interactive on xterm, becomes the stand-in zsh. bash reads
+# /etc/profile first, which may print lines of its own. Its scripts run programs
+# such as find, so the caller's PATH follows the stand-in: where one is missing,
+# Fedora's command_not_found_handle asks on the terminal whether to install it.
+check_bash_login() {
+  local name="${1}" printed
+  printed="$(env -i HOME="${home}" PATH="${zsh_bin}:${PATH}" TERM=xterm "$(command -v bash)" -lic \
+    'echo still the same shell' < /dev/null 2> /dev/null || true)"
+  if grep -qxF -- "${in_zsh}" <<< "${printed}" && ! grep -qxF 'still the same shell' <<< "${printed}"; then
+    pass "${name}"
+  else
+    fail "${name}: printed ${printed}"
+  fi
+}
+
+new_home
+configure zsh
+check_bash_login 'a bash login becomes zsh on a machine with only ~/.profile'
+
+new_home
+printf '%s\n' '# .bash_profile' 'export KEEP_ME=1' > "${bash_profile}"
+configure zsh
+check_file 'zsh adds its block to a ~/.bash_profile' "${bash_profile}" \
+  '# .bash_profile' 'export KEEP_ME=1' '' "${block[@]}"
+if [ -e "${profile}" ]; then
+  fail "zsh created ~/.profile next to a ~/.bash_profile: $(cat "${profile}")"
+else
+  pass 'zsh creates no ~/.profile next to a ~/.bash_profile'
+fi
+check_bash_login 'a bash login becomes zsh on a machine with a ~/.bash_profile'
+
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${bash_login}"
+printf '%s\n' 'export KEEP_ME=2' > "${profile}"
+configure zsh
+check_file 'zsh adds its block to a ~/.bash_login' "${bash_login}" 'export KEEP_ME=1' '' "${block[@]}"
+check_file 'zsh adds no block to a ~/.profile next to a ~/.bash_login' "${profile}" 'export KEEP_ME=2'
+check_bash_login 'a bash login becomes zsh on a machine with a ~/.bash_login'
+
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${bash_profile}"
+printf '%s\n' 'export KEEP_ME=2' > "${bash_login}"
+configure zsh
+check_file 'zsh adds its block to ~/.bash_profile, which bash reads before ~/.bash_login' "${bash_profile}" \
+  'export KEEP_ME=1' '' "${block[@]}"
+check_file 'zsh adds no block to a ~/.bash_login next to a ~/.bash_profile' "${bash_login}" 'export KEEP_ME=2'
+
+# A machine that got a ~/.bash_profile after a run wrote the block to
+# ~/.profile: the block moves, so that a Re-run keeps the one copy up to date
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${bash_profile}"
+printf '%s\n' 'before=kept' "${handoff_start}" 'a line from an earlier Checkout' "${handoff_end}" 'after=kept' > "${profile}"
+configure zsh
+check_file 'zsh adds its block to a ~/.bash_profile made after an earlier run' "${bash_profile}" \
+  'export KEEP_ME=1' '' "${block[@]}"
+check_file 'zsh takes its block out of the ~/.profile bash no longer reads' "${profile}" 'before=kept' 'after=kept'
+
+# Two of the files may be one, through a link either way. Taking the block out
+# of the second name would take it out of the file bash reads.
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${profile}"
+ln -s .profile "${bash_profile}"
+configure zsh
+check_file 'zsh keeps its block in a ~/.profile that ~/.bash_profile links to' "${profile}" 'export KEEP_ME=1' '' "${block[@]}"
+check_bash_login 'a bash login becomes zsh on a machine whose ~/.bash_profile links to ~/.profile'
+configure zsh
+check_file 'zsh keeps that block on a Re-run' "${profile}" 'export KEEP_ME=1' '' "${block[@]}"
+
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${bash_profile}"
+ln -s .bash_profile "${profile}"
+configure zsh
+check_file 'zsh keeps its block in a ~/.bash_profile that ~/.profile links to' "${bash_profile}" 'export KEEP_ME=1' '' "${block[@]}"
+
+# bash finds no file through a link to a missing ~/.profile until the run
+# creates it
+new_home
+ln -s .profile "${bash_profile}"
+configure zsh
+check_file 'zsh keeps its block in a ~/.profile it created, which ~/.bash_profile links to' "${profile}" "${block[@]}"
+
+# The RHEL family machines an earlier Checkout set up: ~/.profile holds only
+# its unmarked lines, which sh would still run
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${bash_profile}"
+printf '%s\n' "${unmarked[@]}" 'export ADDED_LATER=1' > "${profile}"
+configure zsh
+check_file 'zsh takes the unmarked lines out of a ~/.profile next to a ~/.bash_profile' "${profile}" 'export ADDED_LATER=1'
+
+new_home
+printf '%s\n' 'export KEEP_ME=1' > "${bash_profile}"
+printf '%s\n' 'before=kept' "${handoff_start}" 'after=kept' > "${profile}"
+cp "${profile}" "${work}/before"
+configure zsh
+check_kept 'zsh leaves a ~/.profile alone whose markers do not pair up, next to a ~/.bash_profile' "${profile}" "${profile}"
 
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"

@@ -71,11 +71,10 @@ read_tool_list() {
   done < "${file}"
 }
 
-# list_tools [MODE] prints the Tools that the Install mode MODE, minimal or
-# full, includes, or every Tool without MODE: one per line, in the order the
-# Installer runs them
+# list_tools MODE prints the Tools that the Install mode MODE, minimal or
+# full, includes: one per line, in the order the Installer runs them
 list_tools() {
-  local mode="${1:-full}" name
+  local mode="${1}" name
 
   for name in "${_tool_names[@]}"; do
     if [[ "${mode}" == full || "${_tool_mode[${name}]}" == minimal ]]; then
@@ -84,9 +83,13 @@ list_tools() {
   done
 }
 
-# is_tool NAME succeeds when the Tool list names the Tool NAME
-is_tool() {
-  [[ -n "${1}" && -n "${_tool_mode[${1}]:-}" ]]
+# require_tool NAME succeeds when the Tool list names the Tool NAME. When it
+# does not, it prints that, with the names the Tool list holds, and returns 1.
+require_tool() {
+  if [[ -z "${1}" || -z "${_tool_mode[${1}]:-}" ]]; then
+    echo "🔴 '${1}' is not a Tool. The Tool list names: ${_tool_names[*]}" >&2
+    return 1
+  fi
 }
 
 # tool_command NAME prints the command that shows the Tool NAME is installed,

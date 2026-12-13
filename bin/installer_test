@@ -370,10 +370,10 @@ new_home
 write_choices 'mode=full' 'exclude=fourth fith'
 run_installer_again "${checkout}" ./install.sh
 check_refused 'install.sh refuses a saved Exclusion that is not a Tool and changes nothing' \
-  "🔴 ${choices} excludes 'fith', which is not a Tool. ${tool_names}"
+  "🔴 'fith' is not a Tool. ${tool_names}" "${choices} excludes it. Correct it there"
 run_installer_again "${checkout}" ./install.sh minimal --include fourth
 check_refused 'install.sh saves nothing over a saved Exclusion that is not a Tool' \
-  "🔴 ${choices} excludes 'fith', which is not a Tool. ${tool_names}"
+  "🔴 'fith' is not a Tool. ${tool_names}" "${choices} excludes it. Correct it there"
 
 ###
 # The needs of each Tool: an included Tool cannot need an Exclusion, unless

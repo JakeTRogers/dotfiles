@@ -134,28 +134,16 @@ configure() {
   fi
 }
 
-# refuse_unknown NAME... exits when a NAME is not a Tool
-refuse_unknown() {
-  local name
-  local -a tools
-
-  for name in "$@"; do
-    if ! is_tool "${name}"; then
-      mapfile -t tools < <(list_tools)
-      echo "🔴 '${name}' is not a Tool. The Tool list names: ${tools[*]}" >&2
-      exit 2
-    fi
-  done
-}
-
 if [ "${1:-}" = --packages ]; then
   shift
-  refuse_unknown "$@"
+  for tool in "$@"; do
+    require_tool "${tool}" || exit 2
+  done
   install_missing_packages "$@"
   exit
 fi
 
 tool="${1:-}"
-refuse_unknown "${tool}"
+require_tool "${tool}" || exit 2
 install "${tool}" "$(tool_command "${tool}")"
 configure "${tool}"

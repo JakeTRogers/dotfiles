@@ -94,7 +94,6 @@ export PATH="${HOME}/.local/bin:${PATH}"
 ###
 source "${DOTFILES_LOCATION}/bin/tool_list.sh"
 read_tool_list "${DOTFILES_LOCATION}/tools.list"
-mapfile -t every_tool < <(list_tools)
 
 # The Exclusions are the saved ones, changed by each --exclude and --include.
 # A name the Tool list does not hold is refused wherever it comes from: it
@@ -104,9 +103,8 @@ exclusions=()
 declare -A is_excluded=()
 read -r -a saved_exclusions <<< "$(machine_choice exclude || true)"
 for tool in "${saved_exclusions[@]}"; do
-  if ! is_tool "${tool}"; then
-    printf '%s\n' "🔴 ${choices_file} excludes '${tool}', which is not a Tool. The Tool list names: ${every_tool[*]}" \
-      'Correct it there' >&2
+  if ! require_tool "${tool}"; then
+    echo "${choices_file} excludes it. Correct it there" >&2
     exit 1
   fi
   if [ -z "${is_excluded[${tool}]:-}" ]; then
@@ -116,10 +114,7 @@ for tool in "${saved_exclusions[@]}"; do
 done
 for i in "${!changes[@]}"; do
   tool="${changed_tools[${i}]}"
-  if ! is_tool "${tool}"; then
-    echo "🔴 '${tool}' is not a Tool. The Tool list names: ${every_tool[*]}" >&2
-    exit 2
-  fi
+  require_tool "${tool}" || exit 2
   if [ "${changes[${i}]}" = 'exclude' ] && [ -z "${is_excluded[${tool}]:-}" ]; then
     exclusions+=("${tool}")
     is_excluded[${tool}]='yes'

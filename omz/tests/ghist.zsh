@@ -165,21 +165,66 @@ expect "ghist says the counts are as of the last fetch when origin cannot be rea
 
 # ghist COMMIT on a repository's root commit, which has no parent for
 # `COMMIT^` to name
-_root_ghist() {  # ghist output in a repo, each commit reduced to graph, subject and refs
-  TESTCWD="$1" _isolated "ghist ${(@q)argv[2,-1]}" 2>&1 |
+_root_ghist() {  # ghist output in a repo, each commit reduced to graph, subject and refs, then its status
+  TESTCWD="$1" _isolated 'ghist "$@"; print -r -- $'"'\\n'"'"rc=$?"' "${@:2}" 2>&1 |
     sed -E 's/[0-9a-f]{7,} [A-Z] t [0-9]+ [a-z]+ ago //; s/[[:space:]]+$//'
 }
 _root_repo "$sandbox/three" 3
-local root_c1 root_c2 root_out
+local root_c1 root_c2
 root_c1="$(git -C "$sandbox/three" rev-parse HEAD~2)"
 root_c2="$(git -C "$sandbox/three" rev-parse HEAD~1)"
 expect "ghist from the root commit shows the whole history, root included" \
-  "* R3  (HEAD -> main)"$'\n'"* R2"$'\n'"* R1" "$(_root_ghist "$sandbox/three" "$root_c1")"
+  $'* R3  (HEAD -> main)\n* R2\n* R1\nrc=0' "$(_root_ghist "$sandbox/three" "$root_c1")"
 expect "ghist from a commit with a parent still starts at that commit" \
-  "* R3  (HEAD -> main)"$'\n'"* R2" "$(_root_ghist "$sandbox/three" "$root_c2")"
-root_out="$(_root_ghist "$sandbox/three" no-such-ref)"
-expect "ghist does not take an unknown ref for a root commit" 0 \
-  "$(print -r -- "$root_out" | grep -c R1)"
+  $'* R3  (HEAD -> main)\n* R2\nrc=0' "$(_root_ghist "$sandbox/three" "$root_c2")"
+expect "ghist -N shows the last N commits" \
+  $'* R3  (HEAD -> main)\n* R2\nrc=0' "$(_root_ghist "$sandbox/three" -2)"
+: > "$sandbox/three/HEAD"
+expect "ghist from the root commit does not take HEAD for a file of that name" \
+  $'* R3  (HEAD -> main)\n* R2\n* R1\nrc=0' "$(_root_ghist "$sandbox/three" "$root_c1")"
+
+# An argument git log would fail on is refused first, since git log's own
+# status cannot be returned: it dies of SIGPIPE when the pager is left early
+_ghist_streams() {  # _ghist_streams <dir> <args>: stdout, then stderr and the status
+  TESTCWD="$1" _isolated_streams 'ghist "$@"' "${@:2}"
+}
+expect "ghist refuses an argument that names no commit" \
+  $'stderr: 🔴 ghist: not a commit: nope\nrc=1' "$(_ghist_streams "$sandbox/three" nope)"
+expect "ghist refuses ^COMMIT, which names the commits to leave out" \
+  $'stderr: 🔴 ghist: not a commit: ^main\nrc=1' "$(_ghist_streams "$sandbox/three" '^main')"
+expect "ghist refuses an option it does not know, pointing to --help" \
+  $'stderr: 🔴 ghist: unknown option: --bogus\nRun \'ghist --help\' for usage.\nrc=1' \
+  "$(_ghist_streams "$sandbox/three" --bogus)"
+# ghist judges the number itself, since git 2.43 and older accept one larger than
+# they can count to. 25 digits are more than zsh's arithmetic holds.
+for ghist_n in 2147483648 99999999999 1234567890123456789012345; do
+  expect "ghist refuses -$ghist_n, more commits than git can count" \
+    $'stderr: 🔴 ghist: number too large: -'"$ghist_n"$'\nrc=1' "$(_ghist_streams "$sandbox/three" "-$ghist_n")"
+done
+expect "ghist takes the largest count git holds" \
+  $'* R3  (HEAD -> main)\n* R2\n* R1\nrc=0' "$(_root_ghist "$sandbox/three" -2147483647)"
+expect "ghist does not count leading zeros as part of the size of -N" \
+  $'* R3  (HEAD -> main)\n* R2\nrc=0' "$(_root_ghist "$sandbox/three" -0000000000002)"
+# A branch with no commits: an orphan one, so the repository still has a commit
+# that can be named
+_root_repo "$sandbox/unborn" 1
+_fixture_git -C "$sandbox/unborn" checkout -q --orphan empty
+expect "ghist -N fails on a branch with no commits" \
+  $'stderr: 🔴 ghist: no commits on empty yet\nrc=1' "$(_ghist_streams "$sandbox/unborn" -5)"
+expect "ghist COMMIT fails on a branch with no commits" \
+  $'stderr: 🔴 ghist: no commits on empty yet\nrc=1' "$(_ghist_streams "$sandbox/unborn" main)"
+expect "ghist names an argument that is no commit on a branch with no commits too" \
+  $'stderr: 🔴 ghist: not a commit: nope\nrc=1' "$(_ghist_streams "$sandbox/unborn" nope)"
+
+# Leaving the pager early is no failure. The reader closes the pipe before ghist
+# starts, so git log is sure to die of SIGPIPE.
+local ghist_reader_gone='
+  { until [[ -e $1 ]]; do sleep 0.01; done; ghist ${@:2}; print -r -- "rc=$?" >&2 } |
+    { exec <&-; : > $1 }'
+expect "ghist -N returns 0 when the pager is left early" rc=0 \
+  "$(TESTCWD="$sandbox/three" _isolated "$ghist_reader_gone" "$sandbox/gone.n" -2 2>&1)"
+expect "ghist COMMIT returns 0 when the pager is left early" rc=0 \
+  "$(TESTCWD="$sandbox/three" _isolated "$ghist_reader_gone" "$sandbox/gone.commit" HEAD~1 2>&1)"
 
 # The completion offers the commits ahead of the Branch base in history order:
 # here topic is two commits ahead of main

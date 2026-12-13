@@ -83,6 +83,15 @@ _isolated() {
   ' zsh "$functions_dir" "$snippet" "$@" < /dev/null )
 }
 
+# Run a call as _isolated does and print its stdout, then "stderr: " and its
+# stderr, then "rc=" and its status, so a refused call shows that it left stdout
+# empty.
+_isolated_streams() {  # _isolated_streams <call> [arg]...
+  local err="$scratch/stderr"
+  _isolated "$1"'; print -r -- "rc=$?" >&2' "${@:2}" 2>"$err"
+  print -r -- "stderr: $(<"$err")"
+}
+
 # The globals a snippet leaves behind, one per line. Autoloaded functions run
 # in the caller's scope, so a name they forget to declare local outlives them.
 # Ignored: names the shell itself updates on any command, funcstack, which the

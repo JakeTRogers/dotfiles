@@ -16,29 +16,10 @@
 
 set -euo pipefail
 
-# A git hook runs with GIT_DIR, GIT_INDEX_FILE and the like set for the repo
-# being committed to. Drop them, or every git command below acts on that repo.
-# shellcheck disable=SC2046
-unset $(git rev-parse --local-env-vars)
-
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="${here%/*}"
-
-work="$(mktemp -d)"
-trap 'rm -rf -- "${work}"' EXIT
-# Resolve symlinks such as macOS's /tmp so paths compare equal to git's
-work="$(cd "${work}" && pwd -P)"
-
-# Isolate git from the caller's config, hooks and templates
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig"
-git config --global user.name test
-git config --global user.email test@example.invalid
-git config --global init.defaultBranch main
-git config --global commit.gpgsign false
-
-failures=0
-fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
-pass() { echo "🟢 ${1}"; }
+# shellcheck source=bin/test_harness.sh
+source "${repo}/bin/test_harness.sh"
 
 ###
 # install.sh
@@ -938,8 +919,4 @@ split_streams=yes run_tool packaged
 check_on_stderr 'bin/dotfiles prints on stderr that the machine has no package manager it supports' \
   '🔴 unable to install packaged: no supported package manager (apt, microdnf, yum, zypper)'
 
-if [ "${failures}" -ne 0 ]; then
-  echo "🔴 ${failures} check(s) failed"
-  exit 1
-fi
-echo "🟢 all Installer checks passed"
+finish_checks Installer

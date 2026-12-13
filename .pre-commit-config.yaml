@@ -90,7 +90,7 @@ repos:
         language: system
         entry: bin/pins_test
         pass_filenames: false
-        files: ^bin/(pin_checkout|pins|pins_test)$
+        files: ^bin/(pin_checkout|pins|pins_test|test_harness\.sh)$
       - id: installer-test
         name: Installer checks
         # shellcheck only reads install.sh and bin/dotfiles. This runs them,
@@ -100,7 +100,7 @@ repos:
         language: system
         entry: bin/installer_test
         pass_filenames: false
-        files: ^(install\.sh|tools\.list|bin/(dotfiles|tool_list\.sh|machine_choices\.sh|installer_test))$
+        files: ^(install\.sh|tools\.list|bin/(dotfiles|tool_list\.sh|machine_choices\.sh|installer_test|test_harness\.sh))$
       - id: configure-test
         name: Configure step checks
         # shellcheck only reads a configure.sh. This runs the Configure steps
@@ -109,7 +109,7 @@ repos:
         language: system
         entry: bin/configure_test
         pass_filenames: false
-        files: ^((zsh|omz|bat|gpg|getRelease|vim|tmux)/configure\.sh|bin/configure_test)$
+        files: ^((zsh|omz|bat|gpg|getRelease|vim|tmux)/configure\.sh|bin/(configure_test|test_harness\.sh))$
       - id: agents-test
         name: agents Tool checks
         # Pipes Claude Code's JSON into the agents Tool's hooks in throwaway
@@ -118,7 +118,7 @@ repos:
         language: system
         entry: agents/test.sh
         pass_filenames: false
-        files: ^(agents/.*|bin/(dotfiles|tool_list\.sh)|tools\.list)$
+        files: ^(agents/.*|bin/(dotfiles|tool_list\.sh|test_harness\.sh)|tools\.list)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

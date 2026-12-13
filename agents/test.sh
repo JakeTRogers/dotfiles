@@ -10,32 +10,15 @@
 
 set -euo pipefail
 
-# A git hook runs with GIT_DIR, GIT_INDEX_FILE and the like set for the repo
-# being committed to. Drop them, or every git command below acts on that repo.
-# shellcheck disable=SC2046
-unset $(git rev-parse --local-env-vars)
-
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=bin/test_harness.sh
+source "${here%/*}/bin/test_harness.sh"
 create="${here}/hooks/worktree_create.sh"
 remove="${here}/hooks/worktree_remove.sh"
 start="${here}/hooks/session_start.sh"
 
-work="$(mktemp -d)"
-trap 'rm -rf -- "${work}"' EXIT
-# Resolve symlinks such as macOS's /tmp so paths compare equal to git's
-work="$(cd "${work}" && pwd -P)"
-
-# Isolate git from the caller's config, hooks and templates, but keep the
-# Shared Git config's relative worktree paths, which the hooks must honour
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig"
+# The Shared Git config's relative worktree paths, which the hooks must honour
 git config --global worktree.useRelativePaths true
-git config --global user.name test
-git config --global user.email test@example.invalid
-git config --global init.defaultBranch main
-
-failures=0
-fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
-pass() { echo "🟢 ${1}"; }
 
 new_repo() {
   local repo="${work}/${1}"
@@ -512,8 +495,4 @@ else
   pass "bin/dotfiles agents runs only the Configure step"
 fi
 
-if [ "${failures}" -ne 0 ]; then
-  echo "🔴 ${failures} check(s) failed"
-  exit 1
-fi
-echo "🟢 all agents checks passed"
+finish_checks agents

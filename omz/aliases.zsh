@@ -41,8 +41,6 @@ alias sssh='ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 alias sscp='scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 # Convert whitespace-separated stdin into CSV
 alias toCSV="awk 'BEGIN { OFS=\",\" } { \$1=\$1; print }'"
-# tmux forced to 256 colors
-alias tmux='tmux -2'
 
 # date stuff
 # Today as YYYY-MM-DD

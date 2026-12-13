@@ -46,13 +46,13 @@ elif [[ -x "${gitstatusd_path}" ]] && echo "${release_sha256}  ${gitstatusd_path
   echo "🟢 patched gitstatusd ${release_tag} is already installed"
   p10k_own=false
 else
-  echo "Installing patched gitstatusd ${release_tag}"
   gitstatusd_download="$(mktemp)"
   if curl -fsSL -o "${gitstatusd_download}" \
       "https://github.com/${release_repo}/releases/download/${release_tag}/gitstatusd-linux-x86_64" &&
     echo "${release_sha256}  ${gitstatusd_download}" | sha256sum --check --status 2> /dev/null; then
     mkdir -p "${gitstatusd_path:h}"
     install -m 755 "${gitstatusd_download}" "${gitstatusd_path}"
+    echo "🟢 patched gitstatusd ${release_tag} installed"
     p10k_own=false
   else
     echo "⚠️ patched gitstatusd ${release_tag} failed to download or verify, so the prompt uses powerlevel10k's own gitstatusd"

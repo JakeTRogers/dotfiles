@@ -4,7 +4,7 @@ House conventions that need judgement to apply. Mechanical rules belong in pre-c
 
 ## Status markers in Installer output
 
-Each status line the Installer prints starts with one status marker. Continuation lines of a multi-line message, such as the config snippet in a warning, carry none.
+Each status line the Installer prints starts with one status marker. Continuation lines of a multi-line message, such as the config snippet in a warning, carry none. A 🔴 line goes to stderr, with the continuation lines of its message.
 
 | Marker | Meaning                                                 |
 | ------ | ------------------------------------------------------- |

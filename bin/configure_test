@@ -91,6 +91,19 @@ check_file() {
   fi
 }
 
+# check_output NAME OUTPUT passes when the last Configure step exited 0 and
+# printed exactly OUTPUT, one line per entry, or nothing when it is empty
+check_output() {
+  local name="${1}" output="${2}"
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${output}" ]; then
+    fail "${name}: printed $(cat "${work}/out")"
+  else
+    pass "${name}"
+  fi
+}
+
 # check_kept NAME FILE WARNING passes when the last Configure step exited 0,
 # left FILE as its copy in ${work}/before holds it, and printed a ⚠️ line
 # that holds WARNING
@@ -404,6 +417,26 @@ configure zsh
 check_kept 'zsh leaves a ~/.profile alone whose markers do not pair up, next to a ~/.bash_profile' "${profile}" "${profile}"
 
 ###
+# zsh: the login shell
+###
+# The step changes the login shell with chsh, through $elevate, of an account
+# whose login shell is not zsh, and says so once chsh succeeds. root stands in
+# for that account, and the stand-in chsh is there only to be found.
+printf '#!/bin/sh\necho root\n' > "${bin}/whoami"
+printf '#!/bin/sh\nexit 1\n' > "${bin}/chsh"
+chmod +x "${bin}/whoami" "${bin}/chsh"
+new_home
+configure zsh
+if [ "$(awk -F: '$1 == "root" { print $NF }' /etc/passwd)" = "$(command -v zsh)" ]; then
+  check_output "zsh says the login shell is already zsh" '🟢 the login shell is already zsh'
+elif [ "$(cat "${elevate_log}" 2> /dev/null)" != "chsh -s $(command -v zsh) root" ]; then
+  fail "zsh ran with \$elevate: $(cat "${elevate_log}" 2> /dev/null), not chsh -s $(command -v zsh) root"
+else
+  check_output 'zsh says it changed the login shell once chsh succeeds' '🟢 changed the login shell to zsh for root'
+fi
+rm -f -- "${bin}/whoami" "${bin}/chsh"
+
+###
 # omz: the dangling links it deletes
 ###
 # The step fetches the pinned plugins and the patched gitstatusd from this
@@ -536,10 +569,12 @@ pin_release gitstatusd-v1.5.5-1
 new_home
 checkout="${omz_checkout}" configure omz
 check_gitstatus "omz fetches no gitstatusd of powerlevel10k's own where the patched one installs" no
-if cmp -s "${work}/gitstatusd" "${patched}"; then
-  pass 'omz installs the patched gitstatusd that matches powerlevel10k'
-else
+if ! cmp -s "${work}/gitstatusd" "${patched}"; then
   fail "omz did not install the patched gitstatusd at ${patched}: $(cat "${work}/out")"
+elif ! grep -qxF '🟢 patched gitstatusd gitstatusd-v1.5.5-1 installed' "${work}/out"; then
+  fail "omz did not say it installed the patched gitstatusd: $(cat "${work}/out")"
+else
+  pass 'omz installs the patched gitstatusd that matches powerlevel10k, and says so'
 fi
 checkout="${omz_checkout}" configure omz
 check_gitstatus 'omz fetches no gitstatusd on a Re-run with the patched one installed' no
@@ -571,6 +606,34 @@ new_home
 checkout="${omz_checkout}" configure omz
 check_gitstatus "omz fetches powerlevel10k's own gitstatusd on a machine that is not x86_64" yes
 rm -f -- "${bin}/uname" "${bin}/curl"
+
+###
+# tmux: the line it prints for each pin
+###
+# The step names a plugin only when the run brought it to a new pin, as the
+# omz Configure step does, so a Re-run with the same pins prints nothing. It
+# runs from a stand-in Checkout whose one pin is a local repository with two
+# commits.
+plugin_fixture="${work}/plugin"
+git init -q --template= "${plugin_fixture}"
+git -C "${plugin_fixture}" commit -q --allow-empty -m first
+plugin_first="$(git -C "${plugin_fixture}" rev-parse HEAD)"
+git -C "${plugin_fixture}" commit -q --allow-empty -m second
+plugin_second="$(git -C "${plugin_fixture}" rev-parse HEAD)"
+tmux_checkout="${work}/tmux_checkout"
+mkdir -p "${tmux_checkout}/tmux" "${tmux_checkout}/bin"
+: > "${tmux_checkout}/tmux/tmux.conf"
+cp "${repo}/bin/pin_checkout" "${tmux_checkout}/bin/"
+
+echo "example ${plugin_fixture} ${plugin_first}" > "${tmux_checkout}/tmux/pins"
+new_home
+checkout="${tmux_checkout}" configure tmux
+check_output 'tmux says it brought a plugin to its pin on a first run' "🟢 example is now at its pin, ${plugin_first:0:7}"
+checkout="${tmux_checkout}" configure tmux
+check_output 'tmux says nothing of a plugin already at its pin' ''
+echo "example ${plugin_fixture} ${plugin_second}" > "${tmux_checkout}/tmux/pins"
+checkout="${tmux_checkout}" configure tmux
+check_output 'tmux says it brought a plugin to a pin that moved' "🟢 example is now at its pin, ${plugin_second:0:7}"
 
 ###
 # bat: a ~/.config/bat that is already there
@@ -611,7 +674,8 @@ bat_dir="${home}/.config/bat"
 
 # check_bat_linked NAME BUILT passes when the last Configure step exited 0,
 # left ~/.config/bat a link to the Checkout's settings, and built bat's cache
-# when BUILT is yes, or built none and said the cache is current when it is no
+# and said so when BUILT is yes, or built none and said the cache is current
+# when it is no
 check_bat_linked() {
   local name="${1}" built="${2}"
   if [ "${status}" -ne 0 ]; then
@@ -620,6 +684,8 @@ check_bat_linked() {
     fail "${name}: ~/.config/bat is not a link to the Checkout's settings: $(ls -la "${home}/.config")"
   elif [ "${built}" = yes ] && [ "$(cat "${command_log}" 2> /dev/null)" != 'bat cache --build' ]; then
     fail "${name}: ran $(cat "${command_log}" 2> /dev/null), not bat cache --build"
+  elif [ "${built}" = yes ] && [ "$(tail -n 1 "${work}/out")" != "🟢 bat's theme cache was rebuilt" ]; then
+    fail "${name}: did not end with the line that says the cache was rebuilt: $(cat "${work}/out")"
   elif [ "${built}" = no ] && [ -e "${command_log}" ]; then
     fail "${name}: ran $(cat "${command_log}")"
   elif [ "${built}" = no ] && [ "$(cat "${work}/out")" != "🟢 bat's theme cache is current" ]; then
@@ -786,6 +852,19 @@ rm -f -- "${work}/curl.breaks_off"
 rm "${pathogen}"
 checkout="${vim_checkout}" install_mode=full configure vim
 check_pathogen 'vim downloads pathogen again when pathogen.vim is missing' "${second_pin}" yes
+
+# Each plugin is named when the run brings it to a new pin, as tmux's are, and
+# when the run removes it because vim/pins no longer names it
+mkdir -p "${vim_checkout}/bin"
+cp "${repo}/bin/pin_checkout" "${vim_checkout}/bin/"
+echo "example ${plugin_fixture} ${plugin_first}" >> "${vim_checkout}/vim/pins"
+checkout="${vim_checkout}" install_mode=full configure vim
+check_output 'vim says it brought a plugin to its pin' "🟢 example is now at its pin, ${plugin_first:0:7}"
+checkout="${vim_checkout}" install_mode=full configure vim
+check_output 'vim says nothing of a plugin already at its pin' ''
+pin_pathogen "${second_pin}"
+checkout="${vim_checkout}" install_mode=full configure vim
+check_output 'vim says it removed a plugin that vim/pins no longer names' '🟢 removed example, which vim/pins no longer names'
 
 new_home
 configure vim

@@ -60,8 +60,9 @@ repos:
       - id: installer-lint
         name: Installer script conventions
         # What shellcheck does not check in the Installer's scripts, bash and
-        # zsh alike: the set line that starts each one, and how functions are
-        # defined
+        # zsh alike: the set line that starts each one, how functions are
+        # defined, and that each status line starts with a status marker,
+        # with a 🔴 line on stderr
         language: system
         entry: bin/installer_lint
         files: ^(install\.sh|bin/dotfiles|[^/]+/(install|configure)\.sh)$
@@ -108,7 +109,7 @@ repos:
         language: system
         entry: bin/configure_test
         pass_filenames: false
-        files: ^((zsh|omz|bat|gpg|getRelease|vim)/configure\.sh|bin/configure_test)$
+        files: ^((zsh|omz|bat|gpg|getRelease|vim|tmux)/configure\.sh|bin/configure_test)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

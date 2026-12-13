@@ -28,12 +28,11 @@ if [ "${INSTALL_MODE:-}" = 'full' ]; then
     plugin_dir="${HOME}/.vim/bundle/${plugin_name}"
     plugin_names+=("${plugin_name}")
 
-    if [ -d "${plugin_dir}" ]; then
-      echo "Updating ${plugin_name}"
-    else
-      echo "Installing ${plugin_name}"
-    fi
+    before="$(git --git-dir="${plugin_dir}/.git" rev-parse --verify --quiet HEAD 2> /dev/null || true)"
     "${DOTFILES_LOCATION}/bin/pin_checkout" "${repo}" "${commit}" "${plugin_dir}"
+    if [ "${before}" != "${commit}" ]; then
+      echo "🟢 ${plugin_name} is now at its pin, ${commit:0:7}"
+    fi
   done < "${DOTFILES_LOCATION}/vim/pins"
 
   # remove any previously installed plugins that are no longer listed in vim/pins
@@ -50,8 +49,8 @@ if [ "${INSTALL_MODE:-}" = 'full' ]; then
     done
 
     if [ "${keep}" = false ]; then
-      echo "Removing ${plugin_name}"
       rm -rf "${plugin_dir}"
+      echo "🟢 removed ${plugin_name}, which vim/pins no longer names"
     fi
   done
 fi

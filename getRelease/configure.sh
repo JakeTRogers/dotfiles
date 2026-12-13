@@ -94,25 +94,25 @@ print_entry() {
       echo "🟢 getRelease moved ${package}: ${from} -> ${to}"
       ;;
     remove-failed)
-      echo "🔴 getRelease moved ${package}: ${from} -> ${to}, but could not remove the old copy; remove it yourself: ${fields[hint]:-}"
+      echo "🔴 getRelease moved ${package}: ${from} -> ${to}, but could not remove the old copy; remove it yourself: ${fields[hint]:-}" >&2
       ;;
     missing)
       echo "⚠️ getRelease skipped ${package}: ${from:-the recorded path} is missing; 'getRelease history prune' removes its record"
       ;;
     conflict)
-      echo "🔴 getRelease skipped ${package}: conflict, ${to} already exists"
+      echo "🔴 getRelease skipped ${package}: conflict, ${to} already exists" >&2
       ;;
     invalid | invalid-name)
-      echo "🔴 getRelease skipped ${package}: ${error}"
+      echo "🔴 getRelease skipped ${package}: ${error}" >&2
       ;;
     failed)
-      echo "🔴 getRelease failed ${package}: ${error}"
+      echo "🔴 getRelease failed ${package}: ${error}" >&2
       ;;
     install-failed)
-      echo "🔴 getRelease failed ${package}: installing ${to}: ${error}"
+      echo "🔴 getRelease failed ${package}: installing ${to}: ${error}" >&2
       ;;
     *)
-      echo "🔴 getRelease ${package}: ${fields[status]:-no status} ${error}"
+      echo "🔴 getRelease ${package}: ${fields[status]:-no status} ${error}" >&2
       ;;
   esac
 }
@@ -121,13 +121,13 @@ print_entry() {
 # ~/.local/bin/getRelease that relocate would then report as a conflict
 getrelease_path="$(command -v getRelease)"
 if has_json_escape "${getrelease_path}"; then
-  echo "🔴 the Installer cannot tell whether getRelease's history records ${getrelease_path}, since getRelease escapes some of its characters; move getRelease to a path without \", \\, &, <, > or control characters and run the Installer again"
+  echo "🔴 the Installer cannot tell whether getRelease's history records ${getrelease_path}, since getRelease escapes some of its characters; move getRelease to a path without \", \\, &, <, > or control characters and run the Installer again" >&2
   exit 1
 fi
 # whether history records that getRelease decides what happens to it, so stop
 # before anything is installed or removed when history cannot be read
 if ! history_json="$(getRelease history list --format json)"; then
-  echo "🔴 getRelease could not read its history, so the Installer changed nothing; fix $(getRelease history path) and run the Installer again"
+  echo "🔴 getRelease could not read its history, so the Installer changed nothing; fix $(getRelease history path) and run the Installer again" >&2
   exit 1
 fi
 
@@ -147,7 +147,7 @@ elif [[ "${getrelease_path}" != "${home_bin_dir}/getRelease" && "${getrelease_pa
   # outside ~/.local/bin that the Installer replaces is the one getRelease's
   # old install.sh put in /usr/local/bin; any other, such as one a package
   # manager installed, is not the Installer's to remove.
-  echo "🔴 getRelease's history does not record ${getrelease_path}, so the Installer cannot move it into ${home_bin_dir}; remove it and run the Installer again"
+  echo "🔴 getRelease's history does not record ${getrelease_path}, so the Installer cannot move it into ${home_bin_dir}; remove it and run the Installer again" >&2
   exit 1
 elif [[ "${getrelease_path}" == "${old_install_path}" ]] || ! has_relocate; then
   # replace the unrecorded getRelease that getRelease's old install.sh put in
@@ -161,7 +161,7 @@ elif [[ "${getrelease_path}" == "${old_install_path}" ]] || ! has_relocate; then
 fi
 hash -r
 if ! has_relocate; then
-  echo "🔴 $(getRelease version) at $(command -v getRelease) cannot relocate its binaries; upgrade it to 1.7.0 or later and run the Installer again"
+  echo "🔴 $(getRelease version) at $(command -v getRelease) cannot relocate its binaries; upgrade it to 1.7.0 or later and run the Installer again" >&2
   exit 1
 fi
 
@@ -209,13 +209,13 @@ case "${install_dir_state}" in
     # relocate set installDir itself, since nothing blocked the move
     ;;
   kept)
-    echo "🔴 getRelease could not move every binary into ${home_bin_dir}. Fix the ones marked 🔴 above and run the Installer again; until then getRelease keeps its installDir and installCommand"
+    echo "🔴 getRelease could not move every binary into ${home_bin_dir}. Fix the ones marked 🔴 above and run the Installer again; until then getRelease keeps its installDir and installCommand" >&2
     exit 1
     ;;
   unreported)
     # relocate stopped before it could report, so show what it printed instead
     printf '%s\n' "${report}"
-    echo "🔴 getRelease could not relocate its binaries into ${home_bin_dir}"
+    echo "🔴 getRelease could not relocate its binaries into ${home_bin_dir}" >&2
     exit 1
     ;;
 esac
@@ -223,7 +223,7 @@ esac
 getRelease config set installCommand "${install_command}"
 
 if [[ "${old_copies_remain}" == true ]]; then
-  echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above"
+  echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above" >&2
   exit 1
 fi
 

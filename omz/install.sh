@@ -17,7 +17,7 @@ while read -r name pin_url pin_commit; do
   fi
 done < "${DOTFILES_LOCATION}/omz/pins"
 if [[ -z "${commit}" ]]; then
-  echo "🔴 omz/pins has no ohmyzsh line"
+  echo "🔴 omz/pins has no ohmyzsh line" >&2
   exit 1
 fi
 

@@ -48,7 +48,7 @@ install_packages() {
   elif cmd_exists 'zypper'; then
     ${elevate:-} /usr/bin/zypper -q install -y "$@" > /dev/null
   else
-    echo "🔴 unable to install $*: no supported package manager (apt, microdnf, yum, zypper)"
+    echo "🔴 unable to install $*: no supported package manager (apt, microdnf, yum, zypper)" >&2
     exit 1
   fi
 }
@@ -67,10 +67,10 @@ install_release() {
   local tool="${1}" cmd="${2}" url="https://github.com/${3}"
 
   if ! getRelease -u "${url}"; then
-    echo "🔴 ${tool} install failed: getRelease could not install ${url}"
+    echo "🔴 ${tool} install failed: getRelease could not install ${url}" >&2
     exit 1
   elif ! cmd_exists "${cmd}"; then
-    echo "🔴 ${tool} install failed: getRelease did not put ${cmd} on PATH"
+    echo "🔴 ${tool} install failed: getRelease did not put ${cmd} on PATH" >&2
     exit 1
   fi
   echo "🟢 ${tool} installed successfully"
@@ -97,8 +97,10 @@ install() {
       cd "${DOTFILES_LOCATION}/${tool}" && ./install.sh
     # else, install the OS package of the same name
     elif ! install_packages "${tool}"; then
-      echo "🔴 the package manager could not install ${tool}"
+      echo "🔴 the package manager could not install ${tool}" >&2
       exit 1
+    else
+      echo "🟢 ${tool} installed successfully"
     fi
   fi
 }

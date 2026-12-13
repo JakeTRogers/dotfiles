@@ -32,5 +32,6 @@ if command -v bat &> /dev/null; then
     echo "🟢 bat's theme cache is current"
   else
     bat cache --build
+    echo "🟢 bat's theme cache was rebuilt"
   fi
 fi

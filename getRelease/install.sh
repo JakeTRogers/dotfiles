@@ -16,23 +16,26 @@ cleanup() {
   fi
 }
 
+# detect_arch prints the architecture as getRelease's archive names spell it
 detect_arch() {
+  local arch
   case "$(uname -m)" in
-    x86_64|amd64)
-      printf '%s\n' 'x86_64'
+    x86_64 | amd64)
+      arch='x86_64'
       ;;
-    aarch64|arm64)
-      printf '%s\n' 'arm64'
+    aarch64 | arm64)
+      arch='arm64'
       ;;
     *)
-      echo "🔴 unsupported architecture: $(uname -m)"
+      echo "🔴 unsupported architecture: $(uname -m)" >&2
       exit 1
       ;;
   esac
+  printf '%s\n' "${arch}"
 }
 
 if [[ "$(uname -s)" != 'Linux' ]]; then
-  echo '🔴 getRelease bootstrap is only supported on Linux'
+  echo '🔴 getRelease bootstrap is only supported on Linux' >&2
   exit 1
 fi
 
@@ -50,18 +53,18 @@ readonly install_cmd
 mkdir -p "${extract_dir}"
 
 if ! curl -fsSL "${archive_url}" -o "${archive_path}"; then
-  echo "🔴 failed to download ${archive_name} from ${archive_url}"
+  echo "🔴 failed to download ${archive_name} from ${archive_url}" >&2
   exit 1
 fi
 
 # verify the archive against the release's published checksums before extracting
 if ! curl -fsSL "${release_url_base}/checksums.txt" -o "${temp_dir}/checksums.txt"; then
-  echo "🔴 failed to download checksums.txt from ${release_url_base}"
+  echo "🔴 failed to download checksums.txt from ${release_url_base}" >&2
   exit 1
 fi
 
 if ! (cd "${temp_dir}" && sha256sum --check --quiet --ignore-missing checksums.txt); then
-  echo "🔴 checksum verification failed for ${archive_name}"
+  echo "🔴 checksum verification failed for ${archive_name}" >&2
   exit 1
 fi
 
@@ -69,7 +72,7 @@ tar -xzf "${archive_path}" -C "${extract_dir}"
 binary_path="$(find "${extract_dir}" -type f -name 'getRelease' -print -quit)"
 
 if [[ -z "${binary_path}" ]]; then
-  echo '🔴 getRelease binary not found in downloaded archive'
+  echo '🔴 getRelease binary not found in downloaded archive' >&2
   exit 1
 fi
 
@@ -77,12 +80,12 @@ mkdir -p "${install_dir}"
 "${install_cmd}" -m 755 "${binary_path}" "${install_path}"
 
 if [[ ! -x "${install_path}" ]]; then
-  echo '🔴 getRelease install failed'
+  echo '🔴 getRelease install failed' >&2
   exit 1
 fi
 
 if ! "${install_path}" version &> /dev/null; then
-  echo '🔴 installed getRelease binary failed validation'
+  echo '🔴 installed getRelease binary failed validation' >&2
   exit 1
 fi
 

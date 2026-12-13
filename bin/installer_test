@@ -641,7 +641,9 @@ chmod +x "${work}/getRelease"
 # --packages and Tools separated by spaces, and a PATH that holds only bash
 # and each COMMAND, of which getRelease is the stand-in above. Its output
 # goes to ${work}/out and its exit status to ${status}. A saved_choices set
-# for the call is a line that the machine's Machine choices hold.
+# for the call is a line that the machine's Machine choices hold. A
+# split_streams set for the call leaves only stdout in ${work}/out, and puts
+# stderr in ${work}/err.
 run_tool() {
   local -a arguments
   local command
@@ -662,8 +664,17 @@ run_tool() {
     fi
   done
   status=0
+  if [ -n "${split_streams:-}" ]; then
+    run_dotfiles "${arguments[@]}" > "${work}/out" 2> "${work}/err" || status=$?
+  else
+    run_dotfiles "${arguments[@]}" > "${work}/out" 2>&1 || status=$?
+  fi
+}
+
+# run_dotfiles ARGUMENT... runs bin/dotfiles as run_tool sets it up
+run_dotfiles() {
   PATH="${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
-    "${bash_path}" "${runner}/bin/dotfiles" "${arguments[@]}" > "${work}/out" 2>&1 || status=$?
+    "${bash_path}" "${runner}/bin/dotfiles" "$@"
 }
 
 # check_tool NAME OUTPUT STEPS ELEVATED passes when the last run_tool exited
@@ -712,23 +723,23 @@ new_tool packaged configure
 # while apt-get's output, the question included, goes to /dev/null
 run_tool packaged apt
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with apt, asking nothing' \
-  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
   $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged'
 
 run_tool packaged yum
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with yum' \
-  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/yum -q install -y packaged'
 
 # microdnf 3, the only package manager in RHEL 8 and 9 minimal images, has no -q
 run_tool packaged microdnf
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with microdnf' \
-  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/microdnf install -y packaged'
 
 run_tool packaged zypper
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with zypper' \
-  $'⚪ Installing packaged\n🔵 Configuring packaged' 'packaged configure' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/zypper -q install -y packaged'
 
 # A package that the machine's repositories lack fails the Tool, and names it
@@ -887,6 +898,45 @@ elif [ -e "${step_log}" ]; then
 else
   pass 'bin/dotfiles fails when the machine has no package manager it supports'
 fi
+
+# A 🔴 line goes to stderr, so a run with stderr dropped shows no failure as
+# if it were progress. check_on_stderr NAME LINE passes when the last
+# run_tool, with split_streams set, failed, printed LINE on stderr and printed
+# no 🔴 line on stdout.
+check_on_stderr() {
+  local name="${1}" line="${2}"
+  if [ "${status}" -eq 0 ]; then
+    fail "${name}: exit status 0: $(cat "${work}/out" "${work}/err")"
+  elif grep -qF '🔴' "${work}/out"; then
+    fail "${name}: printed a 🔴 line on stdout: $(cat "${work}/out")"
+  elif ! grep -qxF -- "${line}" "${work}/err"; then
+    fail "${name}: did not print '${line}' on stderr: $(cat "${work}/err")"
+  else
+    pass "${name}"
+  fi
+}
+
+touch "${work}/release.fails"
+split_streams=yes run_tool released getRelease
+rm -f -- "${work}/release.fails"
+check_on_stderr 'bin/dotfiles prints on stderr that getRelease could not install a Tool' \
+  '🔴 released install failed: getRelease could not install https://github.com/example/released'
+
+touch "${work}/release.empty"
+split_streams=yes run_tool released getRelease
+rm -f -- "${work}/release.empty"
+check_on_stderr 'bin/dotfiles prints on stderr that getRelease did not install the command' \
+  '🔴 released install failed: getRelease did not put released-command on PATH'
+
+touch "${work}/install.fails"
+split_streams=yes run_tool packaged yum
+rm -f -- "${work}/install.fails"
+check_on_stderr 'bin/dotfiles prints on stderr that the package manager could not install a Tool' \
+  '🔴 the package manager could not install packaged'
+
+split_streams=yes run_tool packaged
+check_on_stderr 'bin/dotfiles prints on stderr that the machine has no package manager it supports' \
+  '🔴 unable to install packaged: no supported package manager (apt, microdnf, yum, zypper)'
 
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"

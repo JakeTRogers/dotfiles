@@ -1,0 +1,28 @@
+#######################################
+# _gwtland_fixups - count the fixups after a commit that an autosquash would fold and keep
+#
+# Usage:
+#   fixups=$(_gwtland_fixups "refs/heads/$start") || return 1
+#
+# Arguments:
+#   $1  The commit HEAD would be rebased onto. Commits it already has a copy of,
+#       which the rebase leaves out, are not counted. While HEAD is not on top
+#       of it yet, a fixup whose target that rebase will drop as empty still
+#       counts as one that folds.
+# Returns:
+#   Two numbers with a space between them: the fixup!, squash! and amend!
+#   commits that fold into a commit of their own range, and those whose target
+#   is not in it. Returns 1 with a message when _autosquash_todo does. Call it
+#   only when no rebase is in progress.
+#######################################
+
+emulate -L zsh
+local todo
+integer fixups folded=0
+
+fixups=$(git log --cherry-pick --right-only --no-merges --format=%s "$1...HEAD" | grep -cE '^(fixup|squash|amend)! ')
+if (( fixups )); then
+  todo=$(_autosquash_todo "$1") || return 1
+  folded=$(print -r -- "$todo" | grep -cE '^(fixup|f|squash|s) ')
+fi
+print -r -- "$folded $(( fixups - folded ))"

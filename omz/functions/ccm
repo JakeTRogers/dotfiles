@@ -73,7 +73,7 @@ if [[ -z "${reasoning_effort//[[:space:]]/}" ]]; then
 fi
 
 if (( show_help )); then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: ccm [OPTIONS]
 Generate a Conventional Commit message from the currently staged changes using Copilot,
 then open git commit with the generated message.

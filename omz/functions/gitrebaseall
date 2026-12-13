@@ -16,7 +16,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: gitrebaseall [--dry-run] [--yes]
 Fetch origin, rebase every local branch onto the repository's default branch, then push each one to origin with a force lease.
 

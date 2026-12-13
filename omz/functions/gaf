@@ -1,7 +1,7 @@
 #######################################
 # gaf - Stage git files picked with fzf
 # Arguments:
-#   None
+#   -h, --help  Show help
 # Outputs:
 #   Interactive fzf selection of changed files, then git add
 # Returns:
@@ -9,6 +9,18 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: gaf
+Pick changed files with fzf-git's file picker and git add them.
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 if ! command -v _fzf_git_files >/dev/null 2>&1; then
   pprint "🔴 fzf-git is required, but not loaded." "$fgRed" >&2
   return 1

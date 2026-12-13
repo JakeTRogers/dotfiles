@@ -1,6 +1,7 @@
 ################################
 # rgf - Fuzzy find a file containing a pattern and open it in the editor
 # Arguments:
+#   -h, --help  Show help
 #   $1 - The pattern to search for
 # Outputs:
 #   Interactive fzf selection of files containing the pattern, then opens the selected file at the matching line in the default editor
@@ -10,6 +11,20 @@
 
 emulate -L zsh
 setopt local_options extended_glob
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: rgf <pattern>
+Search the current directory with rg, pick a match with fzf, and open its file at the matching line in $EDITOR (vim when it is unset).
+
+Arguments:
+  pattern     A regular expression, as rg reads it
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
 
 local query="$1"
 [[ -z "$query" ]] && { pprint "Usage: rgf <pattern>" "$fgRed" >&2; return 1; }

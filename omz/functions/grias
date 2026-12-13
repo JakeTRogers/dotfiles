@@ -1,6 +1,7 @@
 #######################################
 # grias - git rebase interactive autosquash
 # Arguments:
+#   -h, --help  Show help
 #   Commit ref to rebase from (optional, defaults to the Rewrite boundary: the
 #   Branch base on a feature branch, the newest tag on the default branch, or
 #   none before the first tag, when the rebase starts at the root commit)
@@ -9,6 +10,21 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: grias [<ref>]
+Run git rebase --interactive --autosquash from the Rewrite boundary, or from <ref>, so the fixup! commits gcfuh made are folded into their targets. Uncommitted changes are autostashed around the rebase.
+
+Arguments:
+  ref         The commit to rebase from (default: the Rewrite boundary: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the rebase starts at the root commit)
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 local target=$1
 
 # Same Rewrite boundary gcfuh offers fixup targets from, so every fixup it made is squashed

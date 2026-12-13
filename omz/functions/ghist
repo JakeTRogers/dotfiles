@@ -14,7 +14,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: ghist [-N | COMMIT]
 Show git history since the freshly fetched branch base, or recent history and
 merge status once nothing is pending.

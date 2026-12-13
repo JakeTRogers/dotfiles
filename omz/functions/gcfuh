@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if (( show_help )); then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: gcfuh [-a] [-b REF] [FILE...]
 Interactive git commit --fixup helper using fzf.
 

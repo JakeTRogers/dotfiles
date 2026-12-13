@@ -1,7 +1,8 @@
 #######################################
 # czbnt - commitizen bump, then strip the tag it created
 # Arguments:
-#   Any arguments accepted by `cz bump` (e.g. --increment PATCH)
+#   -h, --help  Show help, in any position
+#   Any other arguments accepted by `cz bump` (e.g. --increment PATCH)
 # Outputs:
 #   Runs `cz bump`, then deletes the semver tag it left on HEAD
 # Returns:
@@ -9,6 +10,22 @@
 #######################################
 
 emulate -L zsh
+
+# In any position: cz bump answers --help wherever it stands, with status 0,
+# and the tag removal after it would then delete a tag origin may not have.
+if (( ${argv[(Ie)--help]} || ${argv[(Ie)-h]} )); then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: czbnt [<cz bump argument>...]
+Run cz bump, then delete the semver tag it left on HEAD, so the bump commit can be rebased or squashed freely. Once the pull request is merged, git_tag_semver (czt) tags the merge.
+
+Every argument is passed to cz bump: cz bump --help lists them, such as --increment PATCH.
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 _require cz || return 1
 
 cz bump "$@" && git_delete_head_semver_tags

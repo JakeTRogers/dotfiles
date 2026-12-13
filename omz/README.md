@@ -224,6 +224,15 @@ affect.
 - **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
   (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
   The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.
+- **Answer `-h` and `--help` before acting.** Every function whose name does not start with
+  `_` checks for them before it does anything else, prints its help with the usage line
+  first, and returns 0. One that ignored them ran anyway: `czbnt --help` deleted the tags on
+  `HEAD`, and `gundo --help` undid a commit. Fold the help with
+  `fold -w "$(tput cols 2>/dev/null || print 80)" -s`: under cron, with no `TERM` and no
+  terminal, `tput cols` fails and zsh's `COLUMNS` is 0, and a fold to either prints nothing.
+  The passthroughs `gciaf`, `gcif`, `gdu`, `gdus` and `rgd`, which hand `--help` to the
+  program they wrap, and the `wd` stub, whose help is the plugin's own (`wd help`), are
+  exempt; keep that list in step with the lint's.
 - **`local MATCH MBEGIN MEND` before any `[[ =~ ]]`.** The match variables are written into
   the enclosing scope; declaring them local is the only way to contain them.
 - **Strip the empty element after `${(@f)$(...)}`.** Splitting empty output yields an array

@@ -7,7 +7,7 @@
 # never reset, with a notice when it differs from the remote branch. A tag or
 # commit detaches HEAD (git switch --detach), with a notice saying so.
 # Arguments:
-#   None
+#   -h, --help  Show help
 # Outputs:
 #   Interactive fzf selection of refs, then git switch
 # Returns:
@@ -15,6 +15,20 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: gcof
+Pick a ref with fzf-git's ref picker and git switch to it.
+
+A local branch is switched to. A remote branch, such as origin/feature, switches to the local branch feature, created to track it when it does not exist and never reset when it does, with a notice when the two differ. A tag or commit detaches HEAD there, with a notice saying so.
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 if ! command -v _fzf_git_each_ref >/dev/null 2>&1; then
   pprint "🔴 fzf-git is required, but not loaded." "$fgRed" >&2
   return 1

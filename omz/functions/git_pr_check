@@ -4,7 +4,7 @@
 
 emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: git_pr_check [directory]
 Check sub-directories for pull requests.
 

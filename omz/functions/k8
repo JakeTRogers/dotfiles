@@ -5,7 +5,7 @@
 emulate -L zsh
 
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "${COLUMNS:-$(tput cols)}" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: k8 <subcommand> [-n NAMESPACE] [--context CONTEXT]
 Read-only triage queries against a Kubernetes cluster. Everything is formatted
 as a table; nothing here modifies the cluster.

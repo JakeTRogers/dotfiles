@@ -4,7 +4,7 @@
 
 emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: git_delete_head_semver_tags
 Delete any local semver tags (vX.Y.Z or X.Y.Z) that point at HEAD.
 

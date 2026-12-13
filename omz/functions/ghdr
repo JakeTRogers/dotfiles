@@ -14,7 +14,7 @@ emulate -L zsh
 
 local usage="Usage: ghdr <pull request>"
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<EOF
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
 $usage
 Ask Dependabot to rebase one of its open pull requests in the current repo, by commenting "@dependabot rebase" on it.
 It refuses a pull request that Dependabot did not open, that is not open, or that is in another repo.

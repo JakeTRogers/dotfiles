@@ -1,7 +1,7 @@
 #######################################
 # gswt - Switch to a git worktree picked with fzf
 # Arguments:
-#   None
+#   -h, --help  Show help
 # Outputs:
 #   Interactive fzf selection of worktrees, then cd into it
 # Returns:
@@ -9,6 +9,18 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: gswt
+Pick a linked worktree with fzf-git's worktree picker and cd into it.
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 if ! command -v _fzf_git_worktrees >/dev/null 2>&1; then
   pprint "🔴 fzf-git is required, but not loaded." "$fgRed" >&2
   return 1

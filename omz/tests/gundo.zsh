@@ -39,6 +39,30 @@ expect "gundo at a shallow clone's boundary fails rather than undo a first commi
 expect "gundo at a shallow clone's boundary keeps the branch" \
   "R2" "$(git -C "$sandbox/shallow" log -1 --format=%s 2>&1)"
 
+# --help and -h show the usage and change nothing: gundo takes no other
+# argument, and one it ignored would undo a commit, or on a branch's first
+# commit delete the branch. Without TERM, as under cron, the help is folded to
+# 80 columns rather than lost.
+_gundo_state() {  # _gundo_state <dir>: HEAD, the branch and every branch and tag
+  git -C "$1" rev-parse HEAD 2>&1
+  git -C "$1" symbolic-ref HEAD
+  git -C "$1" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
+}
+local gundo_flag gundo_where gundo_repo gundo_before
+integer gundo_commits gundo_n=0
+for gundo_flag gundo_commits gundo_where in \
+    --help 2 'a later commit' -h 2 'a later commit' --help 1 "a branch's first commit"; do
+  gundo_repo="$sandbox/help$(( ++gundo_n ))"
+  _root_repo "$gundo_repo" $gundo_commits
+  _fixture_git -C "$gundo_repo" tag v1.0.0
+  gundo_before="$(_gundo_state "$gundo_repo")"
+  root_out="$(unset TERM; TESTCWD="$gundo_repo" _isolated "gundo $gundo_flag" 2>&1)"
+  expect "gundo $gundo_flag on $gundo_where shows its usage and succeeds" \
+    'Usage: gundo status 0' "${${(@f)root_out}[1]} status $?"
+  expect "gundo $gundo_flag on $gundo_where leaves HEAD, the branch and the tags as they were" \
+    "$gundo_before" "$(_gundo_state "$gundo_repo")"
+done
+
 _root_repo "$sandbox/leak1" 1
 expect "gundo on the root commit leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/leak1" _leak_diff 'gundo')"

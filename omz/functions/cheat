@@ -29,7 +29,7 @@ local -a filter_cats
 while (( $# )); do
   case "$1" in
     -h|--help)
-      fold -w "${COLUMNS:-$(tput cols)}" -s <<'EOF'
+      fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: cheat [TERM] [OPTIONS]
 Searchable reference for this shell's key bindings, aliases, and functions.
 

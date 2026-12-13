@@ -1,6 +1,7 @@
 #######################################
 # gresign - sign the commits after the Rewrite boundary that need it, folding fixups into their targets
 # Arguments:
+#   -h, --help   Show help
 #   --no-squash  Sign only: keep fixup!, squash! and amend! commits as they are,
 #                for when unfolded fixups are pushed on purpose for reviewers
 #   Commit ref to sign after (optional, defaults to the Rewrite boundary, the
@@ -29,6 +30,26 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: gresign [--no-squash] [<ref>]
+Sign the commits after the Rewrite boundary, or after <ref>, folding fixup!, squash! and amend! commits into their targets in the same pass. Each commit keeps its tree and message, and uncommitted changes are autostashed around the rebase.
+
+The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
+
+When a remote branch still has the old commits, it prints the git push --force-with-lease command that replaces them. With rebase.updateRefs on, it also lists the stacked branches the rebase moved, with a command for each, and points to gpushstack.
+
+Arguments:
+  ref          Sign the commits after this commit, which HEAD must descend from (default: the Rewrite boundary: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history is signed)
+
+Options:
+  --no-squash  Sign only: keep fixup!, squash! and amend! commits as they are
+  -h, --help   Show this help
+EOF
+  return 0
+fi
+
 local target base range oldest_rewrite fixup_target onto rebase_merge push branch
 local ref sha name old_tip push_remote push_branch tracking_ref
 local -A old_tips

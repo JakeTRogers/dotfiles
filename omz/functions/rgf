@@ -2,6 +2,7 @@
 # rgf - Fuzzy find a file containing a pattern and open it in the editor
 # Arguments:
 #   -h, --help  Show help
+#   --  End the options, so the next argument is the pattern even if it is -h
 #   $1 - The pattern to search for
 # Outputs:
 #   Interactive fzf selection of files containing the pattern, then opens the selected file at the matching line in the default editor
@@ -14,18 +15,21 @@ setopt local_options extended_glob
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
-Usage: rgf <pattern>
+Usage: rgf [--] <pattern>
 Search the current directory with rg, pick a match with fzf, and open its file at the matching line in $EDITOR (vim when it is unset).
 
 Arguments:
-  pattern     A regular expression, as rg reads it
+  pattern     A regular expression, as rg reads it; it may start with -
 
 Options:
   -h, --help  Show this help
+  --          End the options: 'rgf -- -h' searches for -h
 EOF
   return 0
 fi
 
+# `--` ends the options: the argument after it is the pattern
+[[ $1 == -- ]] && shift
 local query="$1"
 if [[ -z "$query" ]]; then
   pprint "🔴 rgf: a pattern must be provided" "$fgRed" >&2
@@ -33,7 +37,7 @@ if [[ -z "$query" ]]; then
   return 1
 fi
 local file
-file=$(rg --line-number --no-heading "$query" | fzf --delimiter : --nth 1,2,3..) || return
+file=$(rg --line-number --no-heading -- "$query" | fzf --delimiter : --nth 1,2,3..) || return
 [[ -n "$file" ]] || return 1
 
 # rg emits "path:line:text", and the path may itself contain colons, so

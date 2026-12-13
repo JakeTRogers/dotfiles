@@ -1,0 +1,41 @@
+#######################################
+# _autosquash_todo - print the todo list of an autosquash rebase without running it
+#
+# Asks git's own autosquash how it pairs fixups with their targets rather than
+# matching subjects: an interactive rebase whose sequence editor copies the todo
+# list and fails, which ends the rebase before it starts. --autostash lets it
+# run on a dirty tree and puts the changes back.
+#
+# Usage:
+#   todo=$(_autosquash_todo "$base") || return 1
+#
+# Arguments:
+#   $1  The commit to rebase onto; empty means the whole history is in scope,
+#       root commit included
+# Returns:
+#   The todo list, oldest commit first, without its comments: a fixup or squash
+#   line for each fixup!, squash! or amend! commit that folds, straight after
+#   its target, and a pick line for every other commit. Returns 1 with a message
+#   when git refuses to start the rebase. Either way HEAD, the working tree and
+#   the stash are left as they were. Call it only when no rebase is in progress.
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0} probe
+
+probe=$(mktemp -d) || return 1
+{
+  GIT_SEQUENCE_EDITOR="cp -- \"\$1\" ${(qq)probe}/todo && false" \
+    git rebase --interactive --autosquash --autostash ${1:-"--root"} >/dev/null 2>&1
+  # The failed editor ends the rebase; make sure of it
+  if [[ -d $(git rev-parse --git-path rebase-merge) ]]; then
+    git rebase --abort >/dev/null 2>&1
+  fi
+  if [[ ! -r $probe/todo ]]; then
+    pprint "🔴 $caller: could not list the fixups; git rebase --interactive refused to start" "$fgRed" >&2
+    return 1
+  fi
+  git stripspace --strip-comments < "$probe/todo"
+} always {
+  rm -rf -- "$probe"
+}

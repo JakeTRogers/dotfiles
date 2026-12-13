@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the agents Tool's Claude Code hooks, its Configure step and its
-# bin/dotfiles run. Pre-commit does not run this; run it by hand from the
-# Checkout after changing agents/ or bin/dotfiles:
+# bin/dotfiles run. The agents-test pre-commit hook runs it when agents/,
+# bin/dotfiles or the Tool list changes; by hand, from the Checkout:
 #
 #   agents/test.sh
 #
@@ -198,11 +198,16 @@ run_start() {
 
 # The Bash tool's shell: the snapshot's autoload stubs, then the env file, then
 # the command. Stubs only, like the snapshot: the functions need fpath to load.
+# The colour variables an interactive zsh exports, which a commit from a terminal
+# hands to this script, are dropped, so that pprint prints plain text.
 stub_shell() {
-  zsh -f -c "gwtland () { builtin autoload -XUz }
+  (
+    unset "${!bg@}" "${!fg@}" "${!tx@}"
+    zsh -f -c "gwtland () { builtin autoload -XUz }
 pprint () { builtin autoload -XUz }
 source ${env_file@Q}
 ${1}" 2>&1
+  )
 }
 
 echo 'export OTHER=1' >"${env_file}"

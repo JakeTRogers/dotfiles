@@ -16,7 +16,7 @@ lint:
 test *files:
     zsh bin/zsh_function_test {{ files }}
 
-# Run the agents Tool's checks, which pre-commit does not run
+# Run the agents Tool's checks, which change nothing on this machine
 test-agents:
     agents/test.sh
 

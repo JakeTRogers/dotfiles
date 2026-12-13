@@ -110,6 +110,15 @@ repos:
         entry: bin/configure_test
         pass_filenames: false
         files: ^((zsh|omz|bat|gpg|getRelease|vim|tmux)/configure\.sh|bin/configure_test)$
+      - id: agents-test
+        name: agents Tool checks
+        # Pipes Claude Code's JSON into the agents Tool's hooks in throwaway
+        # repos, and runs its Configure step and bin/dotfiles agents against
+        # a throwaway HOME, so nothing on the machine changes
+        language: system
+        entry: agents/test.sh
+        pass_filenames: false
+        files: ^(agents/.*|bin/(dotfiles|tool_list\.sh)|tools\.list)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

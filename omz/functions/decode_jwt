@@ -137,10 +137,6 @@ if ! decoded_header=$(_decode_base64_url "$header") ||
   return 1
 fi
 
-# The function ends with the status of the pipeline that prints the result, and
-# pipe_fail makes that non-zero when jq fails but yq does not.
-setopt pipe_fail
-
 # Printed with print -r: echo would expand the JSON's own escapes, and turn the
 # \n in a claim into a real newline, which JSON does not allow in a string.
 case "$output_format" in
@@ -151,6 +147,18 @@ case "$output_format" in
     print -r -- "$combined_json" | jq "$date_filter"
     ;;
   yaml)
-    print -r -- "$combined_json" | jq "$date_filter" | yq -P
+    # yq reads the JSON as YAML, which takes U+0085, U+2028 and U+2029 for line
+    # breaks and does not allow U+FFFE and U+FFFF, so it gets them as escapes.
+    # JSON allows them only in a string, where an escape means the same. They are
+    # written as bytes because $'\u2028' fails in a locale that is not UTF-8.
+    # Not `yq -p json`, which rounds large integers, nor `jq -a`, which escapes
+    # an emoji as a surrogate pair that yq refuses.
+    local yaml_json char escape
+    yaml_json=$(print -r -- "$combined_json" | jq "$date_filter") || return
+    for char escape in $'\xc2\x85' '\u0085' $'\xe2\x80\xa8' '\u2028' $'\xe2\x80\xa9' '\u2029' \
+      $'\xef\xbf\xbe' '\ufffe' $'\xef\xbf\xbf' '\uffff'; do
+      yaml_json="${yaml_json//$char/$escape}"
+    done
+    print -r -- "$yaml_json" | yq -P
     ;;
 esac

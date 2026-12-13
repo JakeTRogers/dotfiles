@@ -69,8 +69,36 @@ for arg in --raw --json --yaml; do
        print -r -- "status ${pipestatus[1]}")"
 done
 
+# yq reads the JSON as YAML, which takes U+0085, U+2028 and U+2029 for line
+# breaks and does not allow U+FFFE and U+FFFF, so it must get them as escapes.
+# This yq prints its arguments and the JSON, of which _jwt_to_yq keeps the claims.
+local showing_yq="$sandbox/showing-yq"
+mkdir -p "$showing_yq"
+print -r -- $'#!/bin/sh\necho "yq $*"\nexec cat' > "$showing_yq/yq"
+chmod +x "$showing_yq/yq"
+_jwt_to_yq() {  # _jwt_to_yq <claims>: what decode_jwt --yaml hands yq for them, and its status
+  jwt_bin="$showing_yq" _jwt_status --yaml "$(_jwt_token "$1")" |
+    sed -n '/^yq/p; /^  "payload"/,/^  }/s/^    //p; $p'
+}
+# As bytes, since $'\u2028' needs a UTF-8 locale
+local nel=$'\xc2\x85' ls=$'\xe2\x80\xa8' ps=$'\xe2\x80\xa9' fffe=$'\xef\xbf\xbe' ffff=$'\xef\xbf\xbf'
+expect "decode_jwt --yaml escapes the characters in a claim that YAML does not keep" \
+  $'yq -P\n"sub": "a \\u2028 b\\u2029c\\u0085d\\ufffe \\uffff"\nstatus 0' \
+  "$(_jwt_to_yq "{\"sub\":\"a $ls b${ps}c${nel}d$fffe $ffff\"}")"
+expect "decode_jwt --yaml escapes them in a claim's name" \
+  $'yq -P\n"a \\u2028 b": "c"\nstatus 0' "$(_jwt_to_yq "{\"a $ls b\":\"c\"}")"
+# yq refuses an emoji escaped as a surrogate pair, as jq -a writes it, and rounds
+# a large integer when told that its input is JSON, with -p json. jq 1.6 rounds
+# the integer itself, so yq must get the one that --json prints.
+expect "decode_jwt --yaml keeps an emoji" \
+  $'yq -P\n"name": "😀"\nstatus 0' "$(_jwt_to_yq '{"name":"😀"}')"
+local large_int="$(_jwt_token '{"id":12345678901234567890}')"
+expect "decode_jwt --yaml hands yq a large integer as --json prints it" \
+  $'yq -P\n'"$(_jwt_status --json "$large_int")" \
+  "$(jwt_bin="$showing_yq" _jwt_status --yaml "$large_int")"
+
 # A yq that fails, and a jq that combines the parts, which is the jq -n call, and
-# then fails to print them, leaving yq to succeed on no input
+# then fails to print them, so that yq is never run
 local failing_yq="$sandbox/failing-yq" failing_jq="$sandbox/failing-jq"
 mkdir -p "$failing_yq" "$failing_jq"
 print -r -- $'#!/bin/sh\ncat > /dev/null\nexit 1' > "$failing_yq/yq"

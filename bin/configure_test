@@ -202,6 +202,75 @@ configure zsh
 check_file 'zsh keeps unmarked lines that are not all of what an earlier Checkout wrote' "${profile}" \
   "${unmarked[@]:0:8}" '' "${block[@]}"
 
+###
+# zsh: what the hand-off does in the shells that read it
+###
+# sh and bash read the file, never zsh, and sh is dash on Debian and Ubuntu.
+# A stand-in zsh says how it was started, in place of taking over the shell.
+zsh_bin="${work}/zsh_bin"
+mkdir "${zsh_bin}" "${work}/no_zsh_bin"
+cat > "${zsh_bin}/zsh" <<'EOF'
+#!/bin/sh
+echo "zsh started with $* and SHELL=${SHELL}"
+EOF
+chmod +x "${zsh_bin}/zsh"
+in_zsh="zsh started with -l and SHELL=${zsh_bin}/zsh"
+
+new_home
+configure zsh
+
+# read_handoff SHELL OPTIONS PATH [NAME=VALUE]... starts SHELL with OPTIONS,
+# PATH and each NAME=VALUE as its whole environment, and has it read
+# ~/.profile and then say that it is still the same shell. What it prints goes
+# to ${work}/read.out and its errors to ${work}/read.err. ${work}/plain.err
+# gets the errors of the same start without the file, since bash complains
+# of an interactive start that has no terminal.
+read_handoff() {
+  local shell="${1}" options="${2}" path="${3}"
+  local -a words
+  shift 3
+  read -r -a words <<< "${shell}"
+  words[0]="$(command -v "${words[0]}")"
+  # shellcheck disable=SC2016  # the shell that is started expands HOME
+  env -i HOME="${home}" PATH="${path}" "$@" "${words[@]}" "${options}" \
+    '. "${HOME}/.profile"; echo still the same shell' < /dev/null > "${work}/read.out" 2> "${work}/read.err" || true
+  env -i HOME="${home}" PATH="${path}" "$@" "${words[@]}" "${options}" \
+    'echo still the same shell' < /dev/null > /dev/null 2> "${work}/plain.err" || true
+}
+
+# check_handoff NAME PRINTED passes when the last read_handoff printed exactly
+# PRINTED, and reading the file added no error
+check_handoff() {
+  local name="${1}" printed="${2}"
+  if [ "$(cat "${work}/read.out")" != "${printed}" ]; then
+    fail "${name}: printed $(cat "${work}/read.out" "${work}/read.err")"
+  elif ! cmp -s "${work}/read.err" "${work}/plain.err"; then
+    fail "${name}: reading the file gave the error $(cat "${work}/read.err")"
+  else
+    pass "${name}"
+  fi
+}
+
+for shell in sh dash 'bash --norc'; do
+  command -v "${shell%% *}" > /dev/null || continue
+  for term in xterm xterm-256color screen; do
+    read_handoff "${shell}" -ic "${zsh_bin}" "TERM=${term}"
+    check_handoff "${shell}: an interactive shell on ${term} becomes a login zsh" "${in_zsh}"
+  done
+  # Before, sh ran the whole test in the background and always went on to zsh
+  read_handoff "${shell}" -ic "${zsh_bin}" TERM=xterm NOZSH=1
+  check_handoff "${shell}: NOZSH keeps the shell" 'still the same shell'
+  read_handoff "${shell}" -ic "${zsh_bin}" TERM=dumb
+  check_handoff "${shell}: a terminal that is not xterm or screen keeps the shell" 'still the same shell'
+  read_handoff "${shell}" -ic "${zsh_bin}"
+  check_handoff "${shell}: a shell with no TERM keeps the shell, with no error" 'still the same shell'
+  read_handoff "${shell}" -ic "${work}/no_zsh_bin" TERM=xterm
+  check_handoff "${shell}: a machine with no zsh keeps the shell, with no error" 'still the same shell'
+  # Such as a session script that reads ~/.profile
+  read_handoff "${shell}" -c "${zsh_bin}" TERM=xterm
+  check_handoff "${shell}: a shell that is not interactive keeps the shell" 'still the same shell'
+done
+
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"
   exit 1

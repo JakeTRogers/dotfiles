@@ -30,9 +30,32 @@ fi
 # is missing or could not change the login shell. It goes into ~/.profile
 # between two marker lines, so that a Re-run replaces only those lines and
 # every other line of the file stays the user's.
+#
+# sh and bash read ~/.profile, never zsh, and sh is dash on Debian and Ubuntu,
+# so the hand-off is written in POSIX sh. Only login shells read the file, so
+# zsh starts as a login shell too, and only an interactive shell hands off: a
+# session script that reads the file stays the shell it is.
 readonly handoff_start='# >>> dotfiles zsh >>>'
 readonly handoff_end='# <<< dotfiles zsh <<<'
 mapfile -t handoff <<'HANDOFF'
+# override shell assignment
+case $- in
+  *i*)
+    if [ -z "${NOZSH:-}" ] && command -v zsh > /dev/null 2>&1; then
+      case "${TERM:-}" in
+        xterm | xterm-256color | screen)
+          SHELL=$(command -v zsh)
+          export SHELL
+          exec zsh -l
+          ;;
+      esac
+    fi
+    ;;
+esac
+HANDOFF
+# Before the hand-off had markers, every run wrote these lines as the whole of
+# ~/.profile
+mapfile -t unmarked_handoff <<'UNMARKED'
 # override shell assignment
 if [ -z "${NOZSH}" ] && [ $TERM = "xterm" -o $TERM = "xterm-256color" -o $TERM = "screen" ] && type zsh &> /dev/null; then
   export SHELL=$(which zsh)
@@ -42,10 +65,7 @@ if [ -z "${NOZSH}" ] && [ $TERM = "xterm" -o $TERM = "xterm-256color" -o $TERM =
     exec zsh
   fi
 fi
-HANDOFF
-# Before the hand-off had markers, every run wrote these same lines as the
-# whole of ~/.profile
-unmarked_handoff=("${handoff[@]}")
+UNMARKED
 
 # write_handoff FILE puts the hand-off into FILE as a marked block: in place
 # of the block an earlier run wrote, or after the last line of a file that has

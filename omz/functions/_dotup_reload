@@ -1,0 +1,21 @@
+#######################################
+# _dotup_reload - Replace an interactive shell with a new zsh, which reads the config the Installer wrote
+#
+# dotup's last step, in a file of its own so that dotup's test can stand in
+# for it and see the reload asked for, without its own shell replaced.
+#
+# A shell that is not interactive, such as a script's, is left as it is: a
+# new zsh would take the script's input as commands.
+#
+# Outputs:
+#   One line saying what it does
+# Returns:
+#   Does not return in an interactive shell, 0 otherwise
+#######################################
+
+emulate -L zsh
+if [[ -o interactive ]]; then
+  pprint "🔵 dotup: reloading the shell" "$fgBlue"
+  exec zsh
+fi
+pprint "🔵 dotup: this shell is not interactive, so it was not reloaded" "$fgBlue"

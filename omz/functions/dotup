@@ -1,0 +1,111 @@
+#######################################
+# dotup - Re-run the Installer from anywhere: pull the Checkout, run install.sh, then reload the shell
+# Arguments:
+#   --no-pull    Leave the Checkout as it is
+#   --no-reload  Keep this shell when the Installer succeeds
+#   -h, --help   Show help
+#   Any other argument is passed to install.sh, in order: an Install mode,
+#   --exclude <tool>, --include <tool>. With none it is a bare run, which
+#   applies the Machine choices.
+# Outputs:
+#   Finds the Checkout through the ~/.zshrc link, as checkout_reminder.zsh
+#   does. On the Checkout's default branch with no local changes, pulls it
+#   with --ff-only; anywhere else says the pull was left out. Then runs the
+#   Checkout's install.sh, and when it succeeds replaces the shell with a new
+#   zsh, so the config it wrote is live.
+# Returns:
+#   0 when the Installer succeeds with --no-reload, or in a shell that is not
+#   interactive; otherwise it does not return. 1 when there is no Checkout or
+#   the pull fails, and the Installer's status when the Installer fails
+#######################################
+
+emulate -L zsh
+
+local usage="Usage: dotup [--no-pull] [--no-reload] [<Installer argument>...]"
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
+$usage
+Re-run the Installer from any directory: pull the Checkout, run its install.sh with the arguments given, then replace this shell with a new zsh, so the config the Installer wrote is live.
+
+The Checkout is the one ~/.zshrc links into. It is pulled with git pull --ff-only only when it is on its default branch, as origin/HEAD names it, with no changes to tracked files; on any other branch, with a detached HEAD or with local changes, the pull is left out, with a line saying so, and the Installer runs on the Checkout as it is. A pull that fails stops dotup before the Installer runs.
+
+Every argument but dotup's own options is passed to install.sh, in order. With none it is a bare run, which applies this machine's Machine choices.
+
+Options:
+  --no-pull    Leave the Checkout as it is
+  --no-reload  Keep this shell when the Installer succeeds
+  -h, --help   Show this help
+
+Examples:
+  Pull and Re-run with the Machine choices
+    dotup
+  Re-run a branch with work in progress, keeping this shell
+    dotup --no-reload
+  Save Full mode without neovim to the Machine choices, and run it
+    dotup full --exclude neovim
+EOF
+  return 0
+fi
+
+local arg
+integer pull=1 reload=1 installer_status
+local -a installer_args
+for arg in "$@"; do
+  case $arg in
+    --no-pull)   pull=0 ;;
+    --no-reload) reload=0 ;;
+    -h|--help)   dotup --help; return 0 ;;
+    *)           installer_args+=("$arg") ;;
+  esac
+done
+
+# ~/.zshrc links to omz/zshrc in the Checkout
+local zshrc=${${:-$HOME/.zshrc}:A}
+local checkout=${zshrc:h:h}
+if [[ $zshrc != */omz/zshrc || ! -x $checkout/install.sh ]]; then
+  pprint "🔴 dotup: ~/.zshrc does not link to omz/zshrc in a Checkout, so there is no Installer to run" "$fgRed" >&2
+  return 1
+fi
+local checkout_display=${(D)checkout}
+
+# git exports these to hooks, and they override -C. Unexported locals hide
+# them, so the pull and the Installer's own git work on the Checkout.
+local GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+if (( pull )); then
+  local branch default_branch left_out
+  if ! branch=$(command git -C "$checkout" symbolic-ref --quiet --short HEAD); then
+    left_out="has a detached HEAD"
+  elif ! default_branch=$(command git -C "$checkout" symbolic-ref --quiet --short refs/remotes/origin/HEAD); then
+    left_out="has no origin/HEAD to name its default branch"
+  elif [[ $branch != "${default_branch#origin/}" ]]; then
+    left_out="is on $branch, not ${default_branch#origin/}"
+  # Untracked files are not local changes: a pull that would overwrite one
+  # fails, and stops dotup
+  elif [[ -n $(command git -C "$checkout" status --porcelain --untracked-files=no) ]]; then
+    left_out="has local changes"
+  fi
+
+  if [[ -n $left_out ]]; then
+    pprint "⚠️ dotup: $checkout_display $left_out, so the pull was left out" "$fgYellow"
+  else
+    pprint "🔵 dotup: pulling $branch in $checkout_display" "$fgBlue"
+    if ! command git -C "$checkout" pull --ff-only; then
+      pprint "🔴 dotup: the pull failed, so the Installer did not run" "$fgRed" >&2
+      return 1
+    fi
+  fi
+fi
+
+pprint "🔵 dotup: running $checkout_display/install.sh${installer_args:+ ${(j: :)${(@q-)installer_args}}}" "$fgBlue"
+"$checkout/install.sh" "${installer_args[@]}"
+installer_status=$?
+if (( installer_status )); then
+  local failed="🔴 dotup: the Installer failed with status $installer_status"
+  (( reload )) && failed+=", so the shell was not reloaded"
+  pprint "$failed" "$fgRed" >&2
+  return $installer_status
+fi
+
+(( reload )) && _dotup_reload
+return 0

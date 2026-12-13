@@ -46,22 +46,22 @@ _fixture_git -C "$sandbox/seed" commit -q --allow-empty -m C2
 _fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
 _fixture_git -C "$checkout" fetch -q origin
 expect "checkout_reminder: a Checkout behind origin prints the pull-and-install command" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: cd ~/dotfiles && git pull --ff-only && ./install.sh' \
+  'dotfiles: ~/dotfiles is behind origin/main. Update with: dotup' \
   "$(_start_shell)"
 
 # pulled, but the Installer has not run since
 _fixture_git -C "$checkout" merge -q --ff-only origin/main
 expect "checkout_reminder: a Checkout moved since the Installer ran prints the install command" \
-  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh' \
+  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: dotup --no-pull' \
   "$(_start_shell)"
 _record_install "$(git -C "$checkout" rev-parse HEAD~1)" full
 expect "checkout_reminder: the install command keeps Full mode" \
-  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh full' \
+  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: dotup --no-pull full' \
   "$(_start_shell)"
 # the record ends with the Exclusions the run applied
 _record_install "$(git -C "$checkout" rev-parse HEAD~1)" full 'neovim tmux'
 expect "checkout_reminder: the install command keeps Full mode after a run with Exclusions" \
-  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh full' \
+  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: dotup --no-pull full' \
   "$(_start_shell)"
 _record_install "$(git -C "$checkout" rev-parse HEAD)" full 'neovim tmux'
 expect "checkout_reminder: a current Checkout prints nothing after a run with Exclusions" '' "$(_start_shell)"
@@ -70,7 +70,7 @@ _record_install "$(git -C "$checkout" rev-parse HEAD~1)" full
 # the machine saved its Install mode, which a bare install.sh applies
 _save_choices mode=full
 expect "checkout_reminder: with Machine choices the install command is bare" \
-  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh' \
+  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: dotup --no-pull' \
   "$(_start_shell)"
 
 # behind origin and moved since the Installer ran
@@ -78,11 +78,11 @@ _fixture_git -C "$sandbox/seed" commit -q --allow-empty -m C3
 _fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
 _fixture_git -C "$checkout" fetch -q origin
 expect "checkout_reminder: with Machine choices the pull-and-install command is bare" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: cd ~/dotfiles && git pull --ff-only && ./install.sh' \
+  'dotfiles: ~/dotfiles is behind origin/main. Update with: dotup' \
   "$(_start_shell)"
 rm -f "$choices"
 expect "checkout_reminder: the pull-and-install command keeps Full mode" \
-  'dotfiles: ~/dotfiles is behind origin/main. Update with: cd ~/dotfiles && git pull --ff-only && ./install.sh full' \
+  'dotfiles: ~/dotfiles is behind origin/main. Update with: dotup full' \
   "$(_start_shell)"
 
 # the same, but on a topic branch
@@ -109,7 +109,7 @@ expect "checkout_reminder: prints nothing when the Installer recorded nothing" '
 # a shell started from a git hook or editor, which inherits git's GIT_DIR
 _record_install "$(git -C "$checkout" rev-parse HEAD~1)" full
 expect "checkout_reminder: looks at the Checkout, not an inherited GIT_DIR" \
-  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: cd ~/dotfiles && ./install.sh full' \
+  'dotfiles: ~/dotfiles has changed since install.sh last ran. Apply with: dotup --no-pull full' \
   "$(GIT_DIR="$sandbox/seed/.git" _start_shell)"
 _record_install "$(git -C "$checkout" rev-parse HEAD)" full
 

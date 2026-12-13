@@ -1,0 +1,27 @@
+#compdef dotup
+
+# Completion for "dotup" - Re-run the Installer: dotup's own options, then the
+# Installer's arguments, with the Tool names for --exclude and --include read
+# from the Tool list of the Checkout that ~/.zshrc links into.
+(( $+functions[__dotup_tools] )) || __dotup_tools() {
+  local zshrc=${${:-$HOME/.zshrc}:A} line
+  local -a tools
+  [[ $zshrc == */omz/zshrc && -r ${zshrc:h:h}/tools.list ]] || return 1
+  # A Tool's line starts with its name; comments start with #
+  for line in "${(@f)$(<${zshrc:h:h}/tools.list)}"; do
+    [[ $line == [[:alnum:]]* ]] && tools+=("${line%%[[:space:]]*}")
+  done
+  compadd -a tools
+}
+
+_dotup() {
+  _arguments -s -S \
+    '(- *)'{-h,--help}'[Show help]' \
+    '--no-pull[Leave the Checkout as it is]' \
+    '--no-reload[Keep this shell when the Installer succeeds]' \
+    '*--exclude[Add an Exclusion to the Machine choices]:Tool:__dotup_tools' \
+    '*--include[Remove an Exclusion from the Machine choices]:Tool:__dotup_tools' \
+    '::Install mode, saved to the Machine choices:(minimal full)'
+}
+
+_dotup "$@"

@@ -38,3 +38,11 @@ expect "ghm merges a pull request and deletes its branch" 'gh pr merge -d' "$(_a
 expect "ghm passes the flags and pull request typed after it" 'gh pr merge -d -m 42' "$(_alias_runs 'ghm -m 42')"
 expect "ghrw watches a run" 'gh run watch' "$(_alias_runs ghrw)"
 expect "ghrw passes the run typed after it" 'gh run watch 123' "$(_alias_runs 'ghrw 123')"
+
+# An alias is expanded before a function is looked up, so an alias with the
+# name of a function in functions/ would hide that function
+local -a alias_names function_names
+alias_names=(${(f)"$(_isolated 'source "$1"; print -rl -- ${(k)aliases}' "$aliases_file")"})
+function_names=("$repo"/omz/functions/[^_]*(.N:t))
+expect "aliases.zsh hides no function in functions/ behind an alias" '' \
+  "${(j: :)${(@)alias_names:*function_names}}"

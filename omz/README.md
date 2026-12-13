@@ -72,6 +72,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`decode_cert`** - Decode SSL/TLS certificates
 - **`decode_jwt`** - Decode JWT tokens
 - **`delta_toggle`** - Switch a delta view on or off for the current shell: `l` line numbers, `s` side-by-side, `k` the `+`/`-` markers, `r` back to the config; with no argument, shows what is on
+- **`dutop`** - Show the 50 largest files and directories directly in a directory, the current one by default, in MB, largest first; `du` runs with `sudo` unless the shell is root
 - **`ff`** - Fuzzy-find a file and open it in `$EDITOR`
 - **`fp`** - Podman fzf helpers dispatcher (`fpe`, `fpse`, `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpl`, `fpst`, `fprestart`); run `fp help` for details
 - **`gaf`** - Fuzzy-select changed files and `git add` them
@@ -115,7 +116,7 @@ Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) s
 `countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
 deliberately have no file.
 
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghdr` (lists the open Dependabot pull requests from GitHub, uncached), `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, plus the shared helpers `_commits_since_merge` and `_no_args`.
+Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_dutop`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghdr` (lists the open Dependabot pull requests from GitHub, uncached), `_ghist`, `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_update_git_mirrors_in_subdirs`, plus the shared helpers `_commits_since_merge` and `_no_args`.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh

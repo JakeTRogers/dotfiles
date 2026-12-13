@@ -5,8 +5,6 @@ alias czt='git_tag_semver'
 alias digg='dig +short +search '
 # Long listing
 alias dir='ls -l'
-# 50 largest directories here, in MB, descending
-alias dutop='sudo du -m --max-depth=1 . | sort -nr | head -n50'
 # grep with color always enabled
 alias grep='grep --color=auto'
 # Join stdin lines into one pipe-delimited alternation

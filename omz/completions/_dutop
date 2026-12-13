@@ -1,0 +1,10 @@
+#compdef dutop
+
+# Completion for "dutop" - the largest files and directories in a directory.
+_dutop() {
+  _arguments -s -S \
+    '(- 1)'{-h,--help}'[Show help]' \
+    '1:directory:_directories'
+}
+
+_dutop "$@"

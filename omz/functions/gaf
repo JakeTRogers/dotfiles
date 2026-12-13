@@ -31,4 +31,21 @@ files=("${(@f)$(_fzf_git_files)}") || return 1
 files=("${(@)files:#}")
 (( ${#files} )) || return 1
 
-git add -- "${files[@]}"
+# The picker returns a name as `git status --short` shows it: one with a space, a
+# double quote or a backslash is in double quotes, the last two escaped with a
+# backslash. That is not shell quoting: ${(Q)name} keeps the quotes on a name
+# with a lone backtick, and strips single quotes that are part of a name.
+local -a names
+local name
+for name in "${files[@]}"; do
+  if [[ $name == \"*\" ]]; then
+    name="${name[2,-2]}"
+    name="${name//\\\"/\"}"
+    name="${name//\\\\/\\}"
+  fi
+  names+=("$name")
+done
+
+# As a pattern, which is how git add reads a name, back\slash.txt would stage
+# backslash.txt too
+git --literal-pathspecs add -- "${names[@]}"

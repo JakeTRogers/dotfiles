@@ -12,6 +12,8 @@ Arguments:
   file1  The first CSV file.
   file2  The second CSV file.
 
+Each must be a regular file: it is read twice, so <(command) is refused.
+
 Examples:
   Join 2 csv files using their first column as the key
     joincsv svrChkr-2015-08-27.csv OWNERS.csv
@@ -19,4 +21,29 @@ EOF
   return 0
 fi
 
-join -t, -a1 --header --nocheck-order <(cat <(head -n1 "$1") <(sed 1d "$1" | sort) | sed 's/\r//') <(cat <(head -n1 "$2") <(sed 1d "$2"| sort) | sed 's/\r//')
+if (( $# != 2 )); then
+  pprint "🔴 joincsv: expected two CSV files, got $#" "$fgRed" >&2
+  pprint "Run 'joincsv --help' for usage." "$fgYellow" >&2
+  return 1
+fi
+
+# _joincsv_sorted reads each file twice, inside a process substitution whose
+# failure zsh does not report, so whatever cannot be read that way is refused
+# here.
+local file problem
+for file in "$@"; do
+  problem=""
+  if [[ ! -e $file ]]; then
+    problem="file not found"
+  elif [[ ! -f $file ]]; then
+    problem="not a regular file"
+  elif [[ ! -r $file ]]; then
+    problem="file not readable"
+  fi
+  if [[ -n $problem ]]; then
+    pprint "🔴 joincsv: $problem: $file" "$fgRed" >&2
+    return 1
+  fi
+done
+
+join -t, -a1 --header --nocheck-order <(_joincsv_sorted "$1") <(_joincsv_sorted "$2")

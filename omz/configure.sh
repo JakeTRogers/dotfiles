@@ -65,14 +65,23 @@ ln -sf "${DOTFILES_LOCATION}/omz/variables.zsh" "${zsh_custom}/variables.zsh"
 ln -sf "${DOTFILES_LOCATION}/omz/zshrc" "${HOME}/.zshrc"
 ln -sf "${DOTFILES_LOCATION}/omz/p10k.zsh" "${HOME}/.p10k.zsh"
 
-# remove any dead symlinks from the zsh custom directory
+# remove_dead_links DIR deletes each symlink directly in DIR that points into
+# the Checkout at a file the Checkout no longer has. Any other dangling link
+# is the user's own and is kept, such as one into a share that is not mounted
+# during the run. (b) quotes what -lname would read as a pattern in the
+# Checkout's path.
+remove_dead_links() {
+  find "${1}" -maxdepth 1 -type l -lname "${(b)DOTFILES_LOCATION}/*" ! -exec test -e {} \; -delete
+}
+
+# remove this repo's dead symlinks from the zsh custom directory
 if [ -e "${zsh_custom}" ]; then
-  find "${zsh_custom}" -maxdepth 1 -type l ! -exec test -e {} \; -delete
+  remove_dead_links "${zsh_custom}"
 fi
 
-# remove any dead symlinks from the custom completions directory or create it if it doesn't exist
+# remove this repo's dead symlinks from the custom completions directory or create it if it doesn't exist
 if [ -e "${zsh_custom}/completions" ]; then
-  find "${zsh_custom}/completions" -maxdepth 1 -type l ! -exec test -e {} \; -delete
+  remove_dead_links "${zsh_custom}/completions"
 else
   mkdir -p "${zsh_custom}/completions"
 fi
@@ -83,9 +92,9 @@ for completion in "${DOTFILES_LOCATION}/omz/completions"/*; do
 done
 
 ### SETUP CUSTOM SCRIPTS ###
-# remove any dead symlinks from the custom scripts directory or create it if it doesn't exist
+# remove this repo's dead symlinks from the custom scripts directory or create it if it doesn't exist
 if [ -e "${HOME}/bin" ]; then
-  find "${HOME}/bin" -maxdepth 1 -type l ! -exec test -e {} \; -delete
+  remove_dead_links "${HOME}/bin"
 else
   mkdir -p "${HOME}/bin"
 fi

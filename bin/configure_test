@@ -7,7 +7,8 @@
 #
 # Every check runs a Tool's own configure.sh with HOME in a throwaway
 # directory and a stand-in for $elevate that records each command instead of
-# running it. Needs cmp from diffutils, and stat and touch from GNU coreutils.
+# running it. Needs cmp from diffutils, stat and touch from GNU coreutils, and
+# zsh, which runs the omz Configure step.
 
 set -euo pipefail
 
@@ -41,14 +42,15 @@ new_home() {
 
 # configure TOOL runs the Configure step of TOOL from the Tool's directory, as
 # bin/dotfiles does, in HOME as it is. Its output goes to ${work}/out and its
-# exit status to ${status}.
+# exit status to ${status}. A checkout set for the call is the Checkout the
+# step is told it runs from, in place of this one.
 configure() {
   rm -f -- "${elevate_log}"
   status=0
   (
     cd "${repo}/${1}" &&
-      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME HOME="${home}" DOTFILES_LOCATION="${repo}" INSTALL_MODE='' \
-        elevate="${work}/elevate" ./configure.sh
+      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u ZSH_CUSTOM HOME="${home}" \
+        DOTFILES_LOCATION="${checkout:-${repo}}" INSTALL_MODE='' elevate="${work}/elevate" ./configure.sh
   ) > "${work}/out" 2>&1 || status=$?
 }
 
@@ -377,6 +379,59 @@ printf '%s\n' 'before=kept' "${handoff_start}" 'after=kept' > "${profile}"
 cp "${profile}" "${work}/before"
 configure zsh
 check_kept 'zsh leaves a ~/.profile alone whose markers do not pair up, next to a ~/.bash_profile' "${profile}" "${profile}"
+
+###
+# omz: the dangling links it deletes
+###
+# The step fetches the pinned plugins and the patched gitstatusd from this
+# Checkout's pins, so it runs from a stand-in Checkout that pins neither and
+# has files of its own to link. Its name holds characters that find's -lname
+# reads as a pattern, one that also matches the path of ${work}/checko.
+omz_checkout="${work}/check[out]"
+mkdir -p "${omz_checkout}/omz/gitstatusd" "${omz_checkout}/omz/functions" \
+  "${omz_checkout}/omz/completions" "${omz_checkout}/omz/scripts"
+: > "${omz_checkout}/omz/pins"
+echo "release_tag=''" > "${omz_checkout}/omz/gitstatusd/gitstatusd.env"
+touch "${omz_checkout}/omz/aliases.zsh" "${omz_checkout}/omz/variables.zsh" "${omz_checkout}/omz/zshrc" \
+  "${omz_checkout}/omz/p10k.zsh" "${omz_checkout}/omz/completions/_linked" "${omz_checkout}/omz/scripts/linked.zsh"
+
+# The three directories the step clears of dangling links, as the omz Install
+# step and an earlier run leave them
+zsh_custom="${home}/.oh-my-zsh/custom"
+link_dirs=("${zsh_custom}" "${zsh_custom}/completions" "${home}/bin")
+new_home
+mkdir -p "${link_dirs[@]}"
+for dir in "${link_dirs[@]}"; do
+  # the user's own: into a share that is not mounted during the run, and into
+  # a directory whose path only the unescaped pattern matches
+  ln -s /mnt/not-mounted/mine "${dir}/mine"
+  ln -s "${work}/checko/omz/mine" "${dir}/mine_too"
+  # to a file this Checkout no longer has
+  ln -s "${omz_checkout}/omz/scripts/gone.zsh" "${dir}/gone"
+done
+checkout="${omz_checkout}" configure omz
+kept=1 deleted=1
+for dir in "${link_dirs[@]}"; do
+  if [ ! -L "${dir}/mine" ] || [ ! -L "${dir}/mine_too" ]; then kept=0; fi
+  if [ -L "${dir}/gone" ]; then deleted=0; fi
+done
+if [ "${status}" -ne 0 ]; then
+  fail "omz failed in a home with dangling links: exit status ${status}: $(cat "${work}/out")"
+elif [ "$(readlink "${home}/bin/linked.zsh")" != "${omz_checkout}/omz/scripts/linked.zsh" ] ||
+  [ "$(readlink "${zsh_custom}/completions/_linked")" != "${omz_checkout}/omz/completions/_linked" ]; then
+  fail "omz did not link the Checkout's scripts and completions: $(ls -l "${link_dirs[@]}")"
+else
+  if [ "${kept}" -eq 1 ]; then
+    pass 'omz keeps a dangling link that does not point into the Checkout'
+  else
+    fail "omz deleted a dangling link that does not point into the Checkout: $(ls -l "${link_dirs[@]}")"
+  fi
+  if [ "${deleted}" -eq 1 ]; then
+    pass 'omz deletes a dangling link into the Checkout'
+  else
+    fail "omz kept a dangling link into the Checkout: $(ls -l "${link_dirs[@]}")"
+  fi
+fi
 
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"

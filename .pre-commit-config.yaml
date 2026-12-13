@@ -79,7 +79,7 @@ repos:
         language: system
         entry: bin/configure_test
         pass_filenames: false
-        files: ^(zsh/configure\.sh|bin/configure_test)$
+        files: ^((zsh|omz)/configure\.sh|bin/configure_test)$
       - id: cheatsheet-audit
         name: cheatsheet drift check
         # `cheat` builds itself from function docstrings and alias comments, so

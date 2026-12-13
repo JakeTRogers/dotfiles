@@ -1,0 +1,8 @@
+#compdef wd
+
+# Completion for wd: the one Oh My Zsh's wd plugin ships. zshrc leaves the
+# plugin out of plugins, so its directory is not on fpath. Sourcing the file
+# replaces this function with the plugin's _wd and completes with that.
+local completion="${ZSH:-$HOME/.oh-my-zsh}/plugins/wd/_wd.sh"
+[[ -r "$completion" ]] || return 1
+source "$completion"

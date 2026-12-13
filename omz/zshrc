@@ -93,7 +93,6 @@ plugins=(
   kubectl
   ssh-agent
   tmux
-  wd
   fzf-tab
   zsh-autosuggestions
   zsh-syntax-highlighting
@@ -101,6 +100,8 @@ plugins=(
 # The tmux plugin warns on every shell start when tmux is missing, and only
 # Full mode installs tmux.
 (( $+commands[tmux] )) || plugins=("${(@)plugins:#tmux}")
+# Oh My Zsh's wd plugin is not in the list: it runs its whole script at every
+# shell start. The wd function in omz/functions loads it the first time it runs.
 
 # Keep dedicated commit-history and Dependabot pull request completions
 # newest-first when filtering.

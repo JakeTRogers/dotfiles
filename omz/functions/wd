@@ -1,0 +1,24 @@
+#######################################
+# wd - Warp to a directory saved as a warp point, with Oh My Zsh's wd plugin loaded on first use
+#
+# The wd plugin runs its whole script at every shell start, so zshrc leaves
+# it out of plugins and this stands in for it. The first wd in a shell loads
+# the plugin, which replaces this function with the plugin's own wd, and runs
+# that with the same arguments. `wd help` lists its commands.
+# Arguments:
+#   What the plugin's wd takes: a warp point, or a command such as list,
+#   add <point> or rm <point>
+# Outputs:
+#   What the plugin's wd prints
+# Returns:
+#   The plugin's wd's exit status, or 1 when the plugin is not there
+#######################################
+
+emulate -L zsh
+local plugin="${ZSH:-$HOME/.oh-my-zsh}/plugins/wd/wd.plugin.zsh"
+if [[ ! -r "$plugin" ]]; then
+  pprint "🔴 wd needs Oh My Zsh's wd plugin, but $plugin is missing." "$fgRed" >&2
+  return 1
+fi
+source "$plugin"
+wd "$@"

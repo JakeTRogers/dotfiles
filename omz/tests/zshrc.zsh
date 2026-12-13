@@ -76,6 +76,11 @@ expect "zshrc has the ssh-agent plugin use the agent it finds and add no key at 
   "$(_zshrc_signing 'zstyle -s :omz:plugins:ssh-agent agent-forwarding f
     zstyle -s :omz:plugins:ssh-agent lazy l; print -r -- "$f $l"')"
 
+# The wd plugin runs its whole script at every shell start, so the wd
+# function loads it on first use instead (omz/tests/wd.zsh).
+expect "zshrc leaves the wd plugin to the wd function" '0' \
+  "$(_zshrc_signing 'print -r -- ${plugins[(Ie)wd]}')"
+
 # zshrc autoloads every file in $ZSH_CUSTOM/functions and must leave its loop
 # variable out of the interactive shell. The stub oh-my-zsh.sh sets no
 # ZSH_CUSTOM, so the probe passes one that holds a single function file, and

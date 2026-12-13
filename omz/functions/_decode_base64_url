@@ -8,7 +8,10 @@
 # Arguments:
 #   $1 - base64url-encoded string
 # Outputs:
-#   Decoded bytes on stdout (empty on decode failure)
+#   Decoded bytes on stdout. On failure these may be all the bytes before the
+#   bad character, so check the status.
+# Returns:
+#   base64's status: non-zero when the text is not valid base64url
 #######################################
 
 emulate -L zsh

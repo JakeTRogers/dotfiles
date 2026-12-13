@@ -10,9 +10,9 @@ local jwt_bin="$sandbox/bin" jwt_dir="$sandbox/tokens" jwt jwt_json='{"header":{
 mkdir -p "$jwt_bin" "$jwt_dir"
 print -r -- $'#!/bin/sh\nexec cat' > "$jwt_bin/yq"
 chmod +x "$jwt_bin/yq"
-_jwt_token() {  # _jwt_token <payload>: an unsigned token that holds it
-  local part
-  for part in '{"alg":"none"}' "$1"; do
+_jwt_token() {  # _jwt_token <payload> [header]: an unsigned token that holds them
+  local part unsigned='{"alg":"none"}'
+  for part in "${2:-$unsigned}" "$1"; do
     printf %s "$part" | base64 -w0 | tr '+/' '-_' | tr -d '='
     printf .
   done
@@ -42,8 +42,26 @@ for arg in --raw --json --yaml; do
     $'🔴 decode_jwt: failed to decode JWT parts.\nstatus 1' "$(_jwt_status "$arg" abcd.abcd.abcd)"
 done
 
+# A stray A at the end of a part, for each length that base64url text can have.
+# It makes the first a length that none can have, and there GNU base64 prints the
+# whole JSON before it fails. In the other two it decodes to a NUL, with status 0.
+local claims intact
+for claims in '{"sub":"ab"}' '{"sub":"abc"}' '{"sub":"abcd"}'; do
+  intact="$(_jwt_token "$claims" "$claims")"
+  expect "decode_jwt decodes a token that holds $claims" \
+    "{\"header\":$claims,\"payload\":$claims}" "$(_jwt_raw "$intact")"
+  for arg in --raw --json --yaml; do
+    expect "decode_jwt $arg refuses a stray A after the payload $claims" \
+      $'🔴 decode_jwt: failed to decode JWT parts.\nstatus 1' \
+      "$(_jwt_status "$arg" "${intact%.*}A.${intact##*.}")"
+    expect "decode_jwt $arg refuses a stray A after the header $claims" \
+      $'🔴 decode_jwt: failed to decode JWT parts.\nstatus 1' \
+      "$(_jwt_status "$arg" "${intact%%.*}A.${intact#*.}")"
+  done
+done
+
 # JSON escapes in a claim are the token's own: sub holds a newline, q a backslash
-local claims='{"sub":"a\nb","q":"c\\d"}'
+claims='{"sub":"a\nb","q":"c\\d"}'
 local escaped="$(_jwt_token "$claims")"
 for arg in --raw --json --yaml; do
   expect "decode_jwt $arg keeps the escapes in a claim" "$claims"$'\nstatus 0' \

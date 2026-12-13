@@ -122,13 +122,16 @@ def to_iso:
 walk(if type == "number" or type == "string" then to_iso else . end)
 '
 
-local decoded_header=$(_decode_base64_url "$header")
-local decoded_payload=$(_decode_base64_url "$payload")
-
-# Declared first: `local combined_json=$(...)` would return 0 when jq fails.
-# The 🔴 line stands in for what jq prints about its own options.
-local combined_json
-if [ -z "$decoded_header" ] || [ -z "$decoded_payload" ] ||
+# Declared first: `local decoded_header=$(...)` would return 0 when the decoding
+# or jq fails, and base64 may print the whole JSON before it reaches a bad
+# character. A NUL is looked for here because it ends an argument: jq would read
+# only the JSON before it. The 🔴 line stands in for what jq prints about its own
+# options.
+local decoded_header decoded_payload combined_json
+if ! decoded_header=$(_decode_base64_url "$header") ||
+  ! decoded_payload=$(_decode_base64_url "$payload") ||
+  [ -z "$decoded_header" ] || [ -z "$decoded_payload" ] ||
+  [[ "$decoded_header$decoded_payload" == *$'\0'* ]] ||
   ! combined_json=$(jq -n --argjson h "$decoded_header" --argjson p "$decoded_payload" '{header: $h, payload: $p}' 2>/dev/null); then
   pprint "🔴 decode_jwt: failed to decode JWT parts." "$fgRed" >&2
   return 1

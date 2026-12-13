@@ -77,7 +77,10 @@ remove_old_copy() {
 }
 
 # print_entry prints relocate's outcome for one binary, from the fields of its
-# report entry in the associative array named $1
+# report entry in the associative array named $1. getRelease 2.0.0 renamed two
+# statuses, invalid-name to invalid and install-failed to failed, and its
+# failed error already says what failed; 1.7.0 and 1.8.0, which has_relocate
+# accepts, still report the old names.
 print_entry() {
   local -n fields="$1"
   local package="${fields[package]:-}" from="${fields[from]:-}" to="${fields[to]:-}" error="${fields[error]:-}"
@@ -97,8 +100,11 @@ print_entry() {
     conflict)
       echo "🔴 getRelease skipped ${package}: conflict, ${to} already exists"
       ;;
-    invalid-name)
+    invalid | invalid-name)
       echo "🔴 getRelease skipped ${package}: ${error}"
+      ;;
+    failed)
+      echo "🔴 getRelease failed ${package}: ${error}"
       ;;
     install-failed)
       echo "🔴 getRelease failed ${package}: installing ${to}: ${error}"

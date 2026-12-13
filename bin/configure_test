@@ -623,6 +623,55 @@ else
   fail "getRelease with two old copies exited ${status} and ran with \$elevate: $(cat "${elevate_log}" 2> /dev/null)"
 fi
 
+###
+# getRelease: the line it prints for each binary relocate reports
+###
+# relocate_status_report STATUS TO ERROR UPDATED writes the report of a
+# relocate that gave its one binary, from /usr/local/bin/tool, STATUS, TO and
+# ERROR, and set installDir when UPDATED is true
+relocate_status_report() {
+  {
+    printf '{\n  "dryRun": false,\n  "installDir": "%s",\n  "installDirUpdated": %s,\n  "binaries": [\n' "${home}/.local/bin" "${4}"
+    printf '    {\n      "package": "example/tool",\n      "binary": "tool",\n      "from": "/usr/local/bin/tool",\n'
+    printf '      "to": "%s",\n      "status": "%s"' "${2}" "${1}"
+    if [ -n "${3}" ]; then
+      printf ',\n      "error": "%s"' "${3}"
+    fi
+    printf '\n    }\n  ]\n}\n'
+  } > "${work}/report.json"
+}
+
+# check_status_line STATUS TO ERROR UPDATED LINE passes when the Configure
+# step, given that report, prints LINE for the binary
+check_status_line() {
+  local reported="${1}" line="${5}"
+  new_home
+  relocate_status_report "${reported}" "${2}" "${3}" "${4}"
+  configure getRelease
+  if grep -qxF -- "${line}" "${work}/out"; then
+    pass "getRelease prints the line written for a binary relocate reports as ${reported}"
+  else
+    fail "getRelease did not print '${line}' for a binary relocate reports as ${reported}: $(cat "${work}/out")"
+  fi
+}
+
+# getRelease 2.0.0 renamed invalid-name to invalid and install-failed to
+# failed, and put what failed into the error. 1.7.0 and 1.8.0, which the step
+# still accepts, report the old names.
+moved_to="${home}/.local/bin/tool"
+check_status_line missing "${moved_to}" '' true \
+  "⚠️ getRelease skipped example/tool: /usr/local/bin/tool is missing; 'getRelease history prune' removes its record"
+check_status_line conflict "${moved_to}" '' false \
+  "🔴 getRelease skipped example/tool: conflict, ${moved_to} already exists"
+check_status_line invalid '' 'invalid Install-as name ..: not a file name' false \
+  '🔴 getRelease skipped example/tool: invalid Install-as name ..: not a file name'
+check_status_line invalid-name '' 'invalid install name ..: not a file name' false \
+  '🔴 getRelease skipped example/tool: invalid install name ..: not a file name'
+check_status_line failed "${moved_to}" "installing ${moved_to}: exit status 1" false \
+  "🔴 getRelease failed example/tool: installing ${moved_to}: exit status 1"
+check_status_line install-failed "${moved_to}" 'exit status 1' false \
+  "🔴 getRelease failed example/tool: installing ${moved_to}: exit status 1"
+
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"
   exit 1

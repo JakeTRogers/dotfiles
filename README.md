@@ -36,6 +36,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
     - Custom functions and completions (see [omz/](omz/))
 - [bat](https://github.com/sharkdp/bat) - A cat clone with syntax highlighting
   - Custom Tokyo Night theme
+  - bat refuses a theme cache that an older bat built, so after a Tool upgrade of bat, such as `getRelease upgrade --all`, the next zsh to start rebuilds the cache in the background
 - [fd](https://github.com/sharkdp/fd) - A simple, fast and user-friendly alternative to find
 - [fzf](https://github.com/junegunn/fzf) - A command-line fuzzy finder
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf

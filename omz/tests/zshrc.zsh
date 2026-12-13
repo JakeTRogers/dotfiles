@@ -125,3 +125,63 @@ expect "zshrc leaves the language alone when it cannot list the locales" 'C.UTF-
   "$(_zshrc_signing "$locale_probe" LANG=C.UTF-8)"
 expect "zshrc leaves no variable behind after choosing the language" '0' \
   "$(_zshrc_signing 'print -r -- ${+locales}' PATH="$locale_bin/en-us")"
+
+# bat refuses a theme cache that an older bat built, so after a Tool upgrade
+# of bat it fails on every call until the cache is rebuilt. zshrc rebuilds it
+# in the background, silently, when the bat binary is newer than the cache's
+# metadata.yaml and ~/.config/bat is the link the bat Configure step makes.
+# Without a cache it does nothing: bat builds one itself. The stub bat logs its
+# arguments and prints, so output zshrc lets through shows. Each probe prints
+# what the shell printed, then, once the stub has had time to run, its calls.
+local bat_home="$scratch/bat-home" bat_bin="$scratch/bat-bin" bat_log="$scratch/bat.log"
+mkdir -p "$bat_home/.oh-my-zsh" "$bat_bin/none"
+: > "$bat_home/.oh-my-zsh/oh-my-zsh.sh"
+ln -s "$repo/omz/zshrc" "$bat_home/.zshrc"
+{
+  print -r -- '#!/bin/sh'
+  print -r -- 'echo "bat $*" >> "$BAT_LOG"; echo bat says; echo bat warns >&2'
+} > "$bat_bin/bat"
+chmod +x "$bat_bin/bat"
+touch -d '2026-06-01' "$bat_bin/bat"
+# _zshrc_bat <cache dir under $bat_home> <newer|older|none> <repo|elsewhere|directory> [NAME=value...]:
+# bat newer or older than the cache's metadata.yaml, or no cache; ~/.config/bat
+# a link to this repo's bat/config, a link elsewhere, or a directory
+_zshrc_bat() {
+  rm -rf "$bat_home"/{.cache,xdg,own,.config}
+  : > "$bat_log"
+  if [[ $2 != none ]]; then
+    mkdir -p "$bat_home/$1"
+    : > "$bat_home/$1/metadata.yaml"
+    touch -d "${${(M)2:#newer}:+2026-01-01}${${(M)2:#older}:+2026-12-01}" "$bat_home/$1/metadata.yaml"
+  fi
+  mkdir -p "$bat_home/.config"
+  case $3 in
+    repo) ln -s "$repo/bat/config" "$bat_home/.config/bat" ;;
+    elsewhere) ln -s "$scratch" "$bat_home/.config/bat" ;;
+    directory) mkdir "$bat_home/.config/bat" ;;
+  esac
+  ( cd -- "$scratch" &&
+    env -i HOME="$bat_home" USER=test TERM=xterm-256color PATH="$bat_bin" BAT_LOG="$bat_log" \
+      "${@:4}" "${commands[zsh]}" -d -i -c 'print -r -- shell done' 2>&1 )
+  local i
+  for i in {1..20}; do [[ -s $bat_log ]] && break; sleep 0.05; done
+  cat -- "$bat_log"
+}
+expect "zshrc rebuilds bat's cache, silently, when bat is newer" $'shell done\nbat cache --build' \
+  "$(_zshrc_bat .cache/bat newer repo)"
+expect "zshrc leaves bat's cache alone when it is newer than bat" 'shell done' \
+  "$(_zshrc_bat .cache/bat older repo)"
+expect "zshrc leaves bat to build a cache that is not there" 'shell done' \
+  "$(_zshrc_bat .cache/bat none repo)"
+expect "zshrc leaves bat's cache alone when ~/.config/bat links elsewhere" 'shell done' \
+  "$(_zshrc_bat .cache/bat newer elsewhere)"
+expect "zshrc leaves bat's cache alone when ~/.config/bat is a directory" 'shell done' \
+  "$(_zshrc_bat .cache/bat newer directory)"
+expect "zshrc does nothing for bat when bat is not installed" 'shell done' \
+  "$(_zshrc_bat .cache/bat newer repo PATH="$bat_bin/none")"
+expect "zshrc finds bat's cache under XDG_CACHE_HOME" $'shell done\nbat cache --build' \
+  "$(_zshrc_bat xdg/bat newer repo XDG_CACHE_HOME="$bat_home/xdg")"
+expect "zshrc finds bat's cache under ~/.cache when XDG_CACHE_HOME is relative" $'shell done\nbat cache --build' \
+  "$(_zshrc_bat .cache/bat newer repo XDG_CACHE_HOME=xdg)"
+expect "zshrc finds bat's cache at BAT_CACHE_PATH first" $'shell done\nbat cache --build' \
+  "$(_zshrc_bat own newer repo XDG_CACHE_HOME="$bat_home/xdg" BAT_CACHE_PATH="$bat_home/own")"

@@ -222,6 +222,22 @@ else
 fi
 export EDITOR="$VISUAL"
 
+# bat refuses a theme cache that an older bat built, so after a Tool upgrade
+# of bat it fails on every call until the cache is rebuilt. Rebuild it in the
+# background, silently, when the bat binary is newer than the cache. Only file
+# times are compared, so a start with the cache up to date runs nothing. Left
+# alone: a ~/.config/bat that is not the bat Configure step's link to this
+# Checkout, whose cache is the user's own, and a missing cache, which bat
+# builds itself. The cache is where bat looks: BAT_CACHE_PATH, or else bat
+# under an absolute XDG_CACHE_HOME or ~/.cache.
+() {
+  local bat=${commands[bat]-} config=$HOME/.config/bat
+  [[ -n $bat && -L $config && ${config:A} == ${${(%):-%x}:A:h:h}/bat/config ]] || return 0
+  local metadata=${BAT_CACHE_PATH:-${${XDG_CACHE_HOME:#[^/]*}:-$HOME/.cache}/bat}/metadata.yaml
+  [[ -e $metadata && $bat -nt $metadata ]] || return 0
+  "$bat" cache --build &>/dev/null </dev/null &!
+}
+
 # auto accept and run autosuggest
 bindkey '^ ' autosuggest-execute
 

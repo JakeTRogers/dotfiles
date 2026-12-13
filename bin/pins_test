@@ -91,6 +91,12 @@ elif ! at_pin "${dest}/older" "${third}" third; then
 else
   pass "pin_checkout reaches the pinned commit from its own older checkout"
 fi
+said="$(cat "${work}/out")"
+if [ "${said}" != "🟢 older is now at its pin, ${third:0:7}" ]; then
+  fail "pin_checkout moved a directory to its pin and said: ${said}"
+else
+  pass "pin_checkout names the directory it moved to its pin"
+fi
 
 # an older checkout that an earlier Installer made with `git clone`, on a branch
 git clone -q "${plugin}" "${dest}/cloned"
@@ -119,6 +125,20 @@ elif ! at_pin "${dest}/older" "${third}" third; then
   fail "pin_checkout moved a directory that was at its pin"
 else
   pass "pin_checkout leaves a directory at its pin alone without fetching"
+fi
+said="$(cat "${work}/out")"
+if [ -n "${said}" ]; then
+  fail "pin_checkout left a directory alone and said: ${said}"
+else
+  pass "pin_checkout says nothing of a directory already at its pin"
+fi
+
+"${pin_checkout}" "${plugin}" "${first}" "${dest}/.hidden" > "${work}/out" 2>&1 || true
+said="$(cat "${work}/out")"
+if [ "${said}" != "🟢 hidden is now at its pin, ${first:0:7}" ]; then
+  fail "pin_checkout moved a hidden directory to its pin and said: ${said}"
+else
+  pass "pin_checkout names a hidden directory without its dot"
 fi
 
 # expect_checkout_fails WHAT URL COMMIT DIR PATTERN: pin_checkout exits

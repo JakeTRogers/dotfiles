@@ -14,9 +14,11 @@
 # checks it out detached. DIR may be missing, empty or an older checkout, so
 # the same call serves a first run and a Re-run. A DIR that already holds
 # COMMIT is not fetched again, so a Re-run with unchanged pins needs no
-# network. Fails, and leaves DIR's checkout where it was, when URL cannot be
-# reached or when COMMIT is anything but the full id of a commit in it: a
-# branch or a tag would let the upstream choose what is checked out.
+# network. Prints one 🟢 line, which names DIR without its path or a leading
+# dot, when it moved DIR to COMMIT, and nothing when DIR was there already.
+# Fails, and leaves DIR's checkout where it was, when URL cannot be reached or
+# when COMMIT is anything but the full id of a commit in it: a branch or a tag
+# would let the upstream choose what is checked out.
 
 set -euo pipefail
 
@@ -42,6 +44,7 @@ holds_commit() {
 }
 
 git init -q "${dir}"
+before="$(git -C "${dir}" rev-parse --verify --quiet HEAD || true)"
 if ! holds_commit; then
   git -C "${dir}" fetch -q --depth 1 "${url}" "${commit}" ||
     die "could not fetch ${commit} from ${url}"
@@ -49,3 +52,7 @@ if ! holds_commit; then
   [[ "${actual}" == "${commit}" ]] || die "${url} ${commit} is ${actual}, expected ${commit}"
 fi
 git -C "${dir}" -c advice.detachedHead=false checkout -q --detach "${commit}"
+if [[ "${before}" != "${commit}" ]]; then
+  name="${dir##*/}"
+  echo "🟢 ${name#.} is now at its pin, ${commit:0:7}"
+fi

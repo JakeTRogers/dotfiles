@@ -21,13 +21,9 @@ if [[ -z "${commit}" ]]; then
   exit 1
 fi
 
-before="$(git --git-dir="${omz_dir}/.git" rev-parse --verify --quiet HEAD 2> /dev/null || true)"
 # As Oh My Zsh's installer does: zsh's compinit refuses completion directories
 # that a umask such as 002 leaves group-writable
 umask g-w,o-w
-"${DOTFILES_LOCATION}/bin/pin_checkout" "${url}" "${commit}" "${omz_dir}"
-if [[ "${before}" == "${commit}" ]]; then
-  echo "🟢 oh-my-zsh is already installed"
-else
-  echo "🟢 oh-my-zsh is now at its pin, ${commit[1,7]}"
-fi
+# pin_checkout prints a line only when it moved the directory
+moved="$("${DOTFILES_LOCATION}/bin/pin_checkout" "${url}" "${commit}" "${omz_dir}")"
+echo "${moved:-🟢 oh-my-zsh is already installed}"

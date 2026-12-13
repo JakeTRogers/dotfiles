@@ -557,8 +557,19 @@ elif ! grep -qxF '🟢 patched gitstatusd gitstatusd-v1.5.5-1 installed' "${work
 else
   pass 'omz installs the patched gitstatusd that matches powerlevel10k, and says so'
 fi
+p10k_said="🟢 powerlevel10k is now at its pin, $(git -C "${p10k_fixture}" rev-parse HEAD | cut -c 1-7)"
+if ! grep -qxF "${p10k_said}" "${work}/out"; then
+  fail "omz did not say it brought powerlevel10k to its pin: $(cat "${work}/out")"
+else
+  pass 'omz says it brought powerlevel10k to its pin'
+fi
 checkout="${omz_checkout}" configure omz
 check_gitstatus 'omz fetches no gitstatusd on a Re-run with the patched one installed' no
+if grep -qF 'is now at its pin' "${work}/out"; then
+  fail "omz named a pin that did not move: $(cat "${work}/out")"
+else
+  pass 'omz says nothing of a pin that did not move'
+fi
 
 # Each case in which the prompt uses powerlevel10k's own gitstatusd fetches
 # it, when this run brought powerlevel10k to its pin

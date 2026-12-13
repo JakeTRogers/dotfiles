@@ -17,10 +17,10 @@ while read -r name url commit; do
     powerlevel10k) pin_dir="${p10k_dir}" ;;
     *) pin_dir="${zsh_custom}/plugins/${name}" ;;
   esac
-  before="$(git --git-dir="${pin_dir}/.git" rev-parse --verify --quiet HEAD 2> /dev/null || true)"
-  "${DOTFILES_LOCATION}/bin/pin_checkout" "${url}" "${commit}" "${pin_dir}"
-  [[ "${before}" != "${commit}" ]] || continue
-  echo "🟢 ${name} is now at its pin, ${commit[1,7]}"
+  # pin_checkout prints a line only when it moved the directory
+  moved="$("${DOTFILES_LOCATION}/bin/pin_checkout" "${url}" "${commit}" "${pin_dir}")"
+  [[ -n "${moved}" ]] || continue
+  echo "${moved}"
   if [[ "${name}" == powerlevel10k ]]; then
     p10k_moved=true
   fi

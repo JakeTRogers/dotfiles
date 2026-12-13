@@ -29,3 +29,4 @@ Put each decision that is the maintainer's to make through the question tool, on
 - Offer only the alternatives you would argue for, and at least the strongest one you weighed; the tool's free-text answer covers the rest.
 - Make each question stand on its own: name the decision and the context it depends on, since the dialog can hide what you wrote before it.
 - Stop and wait for the answers before acting on them.
+- When you cannot ask (no question tool, a failed call, or nobody to answer), do not decide yourself: put the question and your recommendation in your reply, change nothing that depends on it, and stop, unless a skill says to go ahead.

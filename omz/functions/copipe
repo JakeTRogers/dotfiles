@@ -237,7 +237,7 @@ COPIPE_STDIN>>>"
 
 # Show prompt mode
 if [[ $show_prompt -eq 1 ]]; then
-  echo "$assembled"
+  print -r -- "$assembled"
   return 0
 fi
 

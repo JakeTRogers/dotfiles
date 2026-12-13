@@ -210,10 +210,10 @@ check_refused() {
 cat > "${work}/tools.list" <<'EOF'
 # a comment, then an empty line
 
-first   first-command   minimal  -
-second  -               full     first
-third   third-command   minimal  first
-fourth  fourth-command  full     second third
+first   first-command   minimal  -  -
+second  -               full     -  first
+third   third-command   minimal  -  first
+fourth  fourth-command  full     -  second third
 EOF
 checkout="$(new_checkout checkout "${work}/tools.list")"
 
@@ -457,8 +457,8 @@ excluded='second fourth' check_run 'install.sh full runs once the Tool with the 
 # but a list may hold such a need: the Tool it names is not part of the run,
 # excluded or not
 cat > "${work}/outside.list" <<'EOF'
-wide    wide-command    full     -
-narrow  narrow-command  minimal  wide
+wide    wide-command    full     -  -
+narrow  narrow-command  minimal  -  wide
 EOF
 outside="$(new_checkout outside "${work}/outside.list")"
 run_installer "${outside}" ./install.sh
@@ -471,8 +471,8 @@ check_refused 'install.sh full refuses that Exclusion once the Install mode incl
 
 # A need marked :full, as vim's for curl and git, holds in Full mode only
 cat > "${work}/full_need.list" <<'EOF'
-wide    wide-command    minimal  -
-narrow  narrow-command  minimal  wide:full
+wide    wide-command    minimal  -  -
+narrow  narrow-command  minimal  -  wide:full
 EOF
 full_need="$(new_checkout full_need "${work}/full_need.list")"
 run_installer "${full_need}" ./install.sh --exclude wide
@@ -546,20 +546,27 @@ refuse_list() {
   check_refused "${name}" "${reason}"
 }
 refuse_list 'install.sh refuses a Tool list with a column missing' \
-  'tools.list line 2: a Tool needs four columns' \
-  'first first-command minimal -' 'second second-command full'
+  'tools.list line 2: a Tool needs five columns' \
+  'first first-command minimal - -' 'second second-command full -'
 refuse_list 'install.sh refuses a Tool list that names a Tool twice' \
   'tools.list line 2: first is listed twice' \
-  'first first-command minimal -' 'first other-command full -'
+  'first first-command minimal - -' 'first other-command full - -'
 refuse_list 'install.sh refuses a Tool list with an unknown Install mode' \
   'tools.list line 1: first has the mode ful, which is not minimal or full' \
-  'first first-command ful -'
+  'first first-command ful - -'
 refuse_list 'install.sh refuses a Tool list where a Tool needs one that is not listed above it' \
   'tools.list line 1: first needs second, which is not a Tool listed above it' \
-  'first first-command minimal second' 'second second-command minimal -'
+  'first first-command minimal - second' 'second second-command minimal - -'
 refuse_list 'install.sh refuses a Tool list where a Tool needs one in Full mode that is not listed above it' \
   'tools.list line 1: first needs second, which is not a Tool listed above it' \
-  'first first-command minimal second:full' 'second second-command minimal -'
+  'first first-command minimal - second:full' 'second second-command minimal - -'
+# getRelease is given https://github.com/ and the repository
+refuse_list 'install.sh refuses a Tool list with a repository that is not owner/repo' \
+  'tools.list line 1: first names the repository https://github.com/example/first, which is not owner/repo' \
+  'first first-command minimal https://github.com/example/first -'
+refuse_list 'install.sh refuses a Tool list with a repository for a Tool with no command' \
+  'tools.list line 1: first names a repository but no command that shows it is installed' \
+  'first - minimal example/first -'
 rm "${checkout}/tools.list"
 run_installer "${checkout}" ./install.sh full
 check_refused 'install.sh refuses to run without a Tool list' "cannot read the Tool list ${checkout}/tools.list"
@@ -572,18 +579,20 @@ runner="${work}/runner"
 bin="${work}/bin"
 step_log="${work}/steps.log"
 elevate_log="${work}/elevate.log"
+release_log="${work}/release.log"
 bash_path="$(command -v bash)"
 
 mkdir -p "${runner}/bin"
 cp "${repo}/bin/dotfiles" "${repo}/bin/tool_list.sh" "${runner}/bin/"
 # Each stand-in Tool's command differs from its name, as ripgrep's rg does
 cat > "${runner}/tools.list" <<'EOF'
-present        present-command        minimal  -
-scripted       scripted-command       minimal  -
-packaged       packaged-command       minimal  -
-unstepped      -                      minimal  -
-packaged_too   packaged_too-command   minimal  -
-packaged_also  packaged_also-command  full     -
+present        present-command        minimal  -                 -
+scripted       scripted-command       minimal  -                 -
+packaged       packaged-command       minimal  -                 -
+unstepped      -                      minimal  -                 -
+packaged_too   packaged_too-command   minimal  -                 -
+packaged_also  packaged_also-command  full     -                 -
+released       released-command       minimal  example/released  -
 EOF
 
 # $elevate prefixes every package manager command, so this stand-in records
@@ -613,25 +622,44 @@ EOF
   done
 }
 
+# A stand-in getRelease records each call in ${release_log}, and puts the
+# released Tool's command on PATH, unless ${work}/release.empty exists, as
+# when a release holds no such binary. It fails while ${work}/release.fails
+# exists. The PATH it runs with holds no chmod.
+cat > "${work}/getRelease" <<EOF
+#!/bin/sh
+echo "getRelease \$*" >> "${release_log}"
+[ ! -e "${work}/release.fails" ] || exit 1
+if [ ! -e "${work}/release.empty" ]; then
+  printf '#!/bin/sh\\n' > "${bin}/released-command"
+  "$(command -v chmod)" +x "${bin}/released-command"
+fi
+EOF
+chmod +x "${work}/getRelease"
+
 # run_tool ARGUMENTS COMMAND... runs bin/dotfiles with ARGUMENTS, a Tool or
 # --packages and Tools separated by spaces, and a PATH that holds only bash
-# and each COMMAND. Its output goes to ${work}/out and its exit status to
-# ${status}. A saved_choices set for the call is a line that the machine's
-# Machine choices hold.
+# and each COMMAND, of which getRelease is the stand-in above. Its output
+# goes to ${work}/out and its exit status to ${status}. A saved_choices set
+# for the call is a line that the machine's Machine choices hold.
 run_tool() {
   local -a arguments
   local command
   read -r -a arguments <<< "${1}"
   shift
-  rm -rf -- "${bin}" "${home}" "${step_log}" "${elevate_log}"
+  rm -rf -- "${bin}" "${home}" "${step_log}" "${elevate_log}" "${release_log}"
   mkdir "${bin}" "${home}"
   if [ -n "${saved_choices:-}" ]; then
     write_choices "${saved_choices}"
   fi
   ln -s "${bash_path}" "${bin}/bash"
   for command in "$@"; do
-    printf '#!/bin/sh\n' > "${bin}/${command}"
-    chmod +x "${bin}/${command}"
+    if [ "${command}" = getRelease ]; then
+      cp "${work}/getRelease" "${bin}/getRelease"
+    else
+      printf '#!/bin/sh\n' > "${bin}/${command}"
+      chmod +x "${bin}/${command}"
+    fi
   done
   status=0
   PATH="${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
@@ -717,12 +745,63 @@ else
   pass 'bin/dotfiles names the Tool whose OS package fails to install'
 fi
 
+# check_release NAME CALLS passes when the last run_tool ran getRelease exactly
+# as CALLS, one line per call, or not at all when CALLS is empty
+check_release() {
+  if [ "$(cat "${release_log}" 2> /dev/null)" = "${2}" ]; then
+    pass "${1}"
+  else
+    fail "${1}: ran $(cat "${release_log}" 2> /dev/null)"
+  fi
+}
+
+# check_tool_failed NAME OUTPUT passes when the last run_tool failed, printed
+# OUTPUT and ran no step of the stand-in Tool
+check_tool_failed() {
+  if [ "${status}" -eq 0 ]; then
+    fail "${1}: exit status 0: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${2}" ]; then
+    fail "${1}: printed $(cat "${work}/out")"
+  elif [ -e "${step_log}" ]; then
+    fail "${1}: ran the steps $(cat "${step_log}")"
+  else
+    pass "${1}"
+  fi
+}
+
+# A Tool whose program getRelease installs names its repository in the Tool
+# list, which gives it its Install step
+new_tool released configure
+run_tool released getRelease
+check_tool 'bin/dotfiles installs a Tool that names a repository with getRelease' \
+  $'⚪ Installing released\n🟢 released installed successfully\n🔵 Configuring released' 'released configure' ''
+check_release 'bin/dotfiles gives getRelease the repository the Tool list names' \
+  'getRelease -u https://github.com/example/released'
+
+run_tool released getRelease released-command
+check_tool 'bin/dotfiles only configures a Tool that names a repository when its command is there' \
+  $'🟢 released is already installed\n🔵 Configuring released' 'released configure' ''
+check_release 'bin/dotfiles runs no getRelease for a Tool whose command is there' ''
+
+# A release that holds no such command
+touch "${work}/release.empty"
+run_tool released getRelease
+rm -f -- "${work}/release.empty"
+check_tool_failed 'bin/dotfiles fails a Tool whose command getRelease did not install' \
+  $'⚪ Installing released\n🔴 released install failed: getRelease did not put released-command on PATH'
+
+touch "${work}/release.fails"
+run_tool released getRelease
+rm -f -- "${work}/release.fails"
+check_tool_failed 'bin/dotfiles fails a Tool that getRelease could not install' \
+  $'⚪ Installing released\n🔴 released install failed: getRelease could not install https://github.com/example/released'
+
 # install.sh asks for the OS packages of every Tool of its run, before it runs
 # them, and gets those that are missing in one package manager call: on apt,
 # one refresh of the index for all of them. Neither the Tool whose command is
-# there, nor one with an Install step of its own, nor one with none is among
-# them.
-every_tool='present scripted packaged unstepped packaged_too packaged_also'
+# there, nor one with an Install step of its own, nor one with none, nor one
+# that getRelease installs is among them.
+every_tool='present scripted packaged unstepped packaged_too packaged_also released'
 run_tool "--packages ${every_tool}" apt present-command
 check_tool 'bin/dotfiles --packages installs every missing OS package in one apt call' \
   '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
@@ -786,10 +865,10 @@ check_tool_refused() {
 new_tool unlisted install configure
 run_tool unlisted yum
 check_tool_refused 'bin/dotfiles refuses a name that is not in the Tool list' \
-  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also"
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also released"
 run_tool '--packages packaged unlisted' yum
 check_tool_refused 'bin/dotfiles --packages refuses a name that is not in the Tool list' \
-  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also"
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also released"
 
 rm -f -- "${step_log}" "${elevate_log}"
 status=0

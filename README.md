@@ -96,7 +96,7 @@ The choices file is not tracked in this repo. It holds one `key=value` pair per 
 
 Any other argument is refused with a usage line, before anything on the machine changes. `install.sh` finds the Checkout from its own location, so it can be started from any directory, as in `~/dotfiles/install.sh full`.
 
-The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it and the Tools it needs. The needs are checked when a machine excludes a Tool, as described next.
+The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it, the GitHub repository getRelease installs it from when it is one of those, and the Tools it needs. The needs are checked when a machine excludes a Tool, as described next.
 
 A machine can leave Tools out of its Install mode, as a jump server that runs Full mode without neovim and tmux does:
 

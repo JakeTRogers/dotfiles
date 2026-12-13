@@ -5,26 +5,27 @@
 # uses only bash builtins, so it works on a machine with nothing installed.
 
 # The Tools in the order the Tool list names them, then each Tool's command,
-# Install mode and needs by its name
+# Install mode, repository and needs by its name
 declare -ga _tool_names=()
-declare -gA _tool_command=() _tool_mode=() _tool_needs=()
+declare -gA _tool_command=() _tool_mode=() _tool_repo=() _tool_needs=()
 
 # read_tool_list FILE reads the Tool list from FILE, which tools.list itself
 # describes. The functions below answer from what it read. When it cannot use
 # the list, it prints the reason and returns 1.
 read_tool_list() {
-  local file="${1}" line=0 name command mode needs need problem
+  local file="${1}" line=0 name command mode repo needs need problem
   local -a needed
 
   _tool_names=()
   _tool_command=()
   _tool_mode=()
+  _tool_repo=()
   _tool_needs=()
   if [[ ! -f "${file}" || ! -r "${file}" ]]; then
     echo "🔴 cannot read the Tool list ${file}" >&2
     return 1
   fi
-  while read -r name command mode needs || [[ -n "${name}" ]]; do
+  while read -r name command mode repo needs || [[ -n "${name}" ]]; do
     line=$((line + 1))
     if [[ -z "${name}" || "${name}" == '#'* ]]; then
       continue
@@ -32,11 +33,15 @@ read_tool_list() {
     problem=''
     read -r -a needed <<< "${needs}"
     if [[ -z "${needs}" ]]; then
-      problem='a Tool needs four columns: name, command, mode and needs'
+      problem='a Tool needs five columns: name, command, mode, repo and needs'
     elif [[ -n "${_tool_mode[${name}]:-}" ]]; then
       problem="${name} is listed twice"
     elif [[ "${mode}" != minimal && "${mode}" != full ]]; then
       problem="${name} has the mode ${mode}, which is not minimal or full"
+    elif [[ "${repo}" != - && ! "${repo}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+      problem="${name} names the repository ${repo}, which is not owner/repo"
+    elif [[ "${repo}" != - && "${command}" == - ]]; then
+      problem="${name} names a repository but no command that shows it is installed"
     elif [[ "${needs}" != - ]]; then
       for need in "${needed[@]%:full}"; do
         if [[ -z "${_tool_mode[${need}]:-}" ]]; then
@@ -52,12 +57,16 @@ read_tool_list() {
     if [[ "${command}" == - ]]; then
       command=''
     fi
+    if [[ "${repo}" == - ]]; then
+      repo=''
+    fi
     if [[ "${needs}" == - ]]; then
       needed=()
     fi
     _tool_names+=("${name}")
     _tool_command[${name}]="${command}"
     _tool_mode[${name}]="${mode}"
+    _tool_repo[${name}]="${repo}"
     _tool_needs[${name}]="${needed[*]}"
   done < "${file}"
 }
@@ -84,6 +93,13 @@ is_tool() {
 # or an empty line for a Tool with no Install step
 tool_command() {
   printf '%s\n' "${_tool_command[${1}]}"
+}
+
+# tool_repo NAME prints the GitHub repository, as owner/repo, whose release
+# getRelease installs as the Install step of the Tool NAME, or an empty line
+# for a Tool that getRelease does not install
+tool_repo() {
+  printf '%s\n' "${_tool_repo[${1}]}"
 }
 
 # tool_needs NAME MODE prints the Tools that the Tool NAME needs in the Install

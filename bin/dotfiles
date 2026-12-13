@@ -54,16 +54,34 @@ function install_packages() {
 }
 
 # installs_os_package TOOL succeeds when the Install step of TOOL is the OS
-# package named as the Tool: it has a command, and no install.sh of its own
+# package named as the Tool: it has a command, no repository in the Tool list
+# and no install.sh of its own
 function installs_os_package() {
-  [ -n "$(tool_command "${1}")" ] && [ ! -f "${DOTFILES_LOCATION}/${1}/install.sh" ]
+  [ -n "$(tool_command "${1}")" ] && [ -z "$(tool_repo "${1}")" ] && [ ! -f "${DOTFILES_LOCATION}/${1}/install.sh" ]
+}
+
+# install_release TOOL COMMAND REPO installs TOOL from the release of the
+# GitHub repository REPO that getRelease picks, the newest its cooldown lets
+# through, and fails unless that puts COMMAND on PATH
+function install_release() {
+  local tool="${1}" cmd="${2}" url="https://github.com/${3}"
+
+  if ! getRelease -u "${url}"; then
+    echo "🔴 ${tool} install failed: getRelease could not install ${url}"
+    exit 1
+  elif ! cmd_exists "${cmd}"; then
+    echo "🔴 ${tool} install failed: getRelease did not put ${cmd} on PATH"
+    exit 1
+  fi
+  echo "🟢 ${tool} installed successfully"
 }
 
 # install TOOL COMMAND runs the Install step of TOOL unless COMMAND, which
 # shows that it is installed, is already on the machine
 function install () {
-  local tool="${1}" cmd="${2}"
+  local tool="${1}" cmd="${2}" repo
 
+  repo="$(tool_repo "${tool}")"
   # a Tool with no command has no Install step, only a Configure step
   if [ -z "${cmd}" ]; then
     return
@@ -71,8 +89,11 @@ function install () {
     echo "🟢 ${tool} is already installed"
   else
     echo "⚪ Installing ${tool}"
-    # install via custom script if present
-    if ! installs_os_package "${tool}"; then
+    # a Tool that names its repository in the Tool list comes from getRelease
+    if [ -n "${repo}" ]; then
+      install_release "${tool}" "${cmd}" "${repo}"
+    # else, install via custom script if present
+    elif ! installs_os_package "${tool}"; then
       cd "${DOTFILES_LOCATION}/${tool}" && ./install.sh
     # else, install the OS package of the same name
     elif ! install_packages "${tool}"; then

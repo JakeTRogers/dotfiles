@@ -68,6 +68,14 @@ grep -q '^[[:space:]]*enable-ssh-support' "$repo/gpg/gpg-agent.conf" && gpg_ssh=
 expect "zshrc tells the gpg-agent plugin what gpg-agent.conf says of ssh support" "$gpg_ssh" \
   "$(_zshrc_signing 'zstyle -s :omz:plugins:gpg-agent ssh-support v; print -r -- "$v"')"
 
+# The ssh-agent plugin uses the agent SSH_AUTH_SOCK names, forwarded or the
+# desktop session's, instead of starting one of its own (agent-forwarding),
+# and adds no key at shell start (lazy): checking the keys costs ssh-add and
+# ssh-keygen at every start, and adding one asks for its passphrase there.
+expect "zshrc has the ssh-agent plugin use the agent it finds and add no key at start" 'yes yes' \
+  "$(_zshrc_signing 'zstyle -s :omz:plugins:ssh-agent agent-forwarding f
+    zstyle -s :omz:plugins:ssh-agent lazy l; print -r -- "$f $l"')"
+
 # zshrc autoloads every file in $ZSH_CUSTOM/functions and must leave its loop
 # variable out of the interactive shell. The stub oh-my-zsh.sh sets no
 # ZSH_CUSTOM, so the probe passes one that holds a single function file, and

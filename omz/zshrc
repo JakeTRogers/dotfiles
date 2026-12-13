@@ -118,6 +118,11 @@ zstyle ':omz:plugins:gpg-agent' ssh-support no
 # ssh-agent config. zstyle sets one style per call.
 zstyle :omz:plugins:ssh-agent agent-forwarding yes
 zstyle :omz:plugins:ssh-agent lifetime 12h
+# Add no key at shell start. Checking that the keys in ~/.ssh are loaded
+# costs ssh-add and ssh-keygen at every start, and adding one asks for its
+# passphrase while the shell starts. ssh adds a key when it first uses it if
+# ~/.ssh/config sets AddKeysToAgent yes; without that, run ssh-add.
+zstyle :omz:plugins:ssh-agent lazy yes
 # The plugin manages a forwarded agent or the keys in ~/.ssh. With neither, as
 # in a fresh container or a Dev container whose Host forwards no agent, it has
 # nothing to do and prints "ssh-agent plugin requires ~/.ssh directory" on

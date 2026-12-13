@@ -68,8 +68,11 @@ while read -r name _ commit; do
   [ "$got" = "$commit" ] || { echo "omz pin $name: expected $commit, got '$got'"; exit 1; }
 done < omz/pins
 if [ "$mode" = full ]; then
-  # just is a Full mode Tool that getRelease installs, so it belongs there too
-  excluded just || test -x "$HOME/.local/bin/just" || { echo "missing from ~/.local/bin: just"; exit 1; }
+  # getRelease installs these Full mode Tools, so they belong there too
+  for c in tmux-fingers just; do
+    ! excluded "$c" || continue
+    test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
+  done
   # each vim plugin is at the commit vim/pins records for it; pathogen is one
   # file, downloaded from the commit recorded beside it
   while read -r name _ commit; do
@@ -87,6 +90,18 @@ if [ "$mode" = full ]; then
     got="$(git -C "$HOME/.tmux/plugins/$name" rev-parse HEAD || true)"
     [ "$got" = "$commit" ] || { echo "tmux plugin $name: expected $commit, got '$got'"; exit 1; }
   done < tmux/pins
+  # tmux.conf runs tmux-fingers when a server starts, and tmux-fingers makes its
+  # bindings itself. This server has a socket of its own, and ~/.local/bin goes
+  # on PATH only further down.
+  if ! excluded tmux tmux-fingers; then
+    tmux -L smoke_verify new-session -d
+    prefix_keys="$(tmux -L smoke_verify list-keys -T prefix)"
+    tmux -L smoke_verify kill-server
+    for key in F G; do
+      printf '%s\n' "$prefix_keys" | grep -E "^bind-key +-T prefix +$key " | grep -qF "\"$HOME/.local/bin/tmux-fingers start " ||
+        { echo "prefix + $key does not run ~/.local/bin/tmux-fingers"; exit 1; }
+    done
+  fi
 else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
   if command -v just; then echo "Minimal mode installed just"; exit 1; fi

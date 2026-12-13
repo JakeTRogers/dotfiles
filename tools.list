@@ -33,23 +33,24 @@
 # neovim needs none: its Install step is the OS package, and its Configure
 # step only links its config.
 
-# name      command     mode     repo                needs
-curl        curl        minimal  -                   -
-less        less        minimal  -                   -
-tree        tree        minimal  -                   -
-git         git         minimal  -                   -
-gpg         gpg         minimal  -                   -
-vim         vim         minimal  -                   curl:full git:full
-zsh         zsh         minimal  -                   -
-omz         omz         minimal  -                   curl git zsh
-getRelease  getRelease  minimal  -                   curl
-bat         bat         minimal  sharkdp/bat         getRelease
-fd          fd          minimal  sharkdp/fd          getRelease
-fzf         fzf         minimal  junegunn/fzf        getRelease omz
-ripgrep     rg          minimal  BurntSushi/ripgrep  getRelease
-delta       delta       minimal  dandavison/delta    getRelease bat
-jq          jq          minimal  -                   -
-agents      -           minimal  -                   jq
-neovim      nvim        full     -                   -
-tmux        tmux        full     -                   git
-just        just        full     casey/just          getRelease
+# name        command       mode     repo                    needs
+curl          curl          minimal  -                       -
+less          less          minimal  -                       -
+tree          tree          minimal  -                       -
+git           git           minimal  -                       -
+gpg           gpg           minimal  -                       -
+vim           vim           minimal  -                       curl:full git:full
+zsh           zsh           minimal  -                       -
+omz           omz           minimal  -                       curl git zsh
+getRelease    getRelease    minimal  -                       curl
+bat           bat           minimal  sharkdp/bat             getRelease
+fd            fd            minimal  sharkdp/fd              getRelease
+fzf           fzf           minimal  junegunn/fzf            getRelease omz
+ripgrep       rg            minimal  BurntSushi/ripgrep      getRelease
+delta         delta         minimal  dandavison/delta        getRelease bat
+jq            jq            minimal  -                       -
+agents        -             minimal  -                       jq
+neovim        nvim          full     -                       -
+tmux          tmux          full     -                       git
+tmux-fingers  tmux-fingers  full     Morantron/tmux-fingers  getRelease tmux
+just          just          full     casey/just              getRelease

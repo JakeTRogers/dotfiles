@@ -516,6 +516,20 @@ mapfile -t own_without_neovim < <(awk '!/^#/ && NF && $1 != "neovim" { print $1 
 run_installer "${own}" ./install.sh full --exclude neovim
 excluded='neovim' check_run "install.sh full --exclude neovim runs every other Tool of the Checkout's own Tool list" \
   "${own}" full full "${own_without_neovim[@]}"
+# A Workstation without tmux has to leave tmux-fingers out with it. This PATH
+# holds only what install.sh runs, since tmux may be on the caller's.
+no_tmux="${work}/no_tmux"
+mkdir "${no_tmux}"
+for command in bash dirname git mkdir; do
+  ln -s "$(command -v "${command}")" "${no_tmux}/${command}"
+done
+run_installer "${own}" env PATH="${no_tmux}" ./install.sh full --exclude tmux
+check_refused "install.sh full --exclude tmux is refused while the Checkout's own Tool list includes tmux-fingers" \
+  '🔴 tmux-fingers needs tmux, which is excluded on this machine, and its command tmux is not on PATH' "${hint}"
+mapfile -t own_without_tmux < <(awk '!/^#/ && NF && $1 !~ /^tmux(-fingers)?$/ { print $1 }' "${repo}/tools.list")
+run_installer "${own}" env PATH="${no_tmux}" ./install.sh full --exclude tmux --exclude tmux-fingers
+excluded='tmux tmux-fingers' check_run "install.sh full leaves tmux out together with tmux-fingers" \
+  "${own}" full full "${own_without_tmux[@]}"
 
 # refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
 # of LINEs with REASON before it runs a Tool or saves the Install mode

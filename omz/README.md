@@ -38,7 +38,7 @@ exist:
 | Functions | The `# <name> - <description>` docstring header of each `functions/` file |
 | Aliases | The `# description` comment on the line above each alias in `aliases.zsh` |
 | Key bindings | A curated table in `functions/_cheat_data` — `bindkey -L` reports widget names, not meanings, and the in-picker bindings exist only inside `--header` strings in `fzf/fzf-git.sh` |
-| tmux bindings | The same curated table, transcribed from `tmux list-keys` against `tmux/tmux.conf` so the plugin bindings (pain-control, yank, logging, resurrect, fingers) are included, not just the eleven written by hand |
+| tmux bindings | The same curated table, transcribed from `tmux list-keys` against `tmux/tmux.conf` so the bindings that the plugins (pain-control, yank, logging, resurrect) and tmux-fingers make are included, not just the eleven written by hand |
 
 Because of that, **a function without a conforming docstring header, or an alias without a
 comment above it, silently vanishes from the cheatsheet**. The `cheatsheet-audit` pre-commit

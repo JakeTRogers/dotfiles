@@ -17,9 +17,10 @@
 #   fixups is left alone. Without --no-squash, it folds each fixup! commit
 #   into its target as an autosquash rebase does: fixup! keeps the target's
 #   message, amend! replaces it, and squash! combines the two, which opens
-#   your editor even though the rebase is not interactive. A fixup that
-#   conflicts with its target stops the rebase for you to resolve. Refuses a
-#   range that contains merge commits, which the rebase would flatten.
+#   your editor. The rebase that folds is interactive, but its todo list is
+#   taken as it is, with no editor. A fixup that conflicts with its target
+#   stops the rebase for you to resolve. Refuses a range that contains merge
+#   commits, which the rebase would flatten.
 #   When a remote branch still has the old commits, it warns with the
 #   git push --force-with-lease command that replaces them. With
 #   rebase.updateRefs the rebase also moves every local branch stacked inside
@@ -126,12 +127,16 @@ while read -r ref sha; do
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
 
 # --force-rebase rewrites the commits even when the base has not moved, and
-# --gpg-sign signs them whatever commit.gpgsign says. --autosquash is passed
-# explicitly: rebase.autoSquash only applies to interactive rebases.
+# --gpg-sign signs them whatever commit.gpgsign says.
 rebase_args=(--force-rebase --gpg-sign --autostash)
-(( squash )) && rebase_args+=(--autosquash)
+# Before 2.44, git ignores --autosquash unless the rebase is interactive, so the
+# one that folds is: GIT_SEQUENCE_EDITOR=: below takes its todo list as it is,
+# and --empty=drop drops a commit that folding leaves empty, where an
+# interactive rebase stops by default. With --no-squash it must not be
+# interactive, since rebase.autoSquash would then fold.
+(( squash )) && rebase_args+=(--interactive --autosquash --empty=drop)
 rebase_args+=(${onto:-"--root"})
-if ! git rebase "${rebase_args[@]}"; then
+if ! GIT_SEQUENCE_EDITOR=: git rebase "${rebase_args[@]}"; then
   if [[ -d $rebase_merge ]]; then
     pprint "🔴 gresign: the rebase stopped, perhaps on a fixup that conflicts with its target; resolve it and run git rebase --continue, or git rebase --abort" "$fgRed" >&2
   fi

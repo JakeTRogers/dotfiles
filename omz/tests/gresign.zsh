@@ -116,6 +116,13 @@ _gresign_bare() {  # $1 = snippet; gresign's combined output
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_EDITOR=false \
     TESTCWD="$sandbox/w" _isolated "$1" 2>&1
 }
+_resign_fixup_branch() {  # <branch> <fixup|squash>: F1 and a fixup! or squash! of it, both unsigned
+  _fixture_git -C "$sandbox/w" checkout -q -b "$1" "$resign_base"
+  _fixture_git -C "$sandbox/w" commit -q --allow-empty -m F1
+  print fix > "$sandbox/w/h"
+  _fixture_git -C "$sandbox/w" add h
+  _fixture_git -C "$sandbox/w" commit -q --no-edit "--$2" HEAD
+}
 local resign_c2 resign_c3
 resign_c2="$(git -C "$sandbox/w" rev-parse HEAD~2)"
 resign_c3="$(git -C "$sandbox/w" rev-parse HEAD~1)"
@@ -141,6 +148,59 @@ resign_out="$(_gresign_bare 'gresign')"
 expect "gresign folds an amend! commit" 0 "$?"
 expect "gresign rewords the target of an amend!" 'C2 reworded|C3|C4|' "$(_gresign_subjects)"
 
+# git before 2.44 ignores --autosquash unless the rebase is interactive, so
+# gresign signed the fixups there and left them in place. This stand-in does the
+# same on a newer git.
+local resign_old_git="$sandbox/old-git"
+mkdir "$resign_old_git"
+print -r -- '#!/bin/sh
+case " $* " in
+  *" --interactive "*) ;;
+  " rebase "*)
+    for arg; do
+      shift
+      [ "$arg" = --autosquash ] || set -- "$@" "$arg"
+    done
+    ;;
+esac
+exec "'"${commands[git]}"'" "$@"' > "$resign_old_git/git"
+chmod +x "$resign_old_git/git"
+_resign_fixup_branch old-git fixup
+resign_out="$(PATH="$resign_old_git:$PATH" _gresign_bare 'gresign')"
+expect "gresign succeeds on a git that folds only in an interactive rebase" 0 "$?"
+expect "gresign folds a fixup! commit on a git that folds only in an interactive rebase" 'F1|' \
+  "$(_gresign_subjects)"
+_fixture_git -C "$sandbox/w" checkout -q feat
+
+# squash!: the editor opens for the combined message, and not for the todo list
+_resign_fixup_branch squash squash
+resign_out="$(_gresign_bare "GIT_EDITOR='basename >>\"$sandbox/edited\"' gresign")"
+expect "gresign folds a squash! commit" 'F1|' "$(_gresign_subjects)"
+expect "gresign opens an editor for a squash! message only" COMMIT_EDITMSG \
+  "$(cat -- "$sandbox/edited")"
+_fixture_git -C "$sandbox/w" checkout -q feat
+
+# A fixup that does what a commit after its target does leaves that commit
+# empty: the rebase drops it and goes on, where an interactive one would stop
+_fixture_git -C "$sandbox/w" checkout -q -b emptied "$resign_base"
+print g > "$sandbox/w/g"
+_fixture_git -C "$sandbox/w" add g
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: a'
+print h > "$sandbox/w/h"
+_fixture_git -C "$sandbox/w" add h
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: b'
+_fixture_git -C "$sandbox/w" rm -q h
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: c'
+print h > "$sandbox/w/h"
+_fixture_git -C "$sandbox/w" add h
+_fixture_git -C "$sandbox/w" commit -q --fixup HEAD~2
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign succeeds when folding leaves a commit empty" 0 "$?"
+expect "gresign drops a commit that folding leaves empty" 'feat: a|feat: c|' "$(_gresign_subjects)"
+# In progress only when the checks above failed: keep it from the checks below
+_fixture_git -C "$sandbox/w" rebase --abort
+_fixture_git -C "$sandbox/w" checkout -q feat
+
 # --no-squash: the fixup stays a commit of its own, signed, and the start
 # comes from the signatures alone, so the signed target is not rewritten
 print more >> "$sandbox/w/h"
@@ -156,6 +216,17 @@ expect "gresign --no-squash keeps the signed commit before the fixup!" "$head_be
 expect "gresign --no-squash signs the fixup! commit" G \
   "$(_gresign_sigs -1)"
 _fixture_git -C "$sandbox/w" reset -q --hard HEAD~1
+
+# rebase.autoSquash folds in an interactive rebase, so --no-squash must not run
+# one: the target is inside the range here, where it would fold
+_resign_fixup_branch no-squash fixup
+_fixture_git -C "$sandbox/w" config rebase.autoSquash true
+resign_out="$(_gresign_bare 'gresign --no-squash')"
+expect "gresign --no-squash succeeds with rebase.autoSquash on" 0 "$?"
+expect "gresign --no-squash keeps the fixup! commit with rebase.autoSquash on" 'F1|fixup! F1|' \
+  "$(_gresign_subjects)"
+_fixture_git -C "$sandbox/w" config --unset rebase.autoSquash
+_fixture_git -C "$sandbox/w" checkout -q feat
 
 # A fixup that conflicts with its target stops the rebase and says how to go on
 print 1 2 three | tr ' ' '\n' > "$sandbox/w/f"

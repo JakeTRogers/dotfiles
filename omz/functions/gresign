@@ -1,9 +1,10 @@
 #######################################
 # gresign - sign the commits after the Rewrite boundary that need it, folding fixups into their targets
 # Arguments:
-#   -h, --help   Show help
-#   --no-squash  Sign only: keep fixup!, squash! and amend! commits as they are,
-#                for when unfolded fixups are pushed on purpose for reviewers
+#   -h, --help     Show help
+#   -n, --dry-run  Fold the fixups in a throwaway clone and report how that goes
+#   --no-squash    Sign only: keep fixup!, squash! and amend! commits as they are,
+#                  for when unfolded fixups are pushed on purpose for reviewers
 #   Commit ref to sign after (optional, defaults to the Rewrite boundary, the
 #   same one gcfuh and grias use: the Branch base on a feature branch, the
 #   newest tag on the default branch, or none before the first tag, when the
@@ -28,40 +29,66 @@
 #   still has its old commits gets its own force-push command. When any of
 #   those commands is for a stacked branch, it also points to gpushstack, which
 #   pushes the whole stack in one go.
+#   With --dry-run nothing here changes: it prints how many commits a real run
+#   with the same arguments would rewrite and sign, and each fixup with its
+#   target, then what does not fold (_gresign_dry_run).
+# Returns:
+#   0 when the commits are signed or nothing needed it, 1 otherwise. With
+#   --dry-run, 0 when every fixup folds and the files stay the same, or when
+#   there is nothing to fold, and 1 otherwise.
 #######################################
 
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
-Usage: gresign [--no-squash] [<ref>]
+Usage: gresign [--dry-run] [--no-squash] [<ref>]
 Sign the commits after the Rewrite boundary, or after <ref>, folding fixup!, squash! and amend! commits into their targets in the same pass. Each commit keeps its tree and message, and uncommitted changes are autostashed around the rebase.
 
 The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
 
 When a remote branch still has the old commits, it prints the git push --force-with-lease command that replaces them. With rebase.updateRefs on, it also lists the stacked branches the rebase moved, with a command for each, and points to gpushstack.
 
+With --dry-run it changes nothing, staged and other uncommitted changes included. It folds the fixups in a throwaway clone, unsigned and without hooks or an editor, and prints how many commits a real run would rewrite and sign, and each fixup with its target. It names each fixup that has no target among the commits, and stops at the first commit that does not apply, with the conflicting files. When everything folds, it says whether the files stay the same. It returns 0 when every fixup folds and the files stay the same, or when there is nothing to fold, and 1 otherwise. Uncommitted changes are not rehearsed, and the clone lacks settings, attributes and merge drivers kept only in the repo's own .git.
+
 Arguments:
-  ref          Sign the commits after this commit, which HEAD must descend from (default: the Rewrite boundary: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history is signed)
+  ref            Sign the commits after this commit, which HEAD must descend from (default: the Rewrite boundary: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history is signed)
 
 Options:
-  --no-squash  Sign only: keep fixup!, squash! and amend! commits as they are
-  -h, --help   Show this help
+  -n, --dry-run  Rehearse the fold in a throwaway clone and change nothing; with --no-squash, only say how many commits would be signed
+  --no-squash    Sign only: keep fixup!, squash! and amend! commits as they are
+  -h, --help     Show this help
 EOF
   return 0
 fi
 
-local target base range oldest_rewrite fixup_target onto rebase_merge push branch
+local arg target base range oldest_rewrite plan onto rebase_merge push branch
 local ref sha name old_tip push_remote push_branch tracking_ref
 local -A old_tips
-local -a rebase_args moved stacked push_target
-integer squash=1 merges total rewritten signed kept folded old_commits old_unpushed warned_stacked=0
+local -a moved stacked push_target
+integer dry_run=0 squash=1 merges total rewritten signed kept folded old_commits old_unpushed warned_stacked=0
 
-if [[ $1 == --no-squash ]]; then
-  squash=0
-  shift
-fi
-target=$1
+for arg in "$@"; do
+  case "$arg" in
+    -n|--dry-run) dry_run=1 ;;
+    --no-squash)  squash=0 ;;
+    # The guard above only sees $1, so catch --help in any other position too
+    -h|--help)    gresign --help; return 0 ;;
+    -*)
+      pprint "🔴 gresign: unknown option: $arg" "$fgRed" >&2
+      pprint "Run 'gresign --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+    *)
+      if [[ -n $target ]]; then
+        pprint "🔴 gresign: unexpected argument: $arg" "$fgRed" >&2
+        pprint "Run 'gresign --help' for usage." "$fgYellow" >&2
+        return 1
+      fi
+      target=$arg
+      ;;
+  esac
+done
 
 # Rebase onto the Rewrite boundary commit, not the ref that names it: on a
 # feature branch that ref is the default branch, and once it has moved on, a
@@ -99,19 +126,21 @@ fi
 # of unknown trust), or the oldest fixup target, which the fixup itself, being
 # unsigned, would otherwise come after.
 oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" && $1 != "U" { print $2; exit }') || return 1
-# The probe for that target is an autostashing rebase, which would unstage
-# staged edits, so it runs only when a message in the range has an autosquash
-# prefix: a branch with no fixups is left alone.
+# The plan comes from a probe, an autostashing rebase, which would unstage
+# staged edits, so it runs only when a subject in the range has an autosquash
+# prefix: a branch with no fixups is left alone. A dry run makes the same plan
+# in its clone.
 if (( squash )) &&
-  [[ -n $(git rev-list -n 1 -E --grep='^(fixup|squash|amend)! ' "$range") ]]; then
-  fixup_target=$(_gresign_fixup_target "$base") || return 1
-  if [[ -n $fixup_target ]] &&
-    { [[ -z $oldest_rewrite ]] || git merge-base --is-ancestor "$fixup_target" "$oldest_rewrite"; }; then
-    oldest_rewrite=$fixup_target
+  [[ -n $(git log --no-show-signature --format=%s "$range" | grep -m 1 -E '^(fixup|squash|amend)! ') ]]; then
+  if (( dry_run )); then
+    _gresign_dry_run "$base" "$oldest_rewrite" "$target"
+    return
   fi
+  plan=$(_gresign_plan "$base" "$oldest_rewrite") || return 1
+  oldest_rewrite=${plan%%$'\n'*}
 fi
 if [[ -z $oldest_rewrite ]]; then
-  pprint "🔵 gresign: nothing to sign after ${target:-the root}: every commit is signed" "$fgBlue"
+  pprint "🔵 gresign: nothing to sign after ${target:-the root}: every commit is signed$( (( dry_run && squash )) && print -n ", and there are no fixups to fold")" "$fgBlue"
   return 0
 fi
 # The commit to rebase onto, or none when the root commit must change
@@ -119,6 +148,11 @@ onto=$(git rev-parse --verify --quiet "$oldest_rewrite^") || onto=''
 range=${onto:+$onto..}HEAD
 rewritten=$(git rev-list --count "$range") || return 1
 kept=$(( total - rewritten ))
+# With fixups to fold, _gresign_dry_run has reported above
+if (( dry_run )); then
+  pprint "🔵 gresign: dry run, nothing changed. It would sign $rewritten$( (( kept )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) after ${target:-the root}.$( (( squash )) && print -n " There are no fixups to fold.")" "$fgBlue"
+  return 0
+fi
 
 # The tip of every local branch, to tell which ones the rebase moves: with
 # rebase.updateRefs it also moves each branch stacked inside the rewritten range.
@@ -126,17 +160,7 @@ while read -r ref sha; do
   old_tips+=("${ref#refs/heads/}" "$sha")
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
 
-# --force-rebase rewrites the commits even when the base has not moved, and
-# --gpg-sign signs them whatever commit.gpgsign says.
-rebase_args=(--force-rebase --gpg-sign --autostash)
-# Before 2.44, git ignores --autosquash unless the rebase is interactive, so the
-# one that folds is: GIT_SEQUENCE_EDITOR=: below takes its todo list as it is,
-# and --empty=drop drops a commit that folding leaves empty, where an
-# interactive rebase stops by default. With --no-squash it must not be
-# interactive, since rebase.autoSquash would then fold.
-(( squash )) && rebase_args+=(--interactive --autosquash --empty=drop)
-rebase_args+=(${onto:-"--root"})
-if ! GIT_SEQUENCE_EDITOR=: git rebase "${rebase_args[@]}"; then
+if ! _gresign_rebase "$onto" "$squash" --gpg-sign; then
   if [[ -d $rebase_merge ]]; then
     pprint "🔴 gresign: the rebase stopped, perhaps on a fixup that conflicts with its target; resolve it and run git rebase --continue, or git rebase --abort" "$fgRed" >&2
   fi

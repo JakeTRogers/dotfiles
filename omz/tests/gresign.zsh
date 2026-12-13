@@ -68,6 +68,8 @@ head_before="$(git -C "$sandbox/w" rev-parse HEAD)"
 resign_out="$(TESTCWD="$sandbox/w" _isolated 'gresign' 2>&1)"
 resign_rc=$?
 expect "gresign refuses a range with a merge commit" 1 "$resign_rc"
+expect "gresign --dry-run refuses a range with a merge commit as a real run does" "$resign_out|1" \
+  "$(TESTCWD="$sandbox/w" _isolated 'gresign --dry-run' 2>&1)|$?"
 expect "gresign leaves a branch with a merge commit unchanged" \
   "$head_before" "$(git -C "$sandbox/w" rev-parse HEAD)"
 _fixture_git -C "$sandbox/w" reset -q --hard HEAD~1
@@ -398,3 +400,272 @@ resign_push="$(print -r -- "$resign_out" | sed -n 's/.*force-push with git //p')
     zsh -f -c "git ${resign_push:-status}" ) >>"$setup_log" 2>&1
 expect "gresign's force-push for topic/a&b, run as printed, pushes that branch and leaves topic/a alone" \
   "$(git -C "$sandbox/w" rev-parse 'topic/a&b' origin/main | paste -sd ' ')" "$(_resign_origin 'topic/a&b' topic/a)"
+
+# --dry-run folds in a clone and reports. Each branch here starts at the Branch
+# base and is unsigned.
+_resign_commit() {  # <file> <text> <git commit argument>...: commit that file with that text
+  print -r -- "$2" > "$sandbox/w/$1"
+  _fixture_git -C "$sandbox/w" add -- "$1"
+  _fixture_git -C "$sandbox/w" commit -q "${@:3}"
+}
+_resign_says() {  # <text>: how many lines of $resign_out contain it
+  print -r -- "$resign_out" | grep -cF -- "$1"
+}
+
+# A clean fold
+_fixture_git -C "$sandbox/w" checkout -q -b dry-clean "$resign_base"
+_resign_commit own.txt $'1\n2\n3' -m 'feat: own'
+_resign_commit other.txt 1 -m 'feat: other'
+_resign_commit own.txt $'1\ntwo\n3' --fixup HEAD~1
+head_before="$(git -C "$sandbox/w" rev-parse HEAD)"
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 0 when the fixup folds" 0 "$?"
+expect "gresign --dry-run leaves the branch as it is" "$head_before" \
+  "$(git -C "$sandbox/w" rev-parse HEAD)"
+expect "gresign --dry-run says how many commits a real run rewrites and signs" 1 \
+  "$(_resign_says 'would rewrite 3 commits after origin/main, fold 1 fixup and sign the 2 commits left')"
+expect "gresign --dry-run names each fixup and its target" 1 \
+  "$(print -r -- "$resign_out" | grep -cE '^  fixup! feat: own \([0-9a-f]+\) into feat: own \([0-9a-f]+\)$')"
+expect "gresign --dry-run says that the files stay the same" 1 \
+  "$(_resign_says '✅ Every fixup folds, and the files stay the same')"
+
+# A fixup that conflicts with its target, because of a commit between them
+_fixture_git -C "$sandbox/w" checkout -q -b dry-conflict "$resign_base"
+_resign_commit own.txt $'1\n2\n3' -m 'feat: own'
+_resign_commit own.txt $'1\ntwo\n3' -m 'feat: reword'
+_resign_commit own.txt $'1\nTWO\n3' --fixup HEAD~1
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when a fixup conflicts with its target" 1 "$?"
+expect "gresign --dry-run names the fixup that conflicts, its target and the files" 1 \
+  "$(print -r -- "$resign_out" | grep -cE '^🔴 gresign: fixup! feat: own \([0-9a-f]+\) does not fold into feat: own \([0-9a-f]+\): it conflicts in own\.txt$')"
+
+# An ordinary commit that conflicts after the fixups before it have folded
+_fixture_git -C "$sandbox/w" checkout -q -b dry-ordinary "$resign_base"
+_resign_commit other.txt 1 -m 'feat: other'
+_resign_commit own.txt $'1\n2\n3' -m 'feat: own'
+_resign_commit own.txt $'1\n2\n3\nx' -m 'feat: addx'
+_resign_commit own.txt $'1\n2\n3' -m 'feat: rmx'
+_resign_commit other.txt 2 --fixup HEAD~3
+_resign_commit own.txt $'1\n2\n3\ny' --fixup HEAD~3
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when an ordinary commit no longer applies" 1 "$?"
+expect "gresign --dry-run names the ordinary commit that conflicts, and the files" 1 \
+  "$(print -r -- "$resign_out" | grep -cE '^🔴 gresign: feat: addx \([0-9a-f]+\), an ordinary commit and not a fixup, does not apply .*: it conflicts in own\.txt$')"
+expect "gresign --dry-run names the fixup folded before it that touches those files, and no other" \
+  'fixup! feat: own' \
+  "$(print -r -- "$resign_out" | sed -n 's/^  Folded before it and touching those files: \(.*\) ([0-9a-f]*)$/\1/p')"
+
+# The same when the fixup touches the file under a name it got later
+_fixture_git -C "$sandbox/w" checkout -q -b dry-renamed dry-ordinary~3
+_fixture_git -C "$sandbox/w" mv own.txt new.txt
+_resign_commit new.txt $'1\n2\n3' -m 'feat: rmx and rename'
+_resign_commit new.txt $'1\n2\n3\ny' --fixup HEAD~2
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run names every fixup folded before an ordinary commit when none has the file's name" \
+  'fixup! feat: own' \
+  "$(print -r -- "$resign_out" | sed -n 's/^  Folded before it, none of them touching a file of that name: \(.*\) ([0-9a-f]*)$/\1/p')"
+
+# A fixup whose target is not after the Branch base stays a commit of its own,
+# while the other folds
+_fixture_git -C "$sandbox/w" checkout -q -b dry-no-target dry-clean
+_resign_commit other.txt 2 -m 'fixup! feat: gone'
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when a fixup has no target among the commits" 1 "$?"
+expect "gresign --dry-run names the fixup that has no target" 1 \
+  "$(print -r -- "$resign_out" | grep -cE '^🔴 gresign: fixup! feat: gone \([0-9a-f]+\) has no target .*origin/main')"
+expect "gresign --dry-run does not say that every fixup folds when one has no target" 0 \
+  "$(_resign_says 'Every fixup folds')"
+expect "gresign --dry-run says how the other fixups fold when one has no target" 1 \
+  "$(_resign_says '🔵 Every other fixup folds, and the files stay the same')"
+
+# No fixups, and --no-squash with fixups: nothing to rehearse. The options are
+# read in any order.
+_fixture_git -C "$sandbox/w" checkout -q -b dry-no-fixups dry-clean~1
+resign_out="$(_gresign_bare 'gresign -n')"
+expect "gresign --dry-run returns 0 on a branch with no fixups" 0 "$?"
+expect "gresign --dry-run says that there is nothing to fold" 1 \
+  "$(_resign_says 'It would sign 2 commits after origin/main. There are no fixups to fold.')"
+_fixture_git -C "$sandbox/w" checkout -q dry-conflict
+resign_out="$(_gresign_bare 'gresign --no-squash --dry-run')"
+expect "gresign --no-squash --dry-run returns 0, whatever a fold would do" 0 "$?"
+expect "gresign --no-squash --dry-run says how many commits it would sign" 1 \
+  "$(_resign_says 'It would sign 3 commits after origin/main.')"
+expect "gresign --dry-run --no-squash does the same" "$resign_out" \
+  "$(_gresign_bare 'gresign --dry-run --no-squash')"
+resign_out="$(_gresign_bare 'gresign HEAD~1 --no-squash -n')"
+expect "gresign --dry-run covers only the commits after a ref, given before the options too" 1 \
+  "$(_resign_says 'It would sign 1 commit after HEAD~1.')"
+expect "gresign --dry-run changes nothing with --no-squash" '' \
+  "$(_gresign_sigs origin/main..HEAD | tr -d 'N ')"
+
+# Options and arguments it does not know are refused, not taken for a ref
+resign_out="$(_gresign_bare 'gresign --dry-runs')"
+expect "gresign refuses an unknown option" 1 "$?"
+expect "gresign names the unknown option and points to its help" \
+  $'🔴 gresign: unknown option: --dry-runs\nRun \'gresign --help\' for usage.' "$resign_out"
+resign_out="$(_gresign_bare 'gresign HEAD~1 HEAD~2')"
+expect "gresign refuses a second ref" 1 "$?"
+expect "gresign names the second ref and points to its help" \
+  $'🔴 gresign: unexpected argument: HEAD~2\nRun \'gresign --help\' for usage.' "$resign_out"
+
+# Every commit signed: nothing to fold, or only a fixup that cannot
+_fixture_git -C "$sandbox/w" checkout -q -b dry-signed "$resign_base"
+_resign_commit own.txt 1 -S -m 'feat: own'
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 0 on a fully signed branch" 0 "$?"
+expect "gresign --dry-run says that a fully signed branch has nothing to sign or fold" 1 \
+  "$(_resign_says 'gresign: nothing to sign after origin/main: every commit is signed, and there are no fixups to fold')"
+_resign_commit own.txt 2 -S -m 'fixup! feat: gone'
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 on a signed fixup with no target" 1 "$?"
+expect "gresign --dry-run names a signed fixup with no target, and has nothing to sign" \
+  $'🔵 gresign: nothing to sign after origin/main: every commit is signed\n🔴 gresign: fixup! feat: gone has no target among the commits before it after origin/main, so a real run would leave it unfolded' \
+  "$(print -r -- "$resign_out" | sed -E 's/ \([0-9a-f]+\)//')"
+
+# A clean fold can still change the files: the fixup adds h, which feat: b adds
+# too and feat: c removes, so the branch ends with h and the folded one without
+_fixture_git -C "$sandbox/w" checkout -q -b dry-differs "$resign_base"
+_resign_commit own.txt 1 -m 'feat: a'
+_resign_commit h 1 -m 'feat: b'
+_fixture_git -C "$sandbox/w" rm -q h
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: c'
+_resign_commit h 1 --fixup HEAD~2
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when the files come out different" 1 "$?"
+expect "gresign --dry-run names the files that come out different" 1 \
+  "$(_resign_says '🔴 gresign: the fold goes through, but these files would not be as they are on the branch: h')"
+expect "gresign --dry-run counts the commits left without one that folding empties" 1 \
+  "$(_resign_says 'fold 1 fixup and sign the 2 commits left')"
+
+# git stops without a conflict on a fixup that undoes all of its target
+_fixture_git -C "$sandbox/w" checkout -q -b dry-undone "$resign_base"
+_resign_commit own.txt 1 -m 'feat: own\n'
+_fixture_git -C "$sandbox/w" rm -q own.txt
+_fixture_git -C "$sandbox/w" commit -q --fixup HEAD
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when a fixup undoes all of its target" 1 "$?"
+expect "gresign --dry-run says that a fixup undoes its target, with each subject as it is" 1 \
+  "$(print -r -- "$resign_out" | grep -cE '^🔴 gresign: fixup! feat: own\\n \([0-9a-f]+\) does not fold into feat: own\\n \([0-9a-f]+\): it undoes all of it, which leaves an empty commit$')"
+
+# A squash! combines the messages with no editor: the one set here fails
+_resign_fixup_branch dry-squash squash
+resign_out="$(_gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run folds a squash! commit without opening an editor" 0 "$?"
+expect "gresign --dry-run names a squash! commit and its target" 1 \
+  "$(print -r -- "$resign_out" | grep -cE '^  squash! F1 \([0-9a-f]+\) into F1 \([0-9a-f]+\)$')"
+
+# git refusing the rebase is a failure, not a clean fold
+print -r -- '#!/bin/sh
+case " $* " in
+  *" --force-rebase "*) echo "stub: no rebase" >&2; exit 1 ;;
+esac
+exec "'"${commands[git]}"'" "$@"' > "$resign_old_git/git"
+resign_out="$(PATH="$resign_old_git:$PATH" _gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when git refuses the rebase" 1 "$?"
+expect "gresign --dry-run shows why git refused the rebase" \
+  $'🔴 gresign: could not rehearse the fold, which says nothing about the commits; git says:\nstub: no rebase' \
+  "$resign_out"
+
+# Nor is git failing partway a commit that does not apply: the older files of a
+# partial clone are on its remote, where a real run would fetch them
+_fixture_git -C "$sandbox/w" config uploadpack.allowFilter true
+_fixture_git clone --filter=blob:none --branch dry-clean "file://$sandbox/w" "$sandbox/partial"
+_fixture_identity "$sandbox/partial"
+resign_out="$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+  TESTCWD="$sandbox/partial" _isolated 'gresign --dry-run HEAD~3' 2>&1)"
+expect "gresign --dry-run returns 1 in a partial clone without the files it needs" 1 "$?"
+expect "gresign --dry-run blames no commit when git fails partway" \
+  $'🔴 gresign: could not rehearse the fold, which says nothing about the commits; git says:\nerror: unable to read sha1 file of own.txt' \
+  "$(print -r -- "$resign_out" | sed -n '1,2s/ ([0-9a-f]*)$//; 1,2p')"
+
+# A clean and a conflicting fold in a linked worktree with a stash and with
+# staged, unstaged and untracked changes: no file of either worktree or of the
+# repo changes, and the clone goes away. Each runs a second time with the
+# variables that git sets for a hook, which must not send the rebase to the
+# user's repo.
+local resign_tmp="$sandbox/tmp" resign_branch resign_state
+mkdir "$resign_tmp"
+_resign_state() {  # every file of both worktrees and of the repo, by checksum
+  find "$sandbox/w" "$sandbox/linked" -type f -exec cksum {} + | sort | cksum
+}
+_fixture_git -C "$sandbox/w" checkout -q feat
+for resign_branch in dry-clean dry-conflict; do
+  _fixture_git -C "$sandbox/w" worktree add "$sandbox/linked" "$resign_branch"
+  print stashed >> "$sandbox/linked/own.txt"
+  _fixture_git -C "$sandbox/linked" stash
+  print staged >> "$sandbox/linked/own.txt"
+  _fixture_git -C "$sandbox/linked" add own.txt
+  print unstaged >> "$sandbox/linked/own.txt"
+  print untracked > "$sandbox/linked/new.txt"
+  resign_state="$(_resign_state)"
+  resign_out="$(TMPDIR="$resign_tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+    TESTCWD="$sandbox/linked" _isolated 'gresign --dry-run
+      export GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD"
+      export GIT_INDEX_FILE="$GIT_DIR/index"
+      gresign --dry-run' 2>&1)"
+  expect "gresign --dry-run folds $resign_branch in a linked worktree, also with GIT_DIR set" 2 \
+    "$(_resign_says 'dry run, nothing changed')"
+  expect "gresign --dry-run of $resign_branch leaves refs, stash, index and files as they are" \
+    "$resign_state" "$(_resign_state)"
+  expect "gresign --dry-run of $resign_branch leaves no clone behind" '' "$(ls -A -- "$resign_tmp")"
+  _fixture_git -C "$sandbox/w" worktree remove --force "$sandbox/linked"
+done
+
+# No hook runs and nothing is signed, whatever the user's own Git config says:
+# git 2.54 can also take a hook's command from there
+local resign_hook
+mkdir "$sandbox/hooks"
+for resign_hook in pre-rebase post-checkout prepare-commit-msg commit-msg post-commit post-rewrite; do
+  print -r -- '#!/bin/sh
+echo "${0##*/}" >> "'"$sandbox/ran"'"' > "$sandbox/hooks/$resign_hook"
+  chmod +x "$sandbox/hooks/$resign_hook"
+done
+_failing_stub "$sandbox/no-gpg"
+cat > "$sandbox/user.gitconfig" <<CONFIG
+[core]
+  hooksPath = $sandbox/hooks
+[commit]
+  gpgSign = true
+[gpg]
+  program = $sandbox/no-gpg
+[hook "from config"]
+  event = pre-rebase
+  event = post-checkout
+  event = post-rewrite
+  command = echo config >> "$sandbox/ran"
+CONFIG
+_fixture_git -C "$sandbox/w" checkout -q dry-clean
+GIT_CONFIG_GLOBAL="$sandbox/user.gitconfig" GIT_CONFIG_SYSTEM=/dev/null \
+  TESTCWD="$sandbox/w" _isolated 'gresign --dry-run' >>"$setup_log" 2>&1
+expect "gresign --dry-run folds when the user's config signs every commit" 0 "$?"
+expect "gresign --dry-run runs no hooks" '' "$(cat -- "$sandbox/ran" 2>/dev/null)"
+
+# Interrupted while it looks for the fixups or while it folds them, it still
+# cleans up. The stand-in git signals its whole process group, as a terminal or
+# a timeout does, and setsid keeps that group to this run.
+local resign_step resign_try
+for resign_step in 'rebase --interactive' 'rebase --force-rebase'; do
+  print -r -- '#!/bin/sh
+case "$* " in
+  "'"$resign_step"' "*) ls -A -- "'"$resign_tmp"'" > "'"$sandbox/during"'"; kill -s TERM 0; sleep 5 ;;
+esac
+exec "'"${commands[git]}"'" "$@"' > "$resign_old_git/git"
+  rm -f -- "$sandbox/during"
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TMPDIR="$resign_tmp"
+    cd -- "$sandbox/w" && PATH="$resign_old_git:$PATH" setsid --wait zsh -f -c '
+      fpath=($1 $fpath); autoload -Uz -- "$1"/*(:t); gresign --dry-run' zsh "$functions_dir"
+  ) >>"$setup_log" 2>&1
+  # The shell may be gone before its subshell has removed the clone
+  for resign_try in {1..50}; do
+    [[ -z "$(ls -A -- "$resign_tmp")" ]] && break
+    sleep 0.1
+  done
+  expect "gresign --dry-run has a temporary directory of its own during git $resign_step" 1 \
+    "$(wc -l < "$sandbox/during")"
+  expect "gresign --dry-run leaves nothing behind when git $resign_step is interrupted" '' \
+    "$(ls -A -- "$resign_tmp")"
+done
+
+expect "gresign --dry-run leaves no globals behind" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" _leak_diff 'gresign --dry-run')"

@@ -1,0 +1,30 @@
+#######################################
+# _gresign_rebase - run the rebase that folds and re-signs, for gresign and for its dry run
+#
+# The one place for the options of that rebase, so that a dry run rehearses what
+# a real run does.
+#
+# Usage:
+#   _gresign_rebase "$onto" "$squash" --gpg-sign
+#
+# Arguments:
+#   $1  The commit to rebase onto; empty rewrites the root commit too
+#   $2  1 to fold fixups into their targets, 0 to keep them as they are
+#   $3  --gpg-sign, or --no-gpg-sign for a dry run
+# Returns:
+#   The status of git rebase
+#######################################
+
+emulate -L zsh
+local onto=$1 sign=$3
+integer squash=$2
+# --force-rebase rewrites the commits even when the base has not moved, and
+# --gpg-sign signs them whatever commit.gpgsign says.
+local -a args=(--force-rebase "$sign" --autostash)
+# Before 2.44, git ignores --autosquash unless the rebase is interactive, so the
+# one that folds is: GIT_SEQUENCE_EDITOR=: below takes its todo list as it is,
+# and --empty=drop drops a commit that folding leaves empty, where an
+# interactive rebase stops by default. With --no-squash it must not be
+# interactive, since rebase.autoSquash would then fold.
+(( squash )) && args+=(--interactive --autosquash --empty=drop)
+GIT_SEQUENCE_EDITOR=: git rebase "${args[@]}" ${onto:-"--root"}

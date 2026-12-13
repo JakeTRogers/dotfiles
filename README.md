@@ -86,7 +86,7 @@ The following are only installed in Full mode:
 The installation process is handled by the `install.sh` script. It has 2 Install modes:
 
 - `./install.sh minimal` - with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
-  - curl, less, tree, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
+  - curl, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
   - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
   - On the RHEL 9 family, such as Rocky Linux 9, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`

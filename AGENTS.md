@@ -2,7 +2,7 @@
 
 ## Tools
 
-- Tool scripts read three variables that `install.sh` exports: `DOTFILES_LOCATION` (the Checkout's path), `INSTALL_MODE` (`full`, or empty for Minimal mode) and `elevate` (`sudo`, or empty when root). Set all three to run one Tool: `DOTFILES_LOCATION="$PWD" INSTALL_MODE=full elevate=sudo ./bin/dotfiles <tool>`; the getRelease Tools (bat, delta, fd, fzf, ripgrep) also need `~/.local/bin` on `PATH`, as `install.sh` sets, to find `getRelease`. `just tool <tool>` sets all of this.
+- Tool scripts read three variables that `install.sh` exports: `DOTFILES_LOCATION` (the Checkout's path), `INSTALL_MODE` (`full`, or empty for Minimal mode) and `elevate` (`sudo`, or empty when root). Set all three to run one Tool: `DOTFILES_LOCATION="$PWD" INSTALL_MODE=full elevate=sudo ./bin/dotfiles <tool>`; the getRelease Tools (bat, delta, fd, fzf, ripgrep, and just in Full mode) also need `~/.local/bin` on `PATH`, as `install.sh` sets, to find `getRelease`. `just tool <tool>` sets all of this.
 - To add a Tool: give it a line in `tools.list`, the one list of Tools that `install.sh` and `bin/dotfiles` read, whose header explains the columns, and list it in `README.md`. For a Tool that getRelease installs, that line, naming its GitHub repository, is its whole Install step.
 - Read `omz/README.md` before adding or changing an omz function, completion or alias: the `cheatsheet-audit` hook enforces its conventions.
 

@@ -13,8 +13,10 @@ set -euo pipefail
 # elsewhere into ~/.local/bin.
 readonly home_bin_dir="${HOME}/.local/bin"
 readonly install_command='install -m 755 {source} {target}'
-# where getRelease's old install.sh put getRelease, with sudo and unrecorded
-readonly old_install_path='/usr/local/bin/getRelease'
+# where getRelease installed binaries with sudo before they moved into
+# ~/.local/bin, and where its old install.sh put getRelease itself, unrecorded
+readonly old_install_dir='/usr/local/bin'
+readonly old_install_path="${old_install_dir}/getRelease"
 
 # The patterns that read getRelease's output. `getRelease version` prints
 # "getRelease 1.7.0 (linux/amd64)". The JSON comes from Go's json.Encoder with
@@ -60,8 +62,16 @@ is_recorded() {
 }
 
 # remove_old_copy removes, with $elevate, the old copy at $1 of a binary that
-# now lives in ~/.local/bin, such as one in /usr/local/bin, which needs sudo
+# now lives in ~/.local/bin, when $1 is a file directly in /usr/local/bin,
+# which needs sudo. It fails for any other path and removes nothing: the path
+# can come from getRelease's history, a file in the home directory, so whatever
+# can write there would otherwise have a file of its choice deleted as root.
 remove_old_copy() {
+  local name="${1#"${old_install_dir}/"}"
+
+  if [[ "$1" != "${old_install_dir}/"* || -z "${name}" || "${name}" == */* || "${name}" == . || "${name}" == .. ]]; then
+    return 1
+  fi
   # shellcheck disable=SC2086,SC2154  # $elevate is exported by install.sh and must word-split
   $elevate rm -f -- "$1"
 }
@@ -156,8 +166,10 @@ while IFS= read -r line; do
   if [[ "${line}" =~ ${entry_field_re} ]]; then
     entry["${BASH_REMATCH[1]}"]="${BASH_REMATCH[2]}"
   elif [[ "${line}" =~ ${entry_end_re} ]]; then
-    # remove the old copy that relocate could not remove. A path with JSON
-    # escapes is not the path on disk, so leave that one to the user.
+    # remove the old copy that relocate could not remove, when it is in
+    # /usr/local/bin. A path with JSON escapes is not the path on disk, so
+    # that one is left to the user, like an old copy anywhere else: its entry
+    # stays remove-failed, and the run prints getRelease's hint and fails.
     if [[ "${entry[status]:-}" == remove-failed && "${entry[from]:-}" != *\\* ]] &&
       remove_old_copy "${entry[from]}"; then
       entry[status]=moved

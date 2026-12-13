@@ -544,6 +544,85 @@ for mode in 755 750 705; do
     "chmod 700 '${gnupg_dir}'"
 done
 
+###
+# getRelease: the old copies it removes with $elevate
+###
+# A stand-in getRelease answers what the step asks of it. Its history records
+# the stand-in itself, so the step neither installs nor upgrades getRelease,
+# and relocate prints the report in ${work}/report.json, in the layout of
+# getRelease's own JSON.
+cat > "${bin}/getRelease" <<EOF
+#!/bin/sh
+case "\${1} \${2:-}" in
+  'version '*) echo 'getRelease 2.1.0 (linux/amd64)' ;;
+  'history list') printf '[\n  {\n    "binaries": [\n      {\n        "installPath": "%s"\n      }\n    ]\n  }\n]\n' "${bin}/getRelease" ;;
+  'history path') echo "${home}/.local/share/getRelease/history.json" ;;
+  'relocate '*) cat "${work}/report.json" ;;
+  'config set') ;;
+  *) echo "the stand-in getRelease has no answer for: \$*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "${bin}/getRelease"
+
+# relocate_report FROM... writes the report of a relocate that moved one
+# binary from each FROM into ~/.local/bin and could not remove the old copy
+relocate_report() {
+  local from separator=''
+  {
+    printf '{\n  "dryRun": false,\n  "installDir": "%s",\n  "installDirUpdated": true,\n  "binaries": [' "${home}/.local/bin"
+    for from in "$@"; do
+      printf '%s\n    {\n      "package": "example/tool",\n      "binary": "tool",\n      "from": "%s",\n' "${separator}" "${from}"
+      printf '      "to": "%s",\n      "status": "remove-failed",\n' "${home}/.local/bin/tool"
+      printf '      "error": "remove %s: permission denied",\n      "hint": "sudo rm %s"\n    }' "${from}" "${from}"
+      separator=','
+    done
+    printf '\n  ]\n}\n'
+  } > "${work}/report.json"
+}
+
+# getRelease's earlier installs put binaries in /usr/local/bin with sudo, and
+# only there does the step remove one as root
+new_home
+relocate_report /usr/local/bin/tool
+configure getRelease
+if [ "${status}" -ne 0 ]; then
+  fail "getRelease failed with an old copy in /usr/local/bin: exit status ${status}: $(cat "${work}/out")"
+elif [ "$(cat "${elevate_log}" 2> /dev/null)" != 'rm -f -- /usr/local/bin/tool' ]; then
+  fail "getRelease ran with \$elevate: $(cat "${elevate_log}" 2> /dev/null), not rm -f -- /usr/local/bin/tool"
+elif ! grep -qxF "🟢 getRelease moved example/tool: /usr/local/bin/tool -> ${home}/.local/bin/tool" "${work}/out"; then
+  fail "getRelease did not report the move out of /usr/local/bin: $(cat "${work}/out")"
+else
+  pass "getRelease removes an old copy in /usr/local/bin with \$elevate"
+fi
+
+# The path comes from getRelease's history, a file in the home directory, so
+# whatever can write there could have any file deleted as root
+for from in /etc/example /usr/local/bin/../../etc/example /usr/local/bin/sub/tool /usr/local/bin/.. \
+  /usr/local/bin/ /usr/local/bin /usr/local/binary/tool; do
+  new_home
+  relocate_report "${from}"
+  configure getRelease
+  if [ -e "${elevate_log}" ]; then
+    fail "getRelease ran with \$elevate for an old copy at ${from}: $(cat "${elevate_log}")"
+  elif [ "${status}" -eq 0 ]; then
+    fail "getRelease reported success with an old copy left at ${from}: $(cat "${work}/out")"
+  elif ! grep -qF "but could not remove the old copy; remove it yourself: sudo rm ${from}" "${work}/out" ||
+    ! grep -q '^🔴 .* old copies remain' "${work}/out"; then
+    fail "getRelease did not say how to remove the old copy at ${from}: $(cat "${work}/out")"
+  else
+    pass "getRelease leaves an old copy at ${from} to the user and fails"
+  fi
+done
+
+new_home
+relocate_report /etc/example /usr/local/bin/tool
+configure getRelease
+if [ "$(cat "${elevate_log}" 2> /dev/null)" = 'rm -f -- /usr/local/bin/tool' ] && [ "${status}" -ne 0 ]; then
+  pass 'getRelease removes only the old copy in /usr/local/bin of two, and fails'
+else
+  fail "getRelease with two old copies exited ${status} and ran with \$elevate: $(cat "${elevate_log}" 2> /dev/null)"
+fi
+
 if [ "${failures}" -ne 0 ]; then
   echo "🔴 ${failures} check(s) failed"
   exit 1

@@ -9,11 +9,12 @@
 ## Checks
 
 - `pre-commit run --all-files` runs every check, the same as the Lint workflow. It needs `zsh` installed.
+- `just lint-ci` runs them in a container like the Lint workflow's runner, which has an older zsh than a Workstation and no GPG key. It takes about two minutes. Run it before you hand over a change to a script, a hook or a test.
 - `bin/installer_test` runs `install.sh` and `bin/dotfiles` against stand-in Tools under a throwaway `HOME`, so it is safe on a Workstation. Add a check there first for a change to the Installer's arguments, the Machine choices, the reading of the Tool list or the package manager commands.
 - `bin/configure_test` runs Tools' own Configure steps under a throwaway `HOME` that already holds files, with a stand-in for `$elevate`, so it is safe on a Workstation. Add a check there first for a change to what a Configure step writes, replaces or deletes in the home directory.
 - Run the Installer only in a throwaway container or VM, e.g. `podman run --rm -it -v "$PWD:/dotfiles:Z" -w /dotfiles ubuntu:26.04`, prepared with the bootstrap step in `.github/workflows/smoke.yml`. On a Workstation it runs sudo and rewrites config in the home directory. After `./install.sh`, verify the install with `sh bin/smoke_verify`, the Minimal mode checks CI runs; after `./install.sh full`, run `sh bin/smoke_verify full` for the Full mode checks, which CI does not run. To check one Tool's Configure step, run it with `HOME` set to a temp directory instead.
 - The Workstation enforces SELinux: give every podman bind mount `:Z`, and when a script runs the container itself, wrap podman with `--security-opt label=disable`. Mount a fresh `git clone` instead of the Checkout when the image's git is older than 2.48, which rejects the Checkout's `extensions.relativeWorktrees`.
-- Git hooks inherit `GIT_DIR`, `GIT_INDEX_FILE` and similar variables, so a test that a hook runs must drop them before running git in a temp repo, or it acts on this repo instead. A bash test sources `bin/test_harness.sh` first, which does; any other runs `unset $(git rev-parse --local-env-vars)` itself.
+- Git hooks inherit `GIT_DIR`, `GIT_INDEX_FILE` and similar variables, so a test that a hook runs must drop them before running git in a temp repo, or it acts on this repo instead. A bash test sources `bin/test_harness.sh` first, which starts it again with a clean environment and no terminal; any other runs `unset $(git rev-parse --local-env-vars)` itself.
 
 ## Pins
 

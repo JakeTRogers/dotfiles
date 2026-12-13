@@ -41,7 +41,7 @@ install_packages() {
     ${elevate:-} env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update > /dev/null &&
       ${elevate:-} env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y "$@" > /dev/null
   elif cmd_exists 'microdnf'; then
-    # microdnf 3, as in RHEL 8 and 9 minimal images, has no -q
+    # microdnf 3, as in RHEL 9 and 10 minimal images, has no -q
     ${elevate:-} /usr/bin/microdnf install -y "$@" > /dev/null
   elif cmd_exists 'yum'; then
     ${elevate:-} /usr/bin/yum -q install -y "$@" > /dev/null

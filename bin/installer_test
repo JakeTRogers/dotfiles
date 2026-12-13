@@ -755,7 +755,7 @@ check_tool 'bin/dotfiles installs a Tool with no Install step of its own with yu
   $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
   '/usr/bin/yum -q install -y packaged'
 
-# microdnf 3, the only package manager in RHEL 8 and 9 minimal images, has no -q
+# microdnf 3, the only package manager in RHEL 9 and 10 minimal images, has no -q
 run_tool packaged microdnf
 check_tool 'bin/dotfiles installs a Tool with no Install step of its own with microdnf' \
   $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \

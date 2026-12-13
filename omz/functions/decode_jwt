@@ -87,7 +87,9 @@ if [[ ( "$jwt_content" == \"*\" && "$jwt_content" == *\" ) || ( "$jwt_content" =
 fi
 
 # Validate JWT format (header.payload.signature)
-if [[ ! "$jwt_content" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]; then
+# Each dot is [.], since zsh drops the backslash from an unquoted \. and the
+# bare dot it leaves matches any character.
+if [[ ! "$jwt_content" =~ ^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$ ]]; then
   pprint "🔴 decode_jwt: invalid JWT format." "$fgRed" >&2
   return 1
 fi
@@ -123,23 +125,29 @@ walk(if type == "number" or type == "string" then to_iso else . end)
 local decoded_header=$(_decode_base64_url "$header")
 local decoded_payload=$(_decode_base64_url "$payload")
 
-if [ -z "$decoded_header" ] || [ -z "$decoded_payload" ]; then
+# Declared first: `local combined_json=$(...)` would return 0 when jq fails.
+# The 🔴 line stands in for what jq prints about its own options.
+local combined_json
+if [ -z "$decoded_header" ] || [ -z "$decoded_payload" ] ||
+  ! combined_json=$(jq -n --argjson h "$decoded_header" --argjson p "$decoded_payload" '{header: $h, payload: $p}' 2>/dev/null); then
   pprint "🔴 decode_jwt: failed to decode JWT parts." "$fgRed" >&2
   return 1
 fi
 
-local combined_json=$(jq -n --argjson h "$decoded_header" --argjson p "$decoded_payload" '{header: $h, payload: $p}')
+# The function ends with the status of the pipeline that prints the result, and
+# pipe_fail makes that non-zero when jq fails but yq does not.
+setopt pipe_fail
 
+# Printed with print -r: echo would expand the JSON's own escapes, and turn the
+# \n in a claim into a real newline, which JSON does not allow in a string.
 case "$output_format" in
   raw)
-    echo "$combined_json"
+    print -r -- "$combined_json"
     ;;
   json)
-    echo "$combined_json" | jq "$date_filter"
+    print -r -- "$combined_json" | jq "$date_filter"
     ;;
   yaml)
-    echo "$combined_json" | jq "$date_filter" | yq -P
+    print -r -- "$combined_json" | jq "$date_filter" | yq -P
     ;;
 esac
-
-return 0

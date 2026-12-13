@@ -208,8 +208,8 @@ Run `bin/cheatsheet_audit` to confirm steps 2 and 4 are satisfied; pre-commit ru
 
 A function that needs a program Minimal mode doesn't install checks for it first with
 `_require <command>... || return 1`. For the first command missing, `_require` prints
-`🔴 <command> is required, but not found.` and returns 1, so the function fails with that
-message rather than a bare command-not-found.
+`🔴 <function>: <command> is required, but not found.` and returns 1, so the function fails
+with that message rather than a bare command-not-found.
 
 ## Function Conventions
 
@@ -241,3 +241,42 @@ affect.
 - **Split what `_push_target` prints on the space, with `(s: :)`.** Git allows `&`, `;`, `|`
   and quotes in a branch name, and `(z)` splits there as the shell would: `feat/a&b` came
   back as `feat/a`, and `gpushstack` pushed it over that branch.
+
+### Status lines
+
+A line that reports what a function did or is about to do is a status line,
+`pprint "<marker> <text>" "<colour>"`, with one space after the marker. Help text, prompts,
+headings and continuation lines carry no marker. `bin/zsh_function_test` checks the marker,
+the space, the stream, the name, the line after an unknown option or argument and that no
+usage line stands in for a 🔴 line; which marker fits a message is left to review.
+
+| Marker | Colour      | Meaning                                                          |
+| ------ | ----------- | ---------------------------------------------------------------- |
+| 🔴     | `$fgRed`    | Failure, on stderr                                               |
+| ⚠️     | `$fgYellow` | Warning: something is wrong or risky, but the function goes on   |
+| ✅     | `$fgGreen`  | Success                                                          |
+| 🔵     | `$fgBlue`   | Information, including the command about to run                  |
+| 🔄     | `$fgBlue`   | A step that takes a while, starting                              |
+| ⏭️     | `$fgYellow` | A step left out that is not a failure, such as a missing program |
+
+📦, 📝, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
+installed (`install_it`, `install_kubectl`), 📝 and 🤖 for `ccm`'s steps, 🗑️ for a tag
+deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`). Bare ⚠,
+without the variation selector that makes ⚠️, is not a status marker: it flags a sharp edge
+at the start of a docstring summary, an alias comment or a cheatsheet entry, which `cheat`
+highlights, and in the help that explains that edge.
+
+- **A 🔴 line goes to stderr and starts with the function's name**, as
+  `🔴 <function>: <text>` or `🔴 <function> <subcommand>: <text>`. Functions call one
+  another, as `czbnt` calls `git_delete_head_semver_tags`, and the name says which one
+  failed. A helper names the function that called it, the first in `$funcstack` that is not
+  a helper: `local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}`. A line indented under a
+  list, such as `gitrebaseall`'s indented `🔴 Failed on <branch>`, needs no name.
+- **A declined prompt or a cancelled picker** is a ⏭️ line, such as `⏭️ Aborted.`, not a
+  ⚠️ one: nothing is wrong. A function may also end without a line, as `cdr` does.
+- **An unknown option or argument** is a 🔴 line, such as `🔴 sysup: unknown step: pins`,
+  followed by `pprint "Run '<function> --help' for usage." "$fgYellow" >&2`. The usage line
+  belongs to the help: printed on its own, it does not say what was wrong.
+- **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
+  says, rather than with a 🔴 line of the function's own. `cdr`, which takes either `fd` or
+  `fdfind`, is the exception.

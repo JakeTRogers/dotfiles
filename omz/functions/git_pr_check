@@ -22,12 +22,12 @@ for dir in "${1:-.}"/*(/N); do
   # keep a .git *file*, and bare repos have neither. Only the top of a
   # repository counts, not the directories inside one.
   if ! _is_git_repo_top "$dir"; then
-    pprint "➖ $dir, not a git repo"
+    pprint "⏭️ $dir, not a git repo" "$fgYellow"
     continue
   fi
 
   if ! git -C "$dir" remote -v | grep -iq github; then
-    pprint "⚠️  ${dir}, not using GitHub" "$fgYellow"
+    pprint "⏭️ ${dir}, not using GitHub" "$fgYellow"
     continue
   fi
 

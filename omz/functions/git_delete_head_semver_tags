@@ -15,7 +15,7 @@ EOF
 fi
 
 if ! git rev-parse --git-dir &>/dev/null; then
-  pprint "🔴 not a git repository" "$fgRed" >&2
+  pprint "🔴 git_delete_head_semver_tags: not a git repository" "$fgRed" >&2
   return 1
 fi
 
@@ -30,6 +30,6 @@ fi
 
 local tag
 for tag in "${tags[@]}"; do
-  pprint "🗑️  Deleting tag $tag from HEAD" "$fgYellow"
+  pprint "🗑️ Deleting tag $tag from HEAD" "$fgYellow"
   git tag -d "$tag"
 done

@@ -29,6 +29,14 @@ expect "gcfuh -a leaves no globals behind" '' \
 expect "gcfuh commit-first mode leaves no globals behind" '' \
   "$(TESTCWD="$sandbox/w" _leak_diff "$gcfuh_stubs; gcfuh")"
 
+# Cancelling one file's picker ends the run, and b.txt, which its only commit
+# claimed without a picker, is not committed either. stdin answers y, so a run
+# that went on to the confirmation would commit it.
+expect "gcfuh FILE says a cancelled picker made no fixup commits, and makes none" \
+  "⏭️ Selection cancelled. No fixup commits were created."$'\n'"$c3" \
+  "$(TESTCWD="$sandbox/w" _isolated "$gcfuh_stubs; gcfuh b.txt a.txt <<< y" 2>&1 | tail -n 1
+     git -C "$sandbox/w" rev-parse --short HEAD)"
+
 # Diff previews go through delta when it is installed. fzf runs a preview in
 # its own shell, so the stub keeps each --preview gcfuh hands it, answers the
 # single-select pickers with their top line and cancels the file picker; the

@@ -61,7 +61,7 @@ EOF
     --audit) mode=audit ;;
     -*)
       pprint "🔴 cheat: unknown option: $1" "$fgRed" >&2
-      cheat --help >&2
+      pprint "Run 'cheat --help' for usage." "$fgYellow" >&2
       return 1
       ;;
     *) term="$1" ;;

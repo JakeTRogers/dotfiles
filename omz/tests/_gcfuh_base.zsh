@@ -20,3 +20,15 @@ expect "_gcfuh_base stops at the newest tag on the default branch" \
 _fixture_git -C "$w" branch -m topic
 expect "_gcfuh_base includes the root when no default branch is discoverable" \
   ' ' "$(_gcfuh_base_in "$w")"
+
+# A ref given explicitly is checked, and the failure names the function that
+# asked for the Rewrite boundary, not the helper
+expect "_gcfuh_base names its caller when the ref is not a commit" \
+  $'🔴 gresign: not a commit: no-such-ref\nrc=1' \
+  "$(TESTCWD="$w" _isolated 'gresign no-such-ref; print -r -- "rc=$?"' 2>&1)"
+# side: a commit off HEAD~1, which HEAD does not descend from
+_fixture_git -C "$w" update-ref refs/heads/side \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$w" commit-tree -p HEAD~1 -m S 'HEAD~1^{tree}')"
+expect "_gcfuh_base names its caller when HEAD does not descend from the ref" \
+  $'🔴 gresign: side is not an ancestor of HEAD\nrc=1' \
+  "$(TESTCWD="$w" _isolated 'gresign side; print -r -- "rc=$?"' 2>&1)"

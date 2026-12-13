@@ -37,6 +37,8 @@ zparseopts -D -E -source:=opt_source -binds:=opt_binds -query:=opt_query \
 local source="${opt_source[2]}"
 local binds="${opt_binds[2]}"
 local query="${opt_query[2]}"
+# The function a failure is reported for: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 
 # The listing is needed twice: as an array to run, and as a string to embed in
 # the reload() bindings, where fzf re-executes it through a shell.
@@ -59,7 +61,7 @@ case "$source" in
     label='🐳 Images'
     ;;
   *)
-    pprint "🔴 _fp_pick: unknown --source: ${source:-(missing)}" "$fgRed" >&2
+    pprint "🔴 $caller: unknown --source: ${source:-(missing)}" "$fgRed" >&2
     return 1
     ;;
 esac
@@ -100,7 +102,7 @@ for bind in ${(s:,:)binds}; do
       header_parts+=('CTRL-D (force remove)')
       ;;
     *)
-      pprint "🔴 _fp_pick: unknown bind: $bind" "$fgRed" >&2
+      pprint "🔴 $caller: unknown bind: $bind" "$fgRed" >&2
       return 1
       ;;
   esac

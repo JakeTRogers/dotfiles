@@ -89,13 +89,13 @@ done
 
 # Check if a certificate file was provided
 if [ -z "$target" ]; then
-  pprint "🔴 a url, domain, or certificate file must be provided." "$fgRed" >&2
+  pprint "🔴 decode_cert: a url, domain, or certificate file must be provided." "$fgRed" >&2
   return 1
 fi
 
 # Determine if the input is a url, file, or domain
 if [[ "$target" =~ ftp://.* ]] || [[ "$target" =~ http://.* ]]; then
-  pprint "🔴 HTTP and FTP do not use certs and are not supported." "$fgRed" "$txBold" >&2
+  pprint "🔴 decode_cert: HTTP and FTP do not use certs and are not supported." "$fgRed" "$txBold" >&2
   return 1
 elif [[ "$target" =~ ftps://.* ]] || [[ "$target" =~ https://.* ]]; then
   target_type="url"
@@ -113,14 +113,14 @@ case "$target_type" in
     target=$(sed -E 's/(https:\/\/|ftps:\/\/)//;s/\/.*//' <<< "$target")
     # validate the domain name is resolvable
     if ! getent hosts "${target%%:*}" &>/dev/null; then
-      pprint "🔴 $target is not resolvable" "$fgRed" >&2
+      pprint "🔴 decode_cert: $target is not resolvable" "$fgRed" >&2
       return 1
     fi
     ;;
   file)
     # -r instead of -f so process substitution pipes (/dev/fd/N) are accepted
     if [ ! -r "$target" ]; then
-      pprint "🔴 file not found or not readable: $target" "$fgRed" >&2
+      pprint "🔴 decode_cert: file not found or not readable: $target" "$fgRed" >&2
       return 1
     fi
     ;;

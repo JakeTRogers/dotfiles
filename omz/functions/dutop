@@ -14,10 +14,9 @@
 
 emulate -L zsh
 
-local usage="Usage: dutop [<directory>]"
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
-$usage
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: dutop [<directory>]
 Show the 50 largest files and directories directly in a directory, the current one by default, in MB, largest first. The first line is usually the directory's own total.
 
 du runs with sudo unless the shell is root, so it reads directories you cannot.
@@ -38,7 +37,7 @@ while (( $# )); do
     -h|--help) dutop --help; return 0 ;;
     -?*)
       pprint "🔴 dutop: unknown option: $1" "$fgRed" >&2
-      pprint "$usage" "$fgRed" >&2
+      pprint "Run 'dutop --help' for usage." "$fgYellow" >&2
       return 1
       ;;
     *) dirs+=("$1") ;;
@@ -46,7 +45,8 @@ while (( $# )); do
   shift
 done
 if (( ${#dirs} > 1 )); then
-  pprint "$usage" "$fgRed" >&2
+  pprint "🔴 dutop: unexpected argument: ${dirs[2]}" "$fgRed" >&2
+  pprint "Run 'dutop --help' for usage." "$fgYellow" >&2
   return 1
 fi
 

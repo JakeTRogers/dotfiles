@@ -11,7 +11,7 @@ echo \"\${0##*/}\" >> $k8_log" > "$k8_bin/kubectl"
 cp "$k8_bin/kubectl" "$k8_bin/jq"
 chmod +x "$k8_bin/kubectl" "$k8_bin/jq"
 expect "k8 says column is required, and fails before it calls kubectl" \
-  $'🔴 column is required, but not found.\nrc=1\ncalled: ' \
+  $'🔴 k8: column is required, but not found.\nrc=1\ncalled: ' \
   "$(PATH="$k8_bin" _isolated 'k8 flapping; print -r -- "rc=$?"' 2>&1
      print -r -- "called: $(cat "$k8_log" 2>/dev/null)")"
 # The other three print what kubectl prints, so they run without it

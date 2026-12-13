@@ -17,14 +17,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     -m|--model)
       if [[ $# -lt 2 ]]; then
-        pprint "🔴 $1 requires a model argument." "$fgRed" >&2
+        pprint "🔴 ccm: $1 requires a model argument." "$fgRed" >&2
         return 1
       fi
       model="$2"
       shift 2
       ;;
     --model=)
-      pprint "🔴 --model requires a non-empty value." "$fgRed" >&2
+      pprint "🔴 ccm: --model requires a non-empty value." "$fgRed" >&2
       return 1
       ;;
     --model=?*)
@@ -33,7 +33,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     -r|--reasoning-effort)
       if [[ $# -lt 2 ]]; then
-        pprint "🔴 $1 requires a reasoning effort argument." "$fgRed" >&2
+        pprint "🔴 ccm: $1 requires a reasoning effort argument." "$fgRed" >&2
         return 1
       fi
       reasoning_effort="$2"
@@ -52,19 +52,21 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     *)
-      pprint "🔴 unknown argument: $1" "$fgRed" >&2
+      pprint "🔴 ccm: unknown argument: $1" "$fgRed" >&2
+      pprint "Run 'ccm --help' for usage." "$fgYellow" >&2
       return 1
       ;;
   esac
 done
 
 if [[ $# -gt 0 ]]; then
-  pprint "🔴 unexpected argument: $1" "$fgRed" >&2
+  pprint "🔴 ccm: unexpected argument: $1" "$fgRed" >&2
+  pprint "Run 'ccm --help' for usage." "$fgYellow" >&2
   return 1
 fi
 
 if [[ -z "${model//[[:space:]]/}" ]]; then
-  pprint "🔴 --model requires a non-empty value." "$fgRed" >&2
+  pprint "🔴 ccm: --model requires a non-empty value." "$fgRed" >&2
   return 1
 fi
 
@@ -100,12 +102,12 @@ fi
 _require copilot || return 1
 
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  pprint "🔴 not inside a Git repository." "$fgRed" >&2
+  pprint "🔴 ccm: not inside a Git repository." "$fgRed" >&2
   return 1
 fi
 
 if git diff --cached --quiet; then
-  pprint "🔴 no staged changes." "$fgRed" >&2
+  pprint "🔴 ccm: no staged changes." "$fgRed" >&2
   return 1
 fi
 
@@ -121,7 +123,7 @@ local commit_status=0
 local -a copilot_args=()
 
 repo_root="$(git rev-parse --show-toplevel)" || {
-  pprint "🔴 failed to determine the repository root." "$fgRed" >&2
+  pprint "🔴 ccm: failed to determine the repository root." "$fgRed" >&2
   return 1
 }
 
@@ -150,7 +152,7 @@ if ! context="$(
   printf '=== STAGED DIFF ===\n'
   git diff --cached
 )"; then
-  pprint "🔴 failed to collect staged context." "$fgRed" >&2
+  pprint "🔴 ccm: failed to collect staged context." "$fgRed" >&2
   return 1
 fi
 
@@ -182,7 +184,7 @@ if [[ -n "$reasoning_effort" ]]; then
 fi
 
 if ! message="$("${copilot_args[@]}")"; then
-  pprint "🔴 Copilot failed to generate a commit message." "$fgRed" >&2
+  pprint "🔴 ccm: Copilot failed to generate a commit message." "$fgRed" >&2
   return 1
 fi
 
@@ -204,17 +206,17 @@ if [[ "$message" == NO_COMMIT_MESSAGE* ]]; then
   reason="${${message%%$'\n'*}#NO_COMMIT_MESSAGE}"
   reason="${reason#:}"
   reason="${reason#"${reason%%[![:space:]]*}"}"
-  pprint "🔴 Copilot did not draft a commit message: ${reason:-no reason given}" "$fgRed" >&2
+  pprint "🔴 ccm: Copilot did not draft a commit message: ${reason:-no reason given}" "$fgRed" >&2
   return 1
 fi
 
 if [[ -z "$message" || "$message" == \`\`\`* ]]; then
-  pprint "🔴 Copilot did not return a usable commit message." "$fgRed" >&2
+  pprint "🔴 ccm: Copilot did not return a usable commit message." "$fgRed" >&2
   return 1
 fi
 
 msg_file="$(mktemp "${TMPDIR:-/tmp}/copilot-commit-msg.XXXXXX")" || {
-  pprint "🔴 failed to create a temporary commit message file." "$fgRed" >&2
+  pprint "🔴 ccm: failed to create a temporary commit message file." "$fgRed" >&2
   return 1
 }
 
@@ -230,7 +232,7 @@ commit_status=$?
 # a retry does not need a new, different one from Copilot
 if (( commit_status != 0 )); then
   edited_msg_file="$(git rev-parse --path-format=absolute --git-path COMMIT_EDITMSG 2>/dev/null)"
-  pprint "🔴 git commit failed; the generated message is kept in $msg_file" "$fgRed" >&2
+  pprint "🔴 ccm: git commit failed; the generated message is kept in $msg_file" "$fgRed" >&2
   pprint "Run 'git commit -S -e -F $msg_file' to retry." "$fgYellow" >&2
   pprint "If the editor opened, your edits are in ${edited_msg_file:-.git/COMMIT_EDITMSG}" "$fgYellow" >&2
   return $commit_status

@@ -53,13 +53,13 @@ for arg in "$@"; do
     -h|--help)    sysup --help; return 0 ;;
     -*)
       pprint "🔴 sysup: unknown option: $arg" "$fgRed" >&2
-      pprint "$usage" "$fgRed" >&2
+      pprint "Run 'sysup --help' for usage." "$fgYellow" >&2
       return 1
       ;;
     *)
       if (( ! ${all_steps[(Ie)$arg]} )); then
         pprint "🔴 sysup: unknown step: $arg (steps: ${all_steps[*]})" "$fgRed" >&2
-        pprint "$usage" "$fgRed" >&2
+        pprint "Run 'sysup --help' for usage." "$fgYellow" >&2
         return 1
       fi
       chosen+=("$arg")

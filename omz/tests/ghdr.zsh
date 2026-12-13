@@ -44,10 +44,12 @@ _ghdr_run() {  # _ghdr_run <GHDR_VIEW> [ghdr argument...]: its output and status
   cat -- "$ghdr_log"
 }
 
-local usage=$'Usage: ghdr <pull request>\nstatus 1'
-expect "ghdr with no argument gives a usage error without calling gh" "$usage" "$(_ghdr_run '')"
-expect "ghdr with two arguments gives a usage error without calling gh" "$usage" "$(_ghdr_run '' 41 42)"
-expect "ghdr with an empty argument gives a usage error without calling gh" "$usage" "$(_ghdr_run 'app/dependabot OPEN' '')"
+expect "ghdr with no argument says what is missing without calling gh" \
+  $'🔴 ghdr: a pull request must be provided\nRun \'ghdr --help\' for usage.\nstatus 1' "$(_ghdr_run '')"
+expect "ghdr with an empty argument says what is missing without calling gh" \
+  $'🔴 ghdr: a pull request must be provided\nRun \'ghdr --help\' for usage.\nstatus 1' "$(_ghdr_run 'app/dependabot OPEN' '')"
+expect "ghdr with two arguments gives a usage error without calling gh" \
+  $'🔴 ghdr: unexpected argument: 42\nRun \'ghdr --help\' for usage.\nstatus 1' "$(_ghdr_run 'app/dependabot OPEN' 41 42)"
 
 # A typo'd number must not post a public comment on someone else's pull request
 expect "ghdr refuses a pull request a person opened" \

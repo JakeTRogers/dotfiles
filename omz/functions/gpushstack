@@ -162,9 +162,9 @@ done
 echo
 for (( i = 1; i <= ${#stack}; i++ )); do
   [[ ${stack_action[i]} == "$up_to_date" || ${stack[i]} == "${stack_remote_branch[i]}" ]] && continue
-  pprint "⚠ ${stack[i]} goes to a differently named branch, which --force-if-includes cannot check; only --force-with-lease protects it." "$fgYellow"
+  pprint "⚠️ ${stack[i]} goes to a differently named branch, which --force-if-includes cannot check; only --force-with-lease protects it." "$fgYellow"
 done
-pprint "⚠ Counts are as of your last fetch. A push is refused if origin has moved on since." "$fgYellow"
+pprint "⚠️ Counts are as of your last fetch. A push is refused if origin has moved on since." "$fgYellow"
 echo
 
 pending=("${(@)stack_action:#$up_to_date}")
@@ -182,7 +182,7 @@ if (( ! assume_yes )); then
   printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
     return 1
   fi
   echo

@@ -27,9 +27,9 @@ mir_out="$(_mir_run "$mir" --dry-run)"
 expect "update_git_mirrors_in_subdirs lists the bare and the ordinary repository, and nothing else" \
   'mirror.git work ' "$(print -r -- "$mir_out" | grep '^  ' | awk '{print $1}' | tr '\n' ' ')"
 expect "update_git_mirrors_in_subdirs finds no repository in an ordinary repository's subdirectories" \
-  "⚠️  No git repositories found in subdirectories of $mir/work" "$(_mir_run "$mir/work" --dry-run)"
+  "⚠️ No git repositories found in subdirectories of $mir/work" "$(_mir_run "$mir/work" --dry-run)"
 expect "update_git_mirrors_in_subdirs finds no repository in a bare repository's directories" \
-  "⚠️  No git repositories found in subdirectories of $mir/mirror.git" "$(_mir_run "$mir/mirror.git" --dry-run)"
+  "⚠️ No git repositories found in subdirectories of $mir/mirror.git" "$(_mir_run "$mir/mirror.git" --dry-run)"
 _mir_run "$mir/work" --yes >/dev/null
 expect "update_git_mirrors_in_subdirs --yes pushes nothing from inside an ordinary repository" \
   'refs/heads/main refs/heads/theirs ' "$(_mir_origin_refs)"

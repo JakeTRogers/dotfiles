@@ -298,7 +298,7 @@ if (( float )); then
   (( ${versions[(Ie)$newest]} )) && newest_rev=$targets[${versions[(Ie)$newest]}]
   [[ -n $newest_rev ]] || newest_rev=$remote_tag[$prefix$newest$suffix]
   if [[ -z $newest_rev ]]; then
-    pprint "⚠ $prefix$newest$suffix is not tagged yet, so the floating tags stay where they are" "$fgYellow"
+    pprint "⚠️ $prefix$newest$suffix is not tagged yet, so the floating tags stay where they are" "$fgYellow"
   else
     parts=(${(s:.:)${newest%%-*}})
     for float_tag in $prefix$parts[1]$suffix $prefix$parts[1].$parts[2]$suffix; do
@@ -344,7 +344,7 @@ if (( ! assume_yes )); then
   printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
     return 1
   fi
   echo
@@ -356,7 +356,7 @@ for (( i = 1; i <= ${#names}; i++ )); do
     $done_action) continue ;;
     push) ;;
     *)
-      pprint "🏷️  Tagging $name on ${targets[i][1,7]}" "$fgGreen"
+      pprint "🏷️ Tagging $name on ${targets[i][1,7]}" "$fgGreen"
       git tag --force --sign -m "$name" "$name" "$targets[i]" >/dev/null || {
         pprint "🔴 git_tag_semver: could not create $name" "$fgRed" >&2
         return 1

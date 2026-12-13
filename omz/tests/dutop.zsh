@@ -43,9 +43,9 @@ expect "dutop passes a directory named like an option to du as a directory" \
   "${dutop_sudo}du -m -a --max-depth=1 -- -odd" "$(print -r -- "$dutop_out" | sed -n '/^status /,$p' | sed 1d)"
 
 expect "dutop with two directories gives a usage error without running du" \
-  $'Usage: dutop [<directory>]\nstatus 1' "$(_dutop_run "$sandbox/here" "$sandbox/there")"
+  $'🔴 dutop: unexpected argument: '"$sandbox/there"$'\nRun \'dutop --help\' for usage.\nstatus 1' "$(_dutop_run "$sandbox/here" "$sandbox/there")"
 expect "dutop with an unknown option gives a usage error without running du" \
-  $'🔴 dutop: unknown option: -x\nUsage: dutop [<directory>]\nstatus 1' "$(_dutop_run -x)"
+  $'🔴 dutop: unknown option: -x\nRun \'dutop --help\' for usage.\nstatus 1' "$(_dutop_run -x)"
 
 expect "dutop leaves no globals behind" '' \
   "$(PATH="$dutop_bin:$PATH" DUTOP_LOG="$dutop_log" _leak_diff 'dutop "$PWD"')"

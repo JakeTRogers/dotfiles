@@ -66,6 +66,7 @@ while (( $# )); do
     -h|--help) k8 --help; return 0 ;;
     -*)
       pprint "🔴 k8: unknown option: $1" "$fgRed" >&2
+      pprint "Run 'k8 --help' for usage." "$fgYellow" >&2
       return 1 ;;
     *) rest+=("$1"); shift ;;
   esac
@@ -203,7 +204,7 @@ case "$subcommand" in
 
   *)
     pprint "🔴 k8: unknown subcommand: $subcommand" "$fgRed" >&2
-    pprint "Run 'k8 --help' for the list." "$fgYellow" >&2
+    pprint "Run 'k8 --help' for usage." "$fgYellow" >&2
     return 1
     ;;
 esac

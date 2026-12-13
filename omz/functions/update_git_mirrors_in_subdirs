@@ -66,7 +66,7 @@ for dir in *(N/); do
 done
 
 if (( ${#repos} == 0 )); then
-  pprint "⚠️  No git repositories found in subdirectories of $PWD" "$fgYellow"
+  pprint "⚠️ No git repositories found in subdirectories of $PWD" "$fgYellow"
   return 0
 fi
 
@@ -75,10 +75,10 @@ pprint "These repositories will be mirrored to their origin:" "$fgCyan" "$txBold
 echo
 for dir in "${repos[@]}"; do
   remote=$(git -C "$dir" remote get-url --push origin 2>/dev/null)
-  printf '  %-30s %s\n' "$dir" "${remote:-⚠ no origin remote}"
+  printf '  %-30s %s\n' "$dir" "${remote:-⚠️ no origin remote}"
 done
 echo
-pprint "⚠ push --mirror deletes remote branches and tags you do not have locally." "$fgYellow"
+pprint "⚠️ push --mirror deletes remote branches and tags you do not have locally." "$fgYellow"
 echo
 
 if (( dry_run )); then
@@ -90,7 +90,7 @@ if (( ! assume_yes )); then
   printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
     return 1
   fi
   echo
@@ -103,7 +103,7 @@ for dir in "${repos[@]}"; do
   if git -C "$dir" fetch -p origin; then
     pprint "  ✅ Fetch completed" "$fgGreen"
   else
-    pprint "  🔴 Fetch failed" "$fgRed"
+    pprint "  🔴 Fetch failed" "$fgRed" >&2
     ((failed++))
   fi
 
@@ -111,7 +111,7 @@ for dir in "${repos[@]}"; do
   if git -C "$dir" push --mirror; then
     pprint "  ✅ Mirror push completed" "$fgGreen"
   else
-    pprint "  🔴 Mirror push failed" "$fgRed"
+    pprint "  🔴 Mirror push failed" "$fgRed" >&2
     ((failed++))
   fi
 
@@ -119,7 +119,7 @@ for dir in "${repos[@]}"; do
 done
 
 if [[ $failed -gt 0 ]]; then
-  pprint "🔴 Completed with $failed error(s)" "$fgRed"
+  pprint "🔴 update_git_mirrors_in_subdirs: completed with $failed error(s)" "$fgRed" >&2
   return 1
 else
   pprint "✅ All mirrors updated successfully" "$fgGreen"

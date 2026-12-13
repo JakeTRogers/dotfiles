@@ -21,7 +21,7 @@ expect "wd loads the plugin and runs the real wd with its arguments" \
   $'real wd: list\nreal wd: add here\nsourced' \
   "$(: > "$wd_log"; ZSH="$wd_zsh" WD_LOG="$wd_log" _isolated 'wd list; wd add here; cat -- "$WD_LOG"' 2>&1)"
 expect "wd says so and fails when the plugin is not there" \
-  $'🔴 wd needs Oh My Zsh\'s wd plugin, but '"$sandbox"$'/none/plugins/wd/wd.plugin.zsh is missing.\n1' \
+  $'🔴 wd: Oh My Zsh\'s wd plugin is needed, but '"$sandbox"$'/none/plugins/wd/wd.plugin.zsh is missing.\n1' \
   "$(ZSH="$sandbox/none" _isolated 'wd list; print -r -- $?' 2>&1)"
 expect "wd leaves no globals behind" '' \
   "$(ZSH="$wd_zsh" WD_LOG="$wd_log" _leak_diff 'wd list')"

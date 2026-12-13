@@ -17,7 +17,7 @@
 emulate -L zsh
 local plugin="${ZSH:-$HOME/.oh-my-zsh}/plugins/wd/wd.plugin.zsh"
 if [[ ! -r "$plugin" ]]; then
-  pprint "🔴 wd needs Oh My Zsh's wd plugin, but $plugin is missing." "$fgRed" >&2
+  pprint "🔴 wd: Oh My Zsh's wd plugin is needed, but $plugin is missing." "$fgRed" >&2
   return 1
 fi
 source "$plugin"

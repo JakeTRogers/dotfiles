@@ -28,7 +28,7 @@ fi
 
 # ensure the source file exists
 if [ ! -f "${source_file}" ]; then
-  pprint "🔴 ${source_file} not found" "$fgRed" "$txBold" >&2
+  pprint "🔴 install_it: ${source_file} not found" "$fgRed" "$txBold" >&2
   return 1
 fi
 
@@ -45,6 +45,6 @@ if sudo install -v -m 755 -o root -g root "${source_file}" "${target_file}"; the
   rm -vf "${source_file}"
   pprint "📦 Successfully installed: ${target_file}" "$fgGreen"
 else
-  pprint "🔴 failed to install: ${source_file}" "$fgRed" "$txBold" >&2
+  pprint "🔴 install_it: failed to install: ${source_file}" "$fgRed" "$txBold" >&2
   return 1
 fi

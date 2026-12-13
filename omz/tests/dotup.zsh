@@ -91,24 +91,24 @@ _fixture_git -C "$checkout" checkout -q -b topic
 expect "dotup on another branch runs the Installer without pulling" \
   $'status 0\ninstall.sh () at C2\nreload' "$(_dotup_run)"
 expect "dotup on another branch says the pull was left out" 1 \
-  "$(_dotup_said '⚠️ dotup: ~/dotfiles is on topic, not main, so the pull was left out')"
+  "$(_dotup_said '⏭️ dotup: ~/dotfiles is on topic, not main, so the pull was left out')"
 _fixture_git -C "$checkout" checkout -q --detach main
 expect "dotup with a detached HEAD runs the Installer without pulling" \
   $'status 0\ninstall.sh () at C2\nreload' "$(_dotup_run)"
 expect "dotup with a detached HEAD says the pull was left out" 1 \
-  "$(_dotup_said '⚠️ dotup: ~/dotfiles has a detached HEAD, so the pull was left out')"
+  "$(_dotup_said '⏭️ dotup: ~/dotfiles has a detached HEAD, so the pull was left out')"
 _fixture_git -C "$checkout" checkout -q main
 print changed >> "$checkout/omz/zshrc"
 expect "dotup with local changes runs the Installer without pulling" \
   $'status 0\ninstall.sh () at C2\nreload' "$(_dotup_run)"
 expect "dotup with local changes says the pull was left out" 1 \
-  "$(_dotup_said '⚠️ dotup: ~/dotfiles has local changes, so the pull was left out')"
+  "$(_dotup_said '⏭️ dotup: ~/dotfiles has local changes, so the pull was left out')"
 _fixture_git -C "$checkout" checkout -q -- omz/zshrc
 _fixture_git -C "$checkout" remote set-head origin -d
 expect "dotup without origin/HEAD runs the Installer without pulling" \
   $'status 0\ninstall.sh () at C2\nreload' "$(_dotup_run)"
 expect "dotup without origin/HEAD says the pull was left out" 1 \
-  "$(_dotup_said '⚠️ dotup: ~/dotfiles has no origin/HEAD to name its default branch, so the pull was left out')"
+  "$(_dotup_said '⏭️ dotup: ~/dotfiles has no origin/HEAD to name its default branch, so the pull was left out')"
 _fixture_git -C "$checkout" remote set-head origin main
 
 # An untracked file is not a local change: the pull goes ahead
@@ -150,7 +150,7 @@ expect "dotup --help shows the usage" 1 \
 # The reload itself: a shell that is not interactive, as a script's is, is
 # not replaced, since a new zsh would read the script's input as commands
 expect "the reload leaves a shell that is not interactive as it is" \
-  $'🔵 dotup: this shell is not interactive, so it was not reloaded\nstill here' \
+  $'⏭️ dotup: this shell is not interactive, so it was not reloaded\nstill here' \
   "$(HOME="$home" _isolated '_dotup_reload; print -r -- still here' 2>&1)"
 
 # The completion offers the Tools in the Checkout's Tool list after

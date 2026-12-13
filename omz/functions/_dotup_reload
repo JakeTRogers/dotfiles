@@ -18,4 +18,4 @@ if [[ -o interactive ]]; then
   pprint "🔵 dotup: reloading the shell" "$fgBlue"
   exec zsh
 fi
-pprint "🔵 dotup: this shell is not interactive, so it was not reloaded" "$fgBlue"
+pprint "⏭️ dotup: this shell is not interactive, so it was not reloaded" "$fgYellow"

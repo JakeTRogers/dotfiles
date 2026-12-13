@@ -27,7 +27,11 @@ EOF
 fi
 
 local query="$1"
-[[ -z "$query" ]] && { pprint "Usage: rgf <pattern>" "$fgRed" >&2; return 1; }
+if [[ -z "$query" ]]; then
+  pprint "🔴 rgf: a pattern must be provided" "$fgRed" >&2
+  pprint "Run 'rgf --help' for usage." "$fgYellow" >&2
+  return 1
+fi
 local file
 file=$(rg --line-number --no-heading "$query" | fzf --delimiter : --nth 1,2,3..) || return
 [[ -n "$file" ]] || return 1

@@ -22,12 +22,16 @@ _prc_run() {  # _prc_run <directory> [args]: run there with the stub gh; output 
 }
 
 expect "git_pr_check lists pull requests for the bare repository, the ordinary one and its worktree only" \
-  $'✅ ./mirror.git\ngh pr list (in mirror.git)\n➖ ./plain, not a git repo\n✅ ./work\ngh pr list (in work)\n✅ ./wt\ngh pr list (in wt)' \
+  $'✅ ./mirror.git\ngh pr list (in mirror.git)\n⏭️ ./plain, not a git repo\n✅ ./work\ngh pr list (in work)\n✅ ./wt\ngh pr list (in wt)' \
   "$(_prc_run "$prc")"
 expect "git_pr_check takes no subdirectory of an ordinary repository for a repository" \
-  $'➖ ./docs, not a git repo\n➖ ./src, not a git repo' "$(_prc_run "$prc/work")"
+  $'⏭️ ./docs, not a git repo\n⏭️ ./src, not a git repo' "$(_prc_run "$prc/work")"
 expect "git_pr_check does the same for the directory it is given" \
-  $'➖ work/docs, not a git repo\n➖ work/src, not a git repo' "$(_prc_run "$prc" work)"
+  $'⏭️ work/docs, not a git repo\n⏭️ work/src, not a git repo' "$(_prc_run "$prc" work)"
+_fixture_git init -q -b main "$sandbox/elsewhere/lab"
+_fixture_git -C "$sandbox/elsewhere/lab" remote add origin https://gitlab.com/example/lab.git
+expect "git_pr_check leaves out a repository that is not on GitHub" \
+  '⏭️ ./lab, not using GitHub' "$(_prc_run "$sandbox/elsewhere")"
 expect "git_pr_check takes no directory of a bare repository for a repository" \
   '0' "$(_prc_run "$prc/mirror.git" | grep -c -e '^gh ' -e '✅')"
 expect "git_pr_check leaves no globals behind" '' \

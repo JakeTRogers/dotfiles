@@ -87,7 +87,7 @@ if (( pull )); then
   fi
 
   if [[ -n $left_out ]]; then
-    pprint "⚠️ dotup: $checkout_display $left_out, so the pull was left out" "$fgYellow"
+    pprint "⏭️ dotup: $checkout_display $left_out, so the pull was left out" "$fgYellow"
   else
     pprint "🔵 dotup: pulling $branch in $checkout_display" "$fgBlue"
     if ! command git -C "$checkout" pull --ff-only; then

@@ -20,4 +20,4 @@ expect "decode_cert dumps the certificate file after --" $'certigo dump --json c
 expect "decode_cert dumps a file named -cert.pem after --, as a path certigo takes for no option" \
   $'certigo dump --json ./-cert.pem\nrc=0' "$(_cert_raw -- -cert.pem)"
 expect "decode_cert still refuses a call with nothing after --" \
-  $'🔴 a url, domain, or certificate file must be provided.\nrc=1' "$(_cert_raw --)"
+  $'🔴 decode_cert: a url, domain, or certificate file must be provided.\nrc=1' "$(_cert_raw --)"

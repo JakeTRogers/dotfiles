@@ -14,10 +14,10 @@
 # which every run applies. On a machine without them a bare run is Minimal
 # mode, so the command names Full mode when the last run was one.
 #
-# zshrc sources this above the Powerlevel10k instant prompt preamble, the one
-# place console output does not trip p10k's warning. Startup never waits on
-# the network, and this stays quiet on any other branch, when the fetch fails,
-# and when install.sh has recorded nothing yet.
+# zshrc sources this above the Powerlevel10k instant prompt preamble: output
+# below it is held back until the shell is ready, and makes the prompt jump.
+# Startup never waits on the network, and this stays quiet on any other
+# branch, when the fetch fails, and when install.sh has recorded nothing yet.
 
 () {
   emulate -L zsh

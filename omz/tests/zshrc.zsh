@@ -72,9 +72,28 @@ expect "zshrc tells the gpg-agent plugin what gpg-agent.conf says of ssh support
 # desktop session's, instead of starting one of its own (agent-forwarding),
 # and adds no key at shell start (lazy): checking the keys costs ssh-add and
 # ssh-keygen at every start, and adding one asks for its passphrase there.
-expect "zshrc has the ssh-agent plugin use the agent it finds and add no key at start" 'yes yes' \
+# When it does start an agent it says nothing (quiet), since it runs below the
+# instant prompt preamble.
+expect "zshrc has the ssh-agent plugin use the agent it finds, add no key at start and say nothing" \
+  'yes yes yes' \
   "$(_zshrc_signing 'zstyle -s :omz:plugins:ssh-agent agent-forwarding f
-    zstyle -s :omz:plugins:ssh-agent lazy l; print -r -- "$f $l"')"
+    zstyle -s :omz:plugins:ssh-agent lazy l; zstyle -s :omz:plugins:ssh-agent quiet q
+    print -r -- "$f $l $q"')"
+
+# Powerlevel10k's instant prompt is on, as p10k.zsh says, and zshrc sources
+# the prompt Powerlevel10k caches before the rest of it runs. The cached prompt
+# here is a fake that says when it is sourced; only the stale Checkout
+# reminder, which prints, may come before it.
+local p10k_home="$scratch/p10k-home"
+mkdir -p "$p10k_home/.oh-my-zsh" "$p10k_home/.cache"
+: > "$p10k_home/.oh-my-zsh/oh-my-zsh.sh"
+ln -s "$repo/omz/zshrc" "$p10k_home/.zshrc"
+print -r -- 'print -r -- instant prompt' > "$p10k_home/.cache/p10k-instant-prompt-${(%):-%n}.zsh"
+expect "p10k.zsh turns the instant prompt on, quietly" 'quiet' \
+  "$("${commands[zsh]}" -f -c 'source "$1"; print -r -- $POWERLEVEL9K_INSTANT_PROMPT' zsh "$repo/omz/p10k.zsh" 2>&1)"
+expect "zshrc sources the instant prompt Powerlevel10k caches" $'instant prompt\nshell done' \
+  "$( ( cd -- "$scratch" && env -i HOME="$p10k_home" USER=test TERM=xterm-256color PATH="$editor_bin/none" \
+    "${commands[zsh]}" -d -i -c 'print -r -- shell done' 2>&1 ) )"
 
 # The wd plugin runs its whole script at every shell start, so the wd
 # function loads it on first use instead (omz/tests/wd.zsh).

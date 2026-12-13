@@ -1,10 +1,12 @@
 # Remind when the Checkout this file lives in is stale. It prints, so it stays
-# above the instant prompt preamble, where Powerlevel10k allows console output.
+# above the instant prompt preamble below.
 source "${${(%):-%x}:A:h}/checkout_reminder.zsh"
 
-# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
-# Initialization code that may require console input (password prompts, [y/n]
-# confirmations, etc.) must go above this block; everything else may go below.
+# Powerlevel10k's instant prompt, which p10k.zsh turns on: the prompt it cached
+# is drawn here, before the rest of this file runs. Until the shell is ready,
+# Powerlevel10k then gives what runs below no terminal: input reads nothing,
+# so a passphrase question goes unanswered, and output is held back, then
+# shown above the prompt, which jumps down. Whatever prints or asks goes above.
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
@@ -125,6 +127,9 @@ zstyle :omz:plugins:ssh-agent lifetime 12h
 # passphrase while the shell starts. ssh adds a key when it first uses it if
 # ~/.ssh/config sets AddKeysToAgent yes; without that, run ssh-add.
 zstyle :omz:plugins:ssh-agent lazy yes
+# Start an agent, where there is none, without saying so: the plugin runs below
+# the instant prompt preamble.
+zstyle :omz:plugins:ssh-agent quiet yes
 # The plugin manages a forwarded agent or the keys in ~/.ssh. With neither, as
 # in a fresh container or a Dev container whose Host forwards no agent, it has
 # nothing to do and prints "ssh-agent plugin requires ~/.ssh directory" on

@@ -179,18 +179,15 @@ run_start() {
     env -u ZSH -u ZSH_CUSTOM HOME="${1}" CLAUDE_ENV_FILE="${env_file}" "${start}"
 }
 
-# The Bash tool's shell: the snapshot's autoload stubs, then the env file, then
-# the command. Stubs only, like the snapshot: the functions need fpath to load.
-# The colour variables an interactive zsh exports, which a commit from a terminal
-# hands to this script, are dropped, so that pprint prints plain text.
+# The Bash tool's shell: the snapshot's autoload stubs and aliases, then the env
+# file, then the command through eval, as Claude Code runs it. Stubs only, like
+# the snapshot: the functions need fpath to load.
 stub_shell() {
-  (
-    unset "${!bg@}" "${!fg@}" "${!tx@}"
-    zsh -f -c "gwtland () { builtin autoload -XUz }
+  zsh -f -c "gwtland () { builtin autoload -XUz }
 pprint () { builtin autoload -XUz }
+alias g=git gst='git status'
 source ${env_file@Q}
-${1}" 2>&1
-  )
+eval ${1@Q}" 2>&1
 }
 
 echo 'export OTHER=1' >"${env_file}"
@@ -220,6 +217,24 @@ Run 'gwtland --help' for usage." ]; then
   fail "gwtland --bogus after the env file did not fail through pprint in plain text: ${out}"
 else
   pass "pprint loads from its stub and prints plain text without colour variables"
+fi
+
+# A function named like a one-letter alias is a parse error in zsh, and a glob
+# that matches nothing stops the command. Agents write for bash, where neither is.
+if ! out="$(stub_shell 'g() { echo ran; }; g')" || [ "${out}" != ran ]; then
+  fail "a function named like a one-letter alias, after the env file: ${out}"
+else
+  pass "a command can define a function named like a one-letter alias"
+fi
+if ! out="$(stub_shell 'alias gst')" || [ "${out}" != "gst='git status'" ]; then
+  fail "a longer alias after the env file: ${out}"
+else
+  pass "the env file keeps the longer aliases"
+fi
+if ! out="$(stub_shell "echo ${work@Q}/nothing*.x")" || [ "${out}" != "${work}/nothing*.x" ]; then
+  fail "a glob that matches nothing, after the env file: ${out}"
+else
+  pass "a glob that matches nothing is passed on as it is, as in bash"
 fi
 
 # Sourcing the env file again leaves the functions directory first on fpath,

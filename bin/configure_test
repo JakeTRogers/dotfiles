@@ -6,9 +6,10 @@
 #   bin/configure_test
 #
 # Every check runs a Tool's own configure.sh with HOME in a throwaway
-# directory and a stand-in for $elevate that records each command instead of
-# running it. Needs cmp from diffutils, stat and touch from GNU coreutils, and
-# zsh, which runs the omz Configure step.
+# directory, a stand-in for $elevate that records each command instead of
+# running it, and stand-ins first on PATH for the programs that would write
+# outside HOME. Needs cmp from diffutils, stat and touch from GNU coreutils,
+# and zsh, which runs the omz Configure step.
 
 set -euo pipefail
 
@@ -34,6 +35,19 @@ echo "\$*" >> "${elevate_log}"
 EOF
 chmod +x "${work}/elevate"
 
+# stand_in COMMAND puts a COMMAND first on PATH that records its name and
+# arguments in ${command_log} and does nothing else
+bin="${work}/bin"
+command_log="${work}/command.log"
+mkdir "${bin}"
+stand_in() {
+  cat > "${bin}/${1}" <<EOF
+#!/bin/sh
+echo "${1} \$*" >> "${command_log}"
+EOF
+  chmod +x "${bin}/${1}"
+}
+
 # new_home empties HOME, as on a machine the Installer has never run on
 new_home() {
   rm -rf -- "${home}"
@@ -45,11 +59,11 @@ new_home() {
 # exit status to ${status}. A checkout set for the call is the Checkout the
 # step is told it runs from, in place of this one.
 configure() {
-  rm -f -- "${elevate_log}"
+  rm -f -- "${elevate_log}" "${command_log}"
   status=0
   (
     cd "${repo}/${1}" &&
-      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u ZSH_CUSTOM HOME="${home}" \
+      env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u ZSH_CUSTOM HOME="${home}" PATH="${bin}:${PATH}" \
         DOTFILES_LOCATION="${checkout:-${repo}}" INSTALL_MODE='' elevate="${work}/elevate" ./configure.sh
   ) > "${work}/out" 2>&1 || status=$?
 }
@@ -75,7 +89,7 @@ check_kept() {
   local name="${1}" file="${2}" warning="${3}"
   if [ "${status}" -ne 0 ]; then
     fail "${name}: exit status ${status}: $(cat "${work}/out")"
-  elif ! cmp -s "${work}/before" "${file}"; then
+  elif ! cmp -s "${work}/before" "${file}" 2> /dev/null; then
     fail "${name}: ${file} now holds $(cat "${file}" 2>&1)"
   elif ! grep '^⚠️ ' "${work}/out" | grep -qF -- "${warning}"; then
     fail "${name}: no ⚠️ line holds '${warning}': $(cat "${work}/out")"
@@ -431,6 +445,59 @@ else
   else
     fail "omz kept a dangling link into the Checkout: $(ls -l "${link_dirs[@]}")"
   fi
+fi
+
+###
+# bat: a ~/.config/bat that is already there
+###
+# The real bat reads and writes outside HOME when XDG variables say so, and
+# the link is made with ln -f, so the step runs with a stand-in bat and from a
+# stand-in Checkout
+stand_in bat
+bat_checkout="${work}/bat_checkout"
+mkdir -p "${bat_checkout}/bat/config"
+echo '--theme="ours"' > "${bat_checkout}/bat/config/config"
+bat_dir="${home}/.config/bat"
+
+# check_bat_linked NAME passes when the last Configure step exited 0, left
+# ~/.config/bat a link to the Checkout's settings, and built bat's cache
+check_bat_linked() {
+  local name="${1}"
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(readlink "${bat_dir}")" != "${bat_checkout}/bat/config" ]; then
+    fail "${name}: ~/.config/bat is not a link to the Checkout's settings: $(ls -la "${home}/.config")"
+  elif [ "$(cat "${command_log}" 2> /dev/null)" != 'bat cache --build' ]; then
+    fail "${name}: ran $(cat "${command_log}" 2> /dev/null), not bat cache --build"
+  elif [ -L "${bat_checkout}/bat/config/config" ]; then
+    fail "${name}: put a link inside the Checkout's settings"
+  else
+    pass "${name}"
+  fi
+}
+
+new_home
+checkout="${bat_checkout}" configure bat
+check_bat_linked 'bat links its settings and builds the cache on a machine with no ~/.config'
+checkout="${bat_checkout}" configure bat
+check_bat_linked 'bat keeps its link and builds the cache on a later run'
+
+# A machine where bat was used before the Installer ran. ln put the link
+# inside the directory, over a config of the user's own, and bat went on
+# without this repo's settings and theme while the step reported nothing.
+new_home
+mkdir -p "${bat_dir}/themes"
+echo '--theme="mine"' > "${bat_dir}/config"
+cp "${bat_dir}/config" "${work}/before"
+checkout="${bat_checkout}" configure bat
+check_kept 'bat leaves a ~/.config/bat directory alone and says its settings were not applied' \
+  "${bat_dir}/config" "${bat_dir} "
+if [ -L "${bat_dir}" ] || [ -L "${bat_dir}/config" ] || [ ! -d "${bat_dir}/themes" ]; then
+  fail "bat changed a ~/.config/bat directory: $(ls -la "${bat_dir}")"
+elif [ -e "${command_log}" ]; then
+  fail "bat built the cache from a ~/.config/bat directory it did not link: $(cat "${command_log}")"
+else
+  pass 'bat builds no cache from a ~/.config/bat directory it did not link'
 fi
 
 if [ "${failures}" -ne 0 ]; then

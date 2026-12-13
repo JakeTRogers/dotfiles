@@ -114,7 +114,7 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 
 > [!NOTE]
 > You should fork this repo and adjust it to your needs before running the script.
-> The Installer replaces a file that is already at a path it links, such as `~/.zshrc`, `~/.p10k.zsh`, `~/.tmux.conf`, `~/.gitignore_global` or `~/.gnupg/gpg-agent.conf`, and keeps no copy. The one exception is `~/.config/git/config`, which it leaves alone with a warning.
+> The Installer replaces a file that is already at a path it links, such as `~/.zshrc`, `~/.p10k.zsh`, `~/.tmux.conf`, `~/.gitignore_global` or `~/.gnupg/gpg-agent.conf`, and keeps no copy. The exceptions are `~/.config/git/config` and a `~/.config/bat` that is not a symlink, each of which it leaves alone with a warning; bat then runs without this repo's settings and theme until that directory is removed and the Installer runs again.
 > In the file bash reads at login, which is `~/.bash_profile` or `~/.bash_login` where one exists and `~/.profile` otherwise, it writes only the lines between `# >>> dotfiles zsh >>>` and `# <<< dotfiles zsh <<<`, which start zsh at login where the login shell could not be changed, and keeps every other line of the file.
 
 ## Git identity

@@ -18,6 +18,7 @@
 #
 # Arguments:
 #   -n, --name    Return branch name instead of commit hash
+#   -h, --help    Show help
 #
 # Globals:
 #   None
@@ -26,6 +27,21 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: git_find_branch_base [-n | --name]
+Print the Branch base of HEAD: the commit where it left the default branch.
+
+The default branch is the one origin/HEAD names, or, when origin does not say, the first of the trunk names, such as main and master, that shares history with HEAD. For each, origin's copy is tried before the local branch, which may not have been fetched in a while. With none, it prints the root commit.
+
+Options:
+  -n, --name  Print the name of the branch instead, such as origin/main or main, or an empty line when none shares history with HEAD
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 local return_name=0
 local merge_base base_branch branch default_branch
 local -a candidates

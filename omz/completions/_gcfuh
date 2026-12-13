@@ -1,23 +1,16 @@
 #compdef gcfuh
 
 # Completion for the "gcfuh" (git commit fixup helper) command.
-# Completes files with staged or unstaged changes.
+# Completes files with staged or unstaged changes, by the names gcfuh takes.
 function _gcfuh_changed_files() {
   if git rev-parse --git-dir >/dev/null 2>&1; then
-    local -a files
-    local line changed_file
+    local -a files expl
+    local changed_file old_name
 
-    while IFS= read -r line; do
-      [[ -z "$line" ]] && continue
-      changed_file="${line:3}"
-
-      # For renames, complete the destination path.
-      if [[ "$changed_file" == *" -> "* ]]; then
-        changed_file="${changed_file##* -> }"
-      fi
-
-      files+=("$changed_file")
-    done <<< "$(git status --short --untracked-files=all 2>/dev/null)"
+    # For renames, complete the new name.
+    for changed_file old_name in "${(@0)$(_gcfuh_changes --untracked-files=all)}"; do
+      [[ -n "$changed_file" ]] && files+=("$changed_file")
+    done
 
     typeset -U files
     if [[ ${#files[@]} -eq 0 ]]; then
@@ -25,7 +18,8 @@ function _gcfuh_changed_files() {
       return 1
     fi
 
-    _describe -V -t files 'changed files' files
+    # compadd, not _describe, which would end a name at its first colon
+    _wanted -V files expl 'changed files' compadd -a files
   fi
 }
 

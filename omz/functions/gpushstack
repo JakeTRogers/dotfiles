@@ -16,7 +16,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: gpushstack [--dry-run] [--yes]
 Push every local branch in the current stack, for use after they have been rewritten. One rebase moves every branch in the stack only with git rebase --update-refs, or with rebase.updateRefs turned on (it is off by default), which grias and gresign then follow.
 
@@ -120,7 +120,10 @@ tagged=(${(on)tagged})
 stack=("${(@)tagged#* }")
 
 for branch in "${stack[@]}"; do
-  if ! target=(${(z)"$(_push_target "$branch")"}); then
+  # Split on the space, which no branch, remote or ref name can hold. (z) would
+  # split as the shell parses a line, and git allows shell syntax in a branch
+  # name: feat/a&b would come back as feat/a, and be pushed over that branch.
+  if ! target=(${(s: :)"$(_push_target "$branch")"}); then
     pprint "🔴 gpushstack: $branch has no upstream and there is no remote named origin to push it to." "$fgRed" >&2
     return 1
   fi
@@ -159,9 +162,9 @@ done
 echo
 for (( i = 1; i <= ${#stack}; i++ )); do
   [[ ${stack_action[i]} == "$up_to_date" || ${stack[i]} == "${stack_remote_branch[i]}" ]] && continue
-  pprint "⚠ ${stack[i]} goes to a differently named branch, which --force-if-includes cannot check; only --force-with-lease protects it." "$fgYellow"
+  pprint "⚠️ ${stack[i]} goes to a differently named branch, which --force-if-includes cannot check; only --force-with-lease protects it." "$fgYellow"
 done
-pprint "⚠ Counts are as of your last fetch. A push is refused if origin has moved on since." "$fgYellow"
+pprint "⚠️ Counts are as of your last fetch. A push is refused if origin has moved on since." "$fgYellow"
 echo
 
 pending=("${(@)stack_action:#$up_to_date}")
@@ -179,7 +182,7 @@ if (( ! assume_yes )); then
   printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
     return 1
   fi
   echo

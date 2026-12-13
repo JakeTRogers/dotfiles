@@ -16,11 +16,32 @@ lint:
 test *files:
     zsh bin/zsh_function_test {{ files }}
 
-# Run the agents Tool's checks, which pre-commit does not run
+# Run the agents Tool's checks, which change nothing on this machine
 test-agents:
     agents/test.sh
 
-# elevate is sudo, or empty when root, as install.sh sets it.
+# Run the Configure step checks, which change nothing on this machine
+test-configure:
+    bin/configure_test
+
+# Run the plugin pin checks, which use local fixture repositories and no network
+test-pins:
+    bin/pins_test
+
+# List the plugin pins that are behind, e.g. `just pins` or `just pins --cooldown 0 nerdtree`
+pins *args:
+    bin/pins list {{ args }}
+
+# Rewrite the pin files to the newer commits, for every pin or the ones named, e.g. `just pins-move nerdtree`
+pins-move *args:
+    bin/pins move {{ args }}
+
+# Run the Installer's checks, which change nothing on this machine
+test-installer:
+    bin/installer_test
+
+# elevate is sudo, or empty when root, as install.sh sets it. Naming the Tool
+# asks for it outright, so this runs one that is an Exclusion on this machine.
 # Install and configure one Tool on this machine, e.g. `just tool bat`
 tool name:
     PATH="$HOME/.local/bin:$PATH" DOTFILES_LOCATION="$PWD" INSTALL_MODE=full elevate="$([ "$EUID" -eq 0 ] || echo sudo)" ./bin/dotfiles {{ name }}

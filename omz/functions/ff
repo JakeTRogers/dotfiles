@@ -1,7 +1,7 @@
 ################################
 # ff - Fuzzy find a file and open it in the editor
 # Arguments:
-#   None
+#   -h, --help  Show help
 # Outputs:
 #   Interactive fzf selection of files in the current directory, then opens the selected file in the default editor
 # Returns:
@@ -9,6 +9,18 @@
 ################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: ff
+Pick a file under the current directory with fzf and open it in $EDITOR (vim when it is unset).
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 local file
 file=$(fzf) || return
 [[ -n "$file" ]] || return 1

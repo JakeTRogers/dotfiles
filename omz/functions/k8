@@ -5,7 +5,7 @@
 emulate -L zsh
 
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "${COLUMNS:-$(tput cols)}" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: k8 <subcommand> [-n NAMESPACE] [--context CONTEXT]
 Read-only triage queries against a Kubernetes cluster. Everything is formatted
 as a table; nothing here modifies the cluster.
@@ -66,6 +66,7 @@ while (( $# )); do
     -h|--help) k8 --help; return 0 ;;
     -*)
       pprint "🔴 k8: unknown option: $1" "$fgRed" >&2
+      pprint "Run 'k8 --help' for usage." "$fgYellow" >&2
       return 1 ;;
     *) rest+=("$1"); shift ;;
   esac
@@ -81,6 +82,12 @@ if [[ -n "$namespace" ]]; then
 else
   scope=(--all-namespaces)
 fi
+
+# These print their table through column, which a small Debian or Ubuntu image
+# lacks. The others print what kubectl prints.
+case "$subcommand" in
+  exposed|flapping|ingress|nodes|finalizers) _require column || return 1 ;;
+esac
 
 case "$subcommand" in
   bad)
@@ -197,7 +204,7 @@ case "$subcommand" in
 
   *)
     pprint "🔴 k8: unknown subcommand: $subcommand" "$fgRed" >&2
-    pprint "Run 'k8 --help' for the list." "$fgYellow" >&2
+    pprint "Run 'k8 --help' for usage." "$fgYellow" >&2
     return 1
     ;;
 esac

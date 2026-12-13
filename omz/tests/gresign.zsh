@@ -1,4 +1,4 @@
-# gresign: sign the commits after the branch base for real, with a throwaway
+# gresign: sign the commits after the Branch base for real, with a throwaway
 # SSH key, so no key of the user's is ever touched. The fixture is a feature
 # branch of two unsigned commits on a pushed main, with one of them pushed too.
 (
@@ -28,7 +28,7 @@
 _gresign_view() {  # signature, tree and message of each commit, oldest first
   git -C "$sandbox/w" log --reverse --format='%G? %T %s|%b' "$@" | tr '\n' ' '
 }
-_gresign_subjects() {  # subjects after the branch base, oldest first
+_gresign_subjects() {  # subjects after the Branch base, oldest first
   git -C "$sandbox/w" log --reverse --format=%s "$resign_base..HEAD" | tr '\n' '|'
 }
 _gresign_sigs() {  # $@ = git log arguments; each commit's %G?, oldest first
@@ -38,9 +38,9 @@ local before resign_out resign_rc head_before
 resign_out="$(TESTCWD="$sandbox/w" _isolated 'gresign' 2>&1)"
 resign_rc=$?
 expect "gresign succeeds on a feature branch" 0 "$resign_rc"
-expect "gresign signs every commit after the branch base" 'G G' \
+expect "gresign signs every commit after the Branch base" 'G G' \
   "$(_gresign_sigs origin/main..HEAD)"
-expect "gresign leaves the branch base unsigned and in place" \
+expect "gresign leaves the Branch base unsigned and in place" \
   "$(git -C "$sandbox/w" rev-parse origin/main)" "$(git -C "$sandbox/w" rev-parse HEAD~2)"
 expect "gresign reports how many commits it signed" 1 \
   "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main$')"
@@ -214,7 +214,7 @@ expect "gresign folds the fixup into its older target" 'C2 reworded|C3|C4|C5|C6|
 expect "gresign signs from the older fixup target on" 'G G G G G G' \
   "$(_gresign_sigs "$resign_base..HEAD")"
 expect "gresign keeps uncommitted changes through the fixup probe" $'1\n2\n3\ndirty' \
-  "$(<"$sandbox/w/f")"
+  "$(cat -- "$sandbox/w/f")"
 expect "gresign's fixup probe leaves no stash behind" '' \
   "$(git -C "$sandbox/w" stash list)"
 _fixture_git -C "$sandbox/w" checkout -q -- f
@@ -304,3 +304,26 @@ _fixture_git -C "$sandbox/w" branch stack-mid
 _fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m B3
 expect "gresign leaves no globals behind when it moves a stacked branch" '' \
   "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" _leak_diff 'gresign')"
+
+# Git allows characters in a branch name that the shell reads as syntax. The
+# name must stay one word however _push_target's line is split, and the
+# force-push that gresign prints must still be one a shell reads as given:
+# topic/a&b is on origin under its own name, with no upstream set, next to
+# someone else's topic/a.
+_resign_origin() {  # the tip of each named branch on origin, or "missing", space separated
+  local b
+  for b in "$@"; do
+    print -r -- "$(git -C "$sandbox/up.git" rev-parse --verify --quiet "refs/heads/$b" || print missing)"
+  done | paste -sd ' '
+}
+_fixture_git -C "$sandbox/w" checkout -q --no-track -b 'topic/a&b' origin/main
+_fixture_git -C "$sandbox/w" -c commit.gpgsign=false commit -q --allow-empty -m AB1
+_fixture_git -C "$sandbox/w" push -q origin 'topic/a&b' origin/main:refs/heads/topic/a
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign gives the force-push for a branch named topic/a&b, quoted for the shell" 1 \
+  "$(print -r -- "$resign_out" | grep -c "origin/topic/a&b has the old commits: force-push with git push --force-with-lease origin 'topic/a&b'\$")"
+resign_push="$(print -r -- "$resign_out" | sed -n 's/.*force-push with git //p')"
+( cd -- "$sandbox/w" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+    zsh -f -c "git ${resign_push:-status}" ) >>"$setup_log" 2>&1
+expect "gresign's force-push for topic/a&b, run as printed, pushes that branch and leaves topic/a alone" \
+  "$(git -C "$sandbox/w" rev-parse 'topic/a&b' origin/main | paste -sd ' ')" "$(_resign_origin 'topic/a&b' topic/a)"

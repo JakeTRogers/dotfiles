@@ -21,5 +21,23 @@ images="$(PATH="$stub_bin:$PATH" _isolated 'get_k8s_images --kind app ns ctx' | 
 expect "get_k8s_images splits image and tag" \
   'nginx|(none) nginx|1.2 registry.io:5000/team/app|(none) registry.io:5000/team/app|v3 ' \
   "$images"
+expect "get_k8s_images with an unknown container kind gives a usage error" \
+  $'🔴 get_k8s_images: unknown container kind: side\nRun \'get_k8s_images --help\' for usage.\nrc=1' \
+  "$(PATH="$stub_bin:$PATH" _isolated 'get_k8s_images --kind app,side ns ctx; print -r -- "rc=$?"' 2>&1)"
 expect "get_k8s_images leaves no globals behind" '' \
   "$(PATH="$stub_bin:$PATH" _leak_diff 'get_k8s_images --kind app,init a-namespace a-context')"
+
+# The table goes through `column`, which a small Debian or Ubuntu image lacks.
+# $nocol_bin is a whole PATH without it: zsh and ls, which the harness needs,
+# and stubs of kubectl and jq that record being called.
+local nocol_bin="$sandbox/nocol-bin" nocol_log="$sandbox/called"
+mkdir -p "$nocol_bin"
+ln -s "${commands[zsh]}" "${commands[ls]}" "$nocol_bin/"
+print -r -- "#!/bin/sh
+echo \"\${0##*/}\" >> $nocol_log" > "$nocol_bin/kubectl"
+cp "$nocol_bin/kubectl" "$nocol_bin/jq"
+chmod +x "$nocol_bin/kubectl" "$nocol_bin/jq"
+expect "get_k8s_images says column is required, and fails before it calls kubectl" \
+  $'🔴 get_k8s_images: column is required, but not found.\nrc=1\ncalled: ' \
+  "$(PATH="$nocol_bin" _isolated 'get_k8s_images --kind app ns ctx; print -r -- "rc=$?"' 2>&1
+     print -r -- "called: $(cat "$nocol_log" 2>/dev/null)")"

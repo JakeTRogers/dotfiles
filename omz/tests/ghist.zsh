@@ -146,6 +146,9 @@ completion_out="$(TESTCWD="$ghw" _isolated "$completion_probe; _ghist" | grep '^
 expect "ghist completes HEAD through HEAD~9 when nothing is ahead" \
   $'HEAD\nHEAD~1\nHEAD~2\nHEAD~3\nHEAD~4\nHEAD~5\nHEAD~6\nHEAD~7\nHEAD~8\nHEAD~9' "$completion_out"
 expect "ghist completion does not fetch" "$ghist_cached" "$(git -C "$ghw" rev-parse origin/main)"
+# autoloaded by path: the probe's fpath change would count as a leak
+expect "ghist completion leaves no globals behind" '' \
+  "$(TESTCWD="$ghw" _leak_diff 'autoload -Uz "${fdir:h}/completions/_ghist"; _describe() { : }; _ghist')"
 
 # origin unreachable: the cached refs are used, and the notice says how old
 _ghw fetch -q origin
@@ -178,7 +181,7 @@ root_out="$(_root_ghist "$sandbox/three" no-such-ref)"
 expect "ghist does not take an unknown ref for a root commit" 0 \
   "$(print -r -- "$root_out" | grep -c R1)"
 
-# The completion offers the commits ahead of the branch base in history order:
+# The completion offers the commits ahead of the Branch base in history order:
 # here topic is two commits ahead of main
 _fixture_default_branch "$sandbox/topic"
 _fixture_git -C "$sandbox/topic/w" branch -m topic

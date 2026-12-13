@@ -8,7 +8,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: install_kubectl [version]
 Installs the specified version of kubectl, or the latest version if no version is specified.
 
@@ -27,7 +27,7 @@ case "$(uname -m)" in
   x86_64|amd64) arch="amd64" ;;
   aarch64|arm64) arch="arm64" ;;
   *)
-    pprint "🔴 unsupported architecture: $(uname -m)" "$fgRed" >&2
+    pprint "🔴 install_kubectl: unsupported architecture: $(uname -m)" "$fgRed" >&2
     return 1
     ;;
 esac
@@ -37,7 +37,7 @@ if [ -n "$1" ]; then
     if [[ "$1" =~ '^[0-9]+\.[0-9]+$' ]]; then
       version="$(curl -fsSL "https://dl.k8s.io/release/stable-${1}.txt")"
     else
-      pprint "🔴 invalid version format, please use the format X.Y" "$fgRed" >&2
+      pprint "🔴 install_kubectl: invalid version format, please use the format X.Y" "$fgRed" >&2
       return 1
     fi
 elif [ -z "$1" ]; then
@@ -45,31 +45,34 @@ elif [ -z "$1" ]; then
 fi
 
 if [[ ! "$version" =~ '^v[0-9]' ]]; then
-  pprint "🔴 failed to determine kubectl version to install" "$fgRed" >&2
+  pprint "🔴 install_kubectl: failed to determine kubectl version to install" "$fgRed" >&2
   return 1
 fi
 
 tmp_dir="$(mktemp -d)" || return 1
 if ! curl -fsSL -o "${tmp_dir}/kubectl" "https://dl.k8s.io/release/${version}/bin/linux/${arch}/kubectl"; then
-  pprint "🔴 failed to download kubectl ${version}" "$fgRed" >&2
+  pprint "🔴 install_kubectl: failed to download kubectl ${version}" "$fgRed" >&2
   rm -rf "${tmp_dir}"
   return 1
 fi
 
-# verify the download against its published sha256 before installing
+# Compare the download with its published sha256 before installing. The
+# sha256 comes from dl.k8s.io, as the binary does, so this guards only
+# against a damaged download, not a replaced one: whoever can change the
+# binary there can change the sha256 beside it.
 if ! curl -fsSL -o "${tmp_dir}/kubectl.sha256" "https://dl.k8s.io/release/${version}/bin/linux/${arch}/kubectl.sha256"; then
-  pprint "🔴 failed to download checksum for kubectl ${version}" "$fgRed" >&2
+  pprint "🔴 install_kubectl: failed to download checksum for kubectl ${version}" "$fgRed" >&2
   rm -rf "${tmp_dir}"
   return 1
 fi
 if ! echo "$(cat "${tmp_dir}/kubectl.sha256")  ${tmp_dir}/kubectl" | sha256sum --check --quiet; then
-  pprint "🔴 checksum verification failed for kubectl ${version}" "$fgRed" >&2
+  pprint "🔴 install_kubectl: checksum verification failed for kubectl ${version}" "$fgRed" >&2
   rm -rf "${tmp_dir}"
   return 1
 fi
 
 if ! sudo install -o root -g root -m 0755 "${tmp_dir}/kubectl" /usr/local/bin/kubectl; then
-  pprint "🔴 failed to install kubectl ${version}" "$fgRed" >&2
+  pprint "🔴 install_kubectl: failed to install kubectl ${version}" "$fgRed" >&2
   rm -rf "${tmp_dir}"
   return 1
 fi

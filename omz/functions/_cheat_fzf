@@ -193,12 +193,16 @@ fi
 TOGGLE
 chmod +x -- "$toggle_script"
 
+# ctrl-y copies the name, where there is a clipboard program to copy it with:
+# no Install mode installs one. The header names the key only when it is bound.
 local -a copy_bind
+local copy_hint=''
 if command -v wl-copy >/dev/null 2>&1; then
   copy_bind=(--bind "ctrl-y:execute-silent(printf '%s' {3} | wl-copy)")
 elif command -v xclip >/dev/null 2>&1; then
   copy_bind=(--bind "ctrl-y:execute-silent(printf '%s' {3} | xclip -selection clipboard)")
 fi
+(( ${#copy_bind} )) && copy_hint='ctrl-y copy  ·  '
 
 local selected
 selected="$(
@@ -210,7 +214,7 @@ selected="$(
       --border-label=' shortcuts ' \
       --border-label-pos=2 \
       --color='header:italic,label:blue' \
-      --header=$'enter insert  ·  ctrl-y copy  ·  alt-a omz aliases\nshift-↑↓ scroll preview  ·  ctrl-/ resize preview  ·  esc cancel' \
+      --header="enter insert  ·  ${copy_hint}alt-a omz aliases"$'\nshift-↑↓ scroll preview  ·  ctrl-/ resize preview  ·  esc cancel' \
       --preview="${(qq)preview_script} ${(qq)data_file} ${(qq)functions_dir} ${(qq)aliases_file} {1}" \
       --preview-window='bottom,35%,border-top,wrap' \
       --bind='ctrl-/:change-preview-window(bottom,70%,border-top|hidden|)' \

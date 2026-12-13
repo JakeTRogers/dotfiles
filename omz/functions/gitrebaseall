@@ -16,7 +16,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: gitrebaseall [--dry-run] [--yes]
 Fetch origin, rebase every local branch onto the repository's default branch, then push each one to origin with a force lease.
 
@@ -173,7 +173,7 @@ for branch in "${branches[@]}"; do
   printf '  %-30s %s\n' "$branch" "$(git log -1 --format='%h %s' "$branch" 2>/dev/null)"
 done
 echo
-pprint "⚠ Each branch is pushed with --force-with-lease --force-if-includes: origin's copy is replaced unless it holds commits this clone has not integrated." "$fgYellow"
+pprint "⚠️ Each branch is pushed with --force-with-lease --force-if-includes: origin's copy is replaced unless it holds commits this clone has not integrated." "$fgYellow"
 echo
 
 if (( dry_run )); then
@@ -185,7 +185,7 @@ if (( ! assume_yes )); then
   printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
     return 1
   fi
   echo

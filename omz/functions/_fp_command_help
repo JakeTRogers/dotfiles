@@ -113,6 +113,7 @@ case "$1" in
     ;;
   *)
     pprint "🔴 fp: unknown command: $1" "$fgRed" >&2
+    pprint "Run 'fp --help' for usage." "$fgYellow" >&2
     return 1
     ;;
 esac

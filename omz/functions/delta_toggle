@@ -15,23 +15,26 @@
 
 emulate -L zsh
 
-local usage="Usage: delta_toggle [line-numbers|side-by-side|keep-plus-minus-markers|reset]"
 case "$1" in
   -h|--help)
-    print -r -- "$usage"
+    print -r -- "Usage: delta_toggle [line-numbers|side-by-side|keep-plus-minus-markers|reset]"
     print -r -- "A view can be shortened to its start: l, s, k or r. With no argument, shows what is on."
     return 0
     ;;
 esac
-(( $# <= 1 )) || { pprint "$usage" "$fgRed" >&2; return 1; }
+if (( $# > 1 )); then
+  pprint "🔴 delta_toggle: unexpected argument: $2" "$fgRed" >&2
+  pprint "Run 'delta_toggle --help' for usage." "$fgYellow" >&2
+  return 1
+fi
 
 if (( $# )); then
   local -a views matches
   views=(line-numbers side-by-side keep-plus-minus-markers reset)
   matches=(${(M)views:#${(b)1}*})
   if [[ -z "$1" ]] || (( ${#matches} != 1 )); then
-    pprint "🔴 unknown view: $1" "$fgRed" >&2
-    pprint "$usage" "$fgRed" >&2
+    pprint "🔴 delta_toggle: unknown view: $1" "$fgRed" >&2
+    pprint "Run 'delta_toggle --help' for usage." "$fgYellow" >&2
     return 1
   fi
 
@@ -39,7 +42,7 @@ if (( $# )); then
     unset DELTA_FEATURES
   elif [[ -n "$DELTA_FEATURES" && "$DELTA_FEATURES" != +* ]]; then
     # without "+", the list replaces the config's features, colors included
-    pprint "🔴 DELTA_FEATURES has no leading +; run 'delta_toggle reset' first" "$fgRed" >&2
+    pprint "🔴 delta_toggle: DELTA_FEATURES has no leading +; run 'delta_toggle reset' first" "$fgRed" >&2
     return 1
   else
     local -a active

@@ -1733,7 +1733,11 @@
   #   - verbose: Enable instant prompt and print a warning when detecting console output during
   #              zsh initialization. Choose this if you've never tried instant prompt, haven't
   #              seen the warning, or if you are unsure what this all means.
-  typeset -g POWERLEVEL9K_INSTANT_PROMPT=off
+  #
+  # quiet, not the wizard's off: omz/zshrc sources the instant prompt near its top, and
+  # nothing below that preamble prints or reads from the terminal. Switch to verbose for a
+  # while to have Powerlevel10k name anything that does.
+  typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
 
   # Hot reload allows you to change POWERLEVEL9K options after Powerlevel10k has been initialized.
   # For example, you can type POWERLEVEL9K_BACKGROUND=red and see your prompt turn red. Hot reload

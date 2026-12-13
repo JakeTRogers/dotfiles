@@ -7,17 +7,19 @@
 # Arguments:
 #   The command names to check, in order
 # Outputs:
-#   "🔴 <command> is required, but not found." on stderr for the first one
-#   missing
+#   "🔴 <function>: <command> is required, but not found." on stderr for the
+#   first one missing, naming the first caller that is not a helper
 # Returns:
 #   0 if every command is found, 1 at the first one missing
 #######################################
 
 emulate -L zsh
 local cmd
+# The function that needs the command: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 for cmd in "$@"; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
-    pprint "🔴 $cmd is required, but not found." "$fgRed" >&2
+    pprint "🔴 $caller: $cmd is required, but not found." "$fgRed" >&2
     return 1
   fi
 done

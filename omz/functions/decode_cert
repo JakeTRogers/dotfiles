@@ -8,7 +8,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: decode_cert [--raw | --json | --yaml | --full | --short] <CERT_FILE | URL | DOMAIN>
 Decodes certificates in various levels of detail and formats using certigo, jq, and yq.
 
@@ -78,27 +78,33 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     *)
-      # If it's not recognized, try to determine if it is a url, file, or domain
-      if [[ "$1" =~ ftp://.* ]] || [[ "$1" =~ http://.* ]]; then
-        pprint "🔴 HTTP and FTP do not use certs and are not supported." "$fgRed" "$txBold" >&2
-        return 1
-      elif [[ "$1" =~ ftps://.* ]] || [[ "$1" =~ https://.* ]]; then
-        target_type="url"
-      elif [ -e "$1" ] || [[ "$1" =~  .*/.* ]]; then
-        target_type="file"
-      else
-        target_type="domain"
-      fi
       target="$1"
       shift
       ;;
   esac
 done
 
+# `--` ends the options: the argument after it is the input
+[[ -z "$target" && $# -gt 0 ]] && target="$1"
+
 # Check if a certificate file was provided
-if [ -z "$target_type" ]; then
-  pprint "🔴 a url, domain, or certificate file must be provided." "$fgRed" >&2
+if [ -z "$target" ]; then
+  pprint "🔴 decode_cert: a url, domain, or certificate file must be provided." "$fgRed" >&2
   return 1
+fi
+
+# Determine if the input is a url, file, or domain
+if [[ "$target" =~ ftp://.* ]] || [[ "$target" =~ http://.* ]]; then
+  pprint "🔴 decode_cert: HTTP and FTP do not use certs and are not supported." "$fgRed" "$txBold" >&2
+  return 1
+elif [[ "$target" =~ ftps://.* ]] || [[ "$target" =~ https://.* ]]; then
+  target_type="url"
+elif [ -e "$target" ] || [[ "$target" =~  .*/.* ]]; then
+  target_type="file"
+  # certigo would read a file name that starts with `-` as an option
+  [[ "$target" == -* ]] && target="./$target"
+else
+  target_type="domain"
 fi
 
 case "$target_type" in
@@ -107,14 +113,14 @@ case "$target_type" in
     target=$(sed -E 's/(https:\/\/|ftps:\/\/)//;s/\/.*//' <<< "$target")
     # validate the domain name is resolvable
     if ! getent hosts "${target%%:*}" &>/dev/null; then
-      pprint "🔴 $target is not resolvable" "$fgRed" >&2
+      pprint "🔴 decode_cert: $target is not resolvable" "$fgRed" >&2
       return 1
     fi
     ;;
   file)
     # -r instead of -f so process substitution pipes (/dev/fd/N) are accepted
     if [ ! -r "$target" ]; then
-      pprint "🔴 file not found or not readable: $target" "$fgRed" >&2
+      pprint "🔴 decode_cert: file not found or not readable: $target" "$fgRed" >&2
       return 1
     fi
     ;;

@@ -1,2 +1,5 @@
 # scripts source user/omz files that shellcheck cannot resolve
 disable=SC1090,SC1091
+# follow a file that a `# shellcheck source=` directive names, so the variables
+# it sets count as assigned
+external-sources=true

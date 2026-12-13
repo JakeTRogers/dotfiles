@@ -4,7 +4,7 @@
 
 emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: git_pr_check [directory]
 Check sub-directories for pull requests.
 
@@ -19,14 +19,15 @@ _require gh || return 1
 local dir
 for dir in "${1:-.}"/*(/N); do
   # Ask git rather than looking for a .git directory: worktrees and submodules
-  # keep a .git *file*, and bare repos have neither.
-  if ! git -C "$dir" rev-parse --git-dir &>/dev/null; then
-    pprint "➖ $dir, not a git repo"
+  # keep a .git *file*, and bare repos have neither. Only the top of a
+  # repository counts, not the directories inside one.
+  if ! _is_git_repo_top "$dir"; then
+    pprint "⏭️ $dir, not a git repo" "$fgYellow"
     continue
   fi
 
   if ! git -C "$dir" remote -v | grep -iq github; then
-    pprint "⚠️  ${dir}, not using GitHub" "$fgYellow"
+    pprint "⏭️ ${dir}, not using GitHub" "$fgYellow"
     continue
   fi
 

@@ -1,0 +1,922 @@
+#!/usr/bin/env bash
+# Check the Installer without changing the machine: which Tools install.sh
+# runs for each argument, what it saves as the Machine choices and applies
+# from them, which Tools it leaves out as Exclusions, and what bin/dotfiles
+# does for one Tool.
+#
+#   bin/installer_test
+#
+# Every check runs in a stand-in Checkout under a throwaway directory, with
+# HOME there too and a Tool list of stand-in Tools. install.sh is checked with
+# a bin/dotfiles that only records the Tools it is run for. bin/dotfiles is
+# checked with stand-in Tools that record their Install step and Configure
+# step, a PATH that holds only the commands a check names, and a stand-in for
+# $elevate that records each package manager command instead of running it.
+# Needs git, and cmp and diff from diffutils.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="${here%/*}"
+# shellcheck source=bin/test_harness.sh
+source "${repo}/bin/test_harness.sh"
+
+###
+# install.sh
+###
+home="${work}/home"
+state="${home}/.local/state/dotfiles/installed"
+choices="${home}/.config/dotfiles/choices"
+tool_log="${work}/tools.log"
+
+# new_checkout NAME LIST makes a stand-in Checkout with one commit and prints
+# its path. It holds this Checkout's install.sh, LIST as its Tool list, and a
+# bin/dotfiles that records each time it is run, for a Tool or for the OS
+# packages of the run, with its arguments and the Checkout and Install mode it
+# was given. Asked for the OS packages, it fails while ${packages_fail} exists.
+packages_fail="${work}/packages.fail"
+new_checkout() {
+  local checkout="${work}/${1}"
+  mkdir -p "${checkout}/bin"
+  cp "${repo}/install.sh" "${checkout}/"
+  cp "${2}" "${checkout}/tools.list"
+  cp "${repo}/bin/tool_list.sh" "${repo}/bin/machine_choices.sh" "${checkout}/bin/"
+  cat > "${checkout}/bin/dotfiles" <<EOF
+#!/usr/bin/env bash
+echo "\$* location=\${DOTFILES_LOCATION} mode=\${INSTALL_MODE}" >> "\${TOOL_LOG}"
+if [ "\${1}" = --packages ] && [ -e "${packages_fail}" ]; then
+  exit 1
+fi
+EOF
+  chmod +x "${checkout}/bin/dotfiles"
+  git init -q --template= "${checkout}"
+  git -C "${checkout}" add .
+  git -C "${checkout}" commit -q -m "${1}"
+  echo "${checkout}"
+}
+
+# new_home empties HOME, as on a machine the Installer has never run on
+new_home() {
+  rm -rf -- "${home}"
+  mkdir "${home}"
+}
+
+# write_choices LINE... gives HOME a Machine choices file that holds LINEs
+write_choices() {
+  mkdir -p "${choices%/*}"
+  printf '%s\n' "$@" > "${choices}"
+}
+
+# run_installer DIR COMMAND... runs COMMAND, an install.sh with its arguments,
+# from DIR with an empty HOME. Its output goes to ${work}/out and its exit
+# status to ${status}. A CDPATH set for the call reaches COMMAND, and a
+# config_home set for the call reaches it as XDG_CONFIG_HOME.
+run_installer() {
+  new_home
+  run_installer_again "$@"
+}
+
+# run_installer_again DIR COMMAND... does the same in HOME as it is, as a
+# later run on the same machine finds it
+run_installer_again() {
+  local dir="${1}"
+  shift
+  rm -rf -- "${tool_log}" "${work}/home.before"
+  cp -R "${home}" "${work}/home.before"
+  status=0
+  (
+    cdpath="${CDPATH:-}"
+    unset CDPATH
+    cd "${dir}" && CDPATH="${cdpath}" HOME="${home}" XDG_STATE_HOME='' XDG_CONFIG_HOME="${config_home:-}" \
+      TOOL_LOG="${tool_log}" "$@"
+  ) > "${work}/out" 2>&1 || status=$?
+}
+
+# check_run NAME CHECKOUT INSTALL_MODE RECORDED_MODE TOOL... passes when the
+# last run_installer first had bin/dotfiles install the OS packages of exactly
+# TOOLs, in one call, then ran exactly TOOLs in that order from CHECKOUT, gave
+# each INSTALL_MODE, and recorded CHECKOUT's commit with RECORDED_MODE. An
+# excluded set for the call names the Exclusions the run applied, separated by
+# spaces: the run printed one line for each of them and for no other Tool,
+# and recorded them.
+check_run() {
+  local name="${1}" checkout="${2}" install_mode="${3}" recorded_mode="${4}" tool expected lines=''
+  shift 4
+  expected="--packages${*:+ $*} location=${checkout} mode=${install_mode}"$'\n'
+  for tool in "$@"; do
+    expected+="${tool} location=${checkout} mode=${install_mode}"$'\n'
+  done
+  for tool in ${excluded:-}; do
+    lines+="⏭️ ${tool} is excluded on this machine"$'\n'
+  done
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(cat "${tool_log}" 2> /dev/null)"$'\n' != "${expected}" ]; then
+    fail "${name}: ran $(cat "${tool_log}" 2> /dev/null), not ${expected}"
+  elif [ "$(grep -F '⏭️' "${work}/out")" != "${lines%$'\n'}" ]; then
+    fail "${name}: did not name exactly the Exclusions ${excluded:-}: $(cat "${work}/out")"
+  elif [ "$(cat "${state}" 2> /dev/null)" != "commit=$(git -C "${checkout}" rev-parse HEAD)"$'\n'"mode=${recorded_mode}"$'\n'"exclude=${excluded:-}" ]; then
+    fail "${name}: recorded $(cat "${state}" 2> /dev/null)"
+  elif [ "$(tail -n 1 "${work}/out")" != '🟢 the Installer finished' ]; then
+    fail "${name}: did not report that it finished: $(cat "${work}/out")"
+  else
+    pass "${name}"
+  fi
+}
+
+# check_choices NAME LINE... passes when the Machine choices file holds
+# exactly LINEs, or with no LINE when the machine has none
+check_choices() {
+  local name="${1}"
+  shift
+  if [ "$#" -eq 0 ]; then
+    if [ -e "${choices%/*}" ]; then
+      fail "${name}: found ${choices%/*}: $(cat "${choices}" 2>&1)"
+    else
+      pass "${name}"
+    fi
+  elif ! printf '%s\n' "$@" | cmp -s - "${choices}"; then
+    fail "${name}: the Machine choices hold $(cat "${choices}" 2>&1)"
+  else
+    pass "${name}"
+  fi
+}
+
+# check_saved NAME MODE passes when the last run printed that it saved MODE,
+# Full or Minimal, and where
+check_saved() {
+  local name="${1}" line="🟢 Saved ${2} mode to the Machine choices in ${choices}"
+  if grep -qxF -- "${line}" "${work}/out"; then
+    pass "${name}"
+  else
+    fail "${name}: did not print '${line}': $(cat "${work}/out")"
+  fi
+}
+
+# check_printed NAME LINE passes when the last run printed LINE
+check_printed() {
+  if grep -qxF -- "${2}" "${work}/out"; then
+    pass "${1}"
+  else
+    fail "${1}: did not print '${2}': $(cat "${work}/out")"
+  fi
+}
+
+# check_refused NAME REASON... passes when the last run failed, printed each
+# REASON, ran no Tool and left HOME as it was
+check_refused() {
+  local name="${1}" reason
+  shift
+  if [ "${status}" -eq 0 ]; then
+    fail "${name}: exit status 0: $(cat "${work}/out")"
+    return
+  fi
+  for reason in "$@"; do
+    if ! grep -qF -- "${reason}" "${work}/out"; then
+      fail "${name}: did not print '${reason}': $(cat "${work}/out")"
+      return
+    fi
+  done
+  if [ -e "${tool_log}" ]; then
+    fail "${name}: ran $(cat "${tool_log}")"
+  elif ! diff -r "${work}/home.before" "${home}" > "${work}/home.diff" 2>&1; then
+    fail "${name}: changed HOME: $(cat "${work}/home.diff")"
+  else
+    pass "${name}"
+  fi
+}
+
+# A Full mode Tool sits between two Minimal mode ones, so a run that follows
+# the Tool list's order differs from one that runs Full mode's Tools last
+cat > "${work}/tools.list" <<'EOF'
+# a comment, then an empty line
+
+first   first-command   minimal  -  -
+second  -               full     -  first
+third   third-command   minimal  -  first
+fourth  fourth-command  full     -  second third
+EOF
+checkout="$(new_checkout checkout "${work}/tools.list")"
+
+# A machine with no Machine choices, as a new Dev container is
+run_installer "${checkout}" ./install.sh
+check_run 'install.sh with no argument runs Minimal mode' "${checkout}" '' minimal first third
+check_choices 'install.sh with no argument saves no Machine choices'
+
+run_installer "${checkout}" ./install.sh minimal
+check_run 'install.sh minimal runs Minimal mode' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal saves Minimal mode as the Machine choices' 'mode=minimal'
+check_saved 'install.sh minimal says where it saved Minimal mode' Minimal
+
+run_installer "${checkout}" ./install.sh full
+check_run 'install.sh full runs Full mode' "${checkout}" full full first second third fourth
+check_choices 'install.sh full saves Full mode as the Machine choices' 'mode=full'
+check_saved 'install.sh full says where it saved Full mode' Full
+
+# The later runs on that machine. Without Machine choices, a Re-run typed
+# without full ran Minimal mode on a Workstation.
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh with no argument runs the saved Full mode' "${checkout}" full full first second third fourth
+check_choices 'install.sh with no argument leaves the Machine choices as they were' 'mode=full'
+
+run_installer_again "${checkout}" ./install.sh minimal
+check_run 'install.sh minimal goes back from a saved Full mode' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal replaces the saved Full mode' 'mode=minimal'
+
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh with no argument runs the saved Minimal mode' "${checkout}" '' minimal first third
+
+# A machine set up before Machine choices has only the record of its last run
+new_home
+mkdir -p "${state%/*}"
+printf 'commit=%s\nmode=full\n' "$(git -C "${checkout}" rev-parse HEAD)" > "${state}"
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh takes no Install mode from the record of an earlier run' "${checkout}" '' minimal first third
+check_choices 'install.sh saves no Machine choices from the record of an earlier run'
+
+# The file is edited by hand too, and holds more than the Install mode
+new_home
+write_choices '# edited by hand' 'other=kept' 'mode=minimal' '' 'last=kept too'
+run_installer_again "${checkout}" ./install.sh full
+check_run 'install.sh full runs Full mode over other Machine choices' "${checkout}" full full first second third fourth
+check_choices 'install.sh full keeps every other line of the Machine choices' \
+  '# edited by hand' 'other=kept' 'mode=full' '' 'last=kept too'
+
+new_home
+write_choices 'other=kept'
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh runs Minimal mode when the Machine choices hold no Install mode' "${checkout}" '' minimal first third
+check_choices 'install.sh with no argument adds no Install mode to the Machine choices' 'other=kept'
+run_installer_again "${checkout}" ./install.sh full
+check_choices 'install.sh full adds the Install mode to Machine choices that hold none' 'other=kept' 'mode=full'
+
+# Of two saved Install modes the run applies the last, so saving one must
+# leave no other behind
+new_home
+write_choices 'mode=minimal' 'other=kept' 'mode=full'
+run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh applies the last of two saved Install modes' "${checkout}" full full first second third fourth
+run_installer_again "${checkout}" ./install.sh minimal
+check_choices 'install.sh minimal leaves one Install mode where two were saved' 'mode=minimal' 'other=kept'
+
+new_home
+write_choices 'other=kept' 'mode=ful'
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses an unknown saved Install mode and changes nothing' \
+  "🔴 ${choices} has the mode 'ful', which is not minimal or full"
+run_installer_again "${checkout}" ./install.sh minimal
+check_run 'install.sh minimal runs Minimal mode over an unknown saved Install mode' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal replaces an unknown saved Install mode' 'other=kept' 'mode=minimal'
+
+new_home
+write_choices 'mode='
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses an empty saved Install mode and changes nothing' \
+  "🔴 ${choices} has the mode '', which is not minimal or full"
+
+new_home
+mkdir -p "${choices}"
+run_installer_again "${checkout}" ./install.sh full
+check_refused 'install.sh refuses Machine choices it cannot read and changes nothing' \
+  "🔴 cannot read the Machine choices in ${choices}"
+
+# The Machine choices file follows XDG_CONFIG_HOME
+config_home="${home}/xdg" run_installer "${checkout}" ./install.sh full
+choices="${home}/xdg/dotfiles/choices" check_choices 'install.sh saves the Machine choices under XDG_CONFIG_HOME' 'mode=full'
+check_choices 'install.sh with XDG_CONFIG_HOME set saves none under ~/.config'
+config_home="${home}/xdg" run_installer_again "${checkout}" ./install.sh
+check_run 'install.sh applies the Machine choices under XDG_CONFIG_HOME' "${checkout}" full full first second third fourth
+
+# A first run installs the OS packages of its Tools in one package manager
+# call. When that call fails, as when the machine's repositories lack one of
+# them, the run goes on and each Tool installs its own, which names the one
+# that fails.
+touch "${packages_fail}"
+run_installer "${checkout}" ./install.sh full
+rm -f -- "${packages_fail}"
+check_run 'install.sh runs every Tool when their OS packages fail to install together' \
+  "${checkout}" full full first second third fourth
+check_printed 'install.sh says that each Tool installs its own OS package then' \
+  '⚠️ the package manager could not install the OS packages of this run together, so each Tool installs its own'
+
+###
+# Exclusions: the Tools a machine leaves out of its Install mode
+###
+# No Tool needs fourth, so a machine can exclude it whatever it has installed
+run_installer "${checkout}" ./install.sh full --exclude fourth
+excluded='fourth' check_run 'install.sh full --exclude runs Full mode without the Exclusion' "${checkout}" full full first second third
+check_choices 'install.sh full --exclude saves the Install mode and the Exclusion' 'mode=full' 'exclude=fourth'
+check_saved 'install.sh full --exclude says where it saved Full mode' Full
+check_printed 'install.sh --exclude says where it saved the Exclusions' \
+  "🟢 Saved the Exclusions to the Machine choices in ${choices}: fourth"
+
+run_installer_again "${checkout}" ./install.sh
+excluded='fourth' check_run 'install.sh with no argument applies the saved Exclusion' "${checkout}" full full first second third
+check_choices 'install.sh with no argument leaves the saved Exclusion as it was' 'mode=full' 'exclude=fourth'
+
+run_installer_again "${checkout}" ./install.sh --exclude third
+excluded='third fourth' check_run 'install.sh --exclude runs the saved Install mode without either Exclusion' "${checkout}" full full first second
+check_choices 'install.sh --exclude adds an Exclusion to the saved ones' 'mode=full' 'exclude=fourth third'
+
+run_installer_again "${checkout}" ./install.sh --include fourth --include third
+check_run 'install.sh --include runs a Tool that was an Exclusion' "${checkout}" full full first second third fourth
+check_choices 'install.sh --include removes each Exclusion it names' 'mode=full' 'exclude='
+check_printed 'install.sh --include says that it saved no Exclusions' \
+  "🟢 Saved the Exclusions to the Machine choices in ${choices}: none"
+
+# An Exclusion for a Tool outside the Install mode is saved for a later run in
+# Full mode, and has no other effect
+run_installer "${checkout}" ./install.sh minimal --exclude fourth
+check_run 'install.sh minimal --exclude of a Full mode Tool runs Minimal mode as it is' "${checkout}" '' minimal first third
+check_choices 'install.sh minimal --exclude saves the Exclusion of a Full mode Tool' 'mode=minimal' 'exclude=fourth'
+run_installer_again "${checkout}" ./install.sh full
+excluded='fourth' check_run 'install.sh full applies an Exclusion saved in Minimal mode' "${checkout}" full full first second third
+check_choices 'install.sh full keeps the saved Exclusion' 'mode=full' 'exclude=fourth'
+
+run_installer "${checkout}" ./install.sh --exclude third
+excluded='third' check_run 'install.sh --exclude alone runs Minimal mode without the Exclusion' "${checkout}" '' minimal first
+check_choices 'install.sh --exclude alone saves no Install mode' 'exclude=third'
+
+# The arguments come in any order, and each --exclude and --include applies in
+# the order given
+run_installer "${checkout}" ./install.sh --exclude fourth full --exclude third --exclude fourth --include third
+excluded='fourth' check_run 'install.sh takes the Install mode after an --exclude' "${checkout}" full full first second third
+check_choices 'install.sh saves each Exclusion once, without one that a later --include names' 'mode=full' 'exclude=fourth'
+run_installer "${checkout}" ./install.sh full --include fourth --exclude fourth
+check_choices 'install.sh saves an Exclusion that an earlier --include names' 'mode=full' 'exclude=fourth'
+run_installer "${checkout}" ./install.sh full --include fourth
+check_run 'install.sh --include of a Tool that is no Exclusion runs every Tool' "${checkout}" full full first second third fourth
+check_choices 'install.sh --include of a Tool that is no Exclusion saves none' 'mode=full' 'exclude='
+
+# The file is edited by hand too
+new_home
+write_choices '# edited by hand' 'exclude=  fourth   third fourth' 'mode=full'
+run_installer_again "${checkout}" ./install.sh
+excluded='third fourth' check_run 'install.sh applies Exclusions that were written by hand' "${checkout}" full full first second
+check_choices 'install.sh with no argument leaves Exclusions written by hand as they were' \
+  '# edited by hand' 'exclude=  fourth   third fourth' 'mode=full'
+run_installer_again "${checkout}" ./install.sh --exclude third
+check_choices 'install.sh --exclude saves each Exclusion written by hand once' '# edited by hand' 'exclude=fourth third' 'mode=full'
+
+# A name that is not in the Tool list would otherwise be an Exclusion that
+# never applies, such as a mistyped noevim on a machine that then gets neovim
+tool_names='The Tool list names: first second third fourth'
+run_installer "${checkout}" ./install.sh full --exclude fith
+check_refused 'install.sh refuses to exclude a name that is not a Tool and changes nothing' "🔴 'fith' is not a Tool. ${tool_names}"
+run_installer "${checkout}" ./install.sh full --exclude fourth --include fith
+check_refused 'install.sh refuses to include a name that is not a Tool and changes nothing' "🔴 'fith' is not a Tool. ${tool_names}"
+
+new_home
+write_choices 'mode=full' 'exclude=fourth fith'
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses a saved Exclusion that is not a Tool and changes nothing' \
+  "🔴 'fith' is not a Tool. ${tool_names}" "${choices} excludes it. Correct it there"
+run_installer_again "${checkout}" ./install.sh minimal --include fourth
+check_refused 'install.sh saves nothing over a saved Exclusion that is not a Tool' \
+  "🔴 'fith' is not a Tool. ${tool_names}" "${choices} excludes it. Correct it there"
+
+###
+# The needs of each Tool: an included Tool cannot need an Exclusion, unless
+# the Exclusion's command is already on the machine
+###
+hint='Exclude each Tool that needs an Exclusion too, or remove the Exclusion with --include'
+missing_third='🔴 fourth needs third, which is excluded on this machine, and its command third-command is not on PATH'
+
+run_installer "${checkout}" ./install.sh full --exclude third
+check_refused 'install.sh refuses to exclude a missing Tool that another needs and changes nothing' "${missing_third}" "${hint}"
+
+# The same need when the Exclusions are already saved: third and fourth
+# together are no conflict, and fourth cannot come back alone
+run_installer "${checkout}" ./install.sh full --exclude third --exclude fourth
+excluded='third fourth' check_run 'install.sh excludes a Tool together with the one that needs it' "${checkout}" full full first second
+run_installer_again "${checkout}" ./install.sh --include fourth
+check_refused 'install.sh refuses to include a Tool that needs a missing Exclusion and changes nothing' "${missing_third}" "${hint}"
+
+# ~/.local/bin is where the Tools that getRelease installs live, and it may
+# not be on PATH before the run adds it
+mkdir -p "${home}/.local/bin"
+printf '#!/bin/sh\n' > "${home}/.local/bin/third-command"
+chmod +x "${home}/.local/bin/third-command"
+run_installer_again "${checkout}" ./install.sh --include fourth
+excluded='third' check_run 'install.sh allows a need for an Exclusion whose command is on the machine' "${checkout}" full full first second fourth
+check_choices 'install.sh saves the Exclusions once the need is met' 'mode=full' 'exclude=third'
+
+new_home
+write_choices 'mode=full' 'exclude=third'
+run_installer_again "${checkout}" ./install.sh
+check_refused 'install.sh refuses saved Exclusions that leave a need unmet and changes nothing' "${missing_third}" "${hint}"
+
+# Every Tool with the unmet need is named, and only those of the Install mode:
+# second is a Full mode Tool
+first_command='which is excluded on this machine, and its command first-command is not on PATH'
+run_installer "${checkout}" ./install.sh full --exclude first
+check_refused 'install.sh names every Tool that needs a missing Exclusion' \
+  "🔴 second needs first, ${first_command}" "🔴 third needs first, ${first_command}" "${hint}"
+run_installer "${checkout}" ./install.sh --exclude first
+check_refused 'install.sh refuses an unmet need in Minimal mode and changes nothing' "🔴 third needs first, ${first_command}" "${hint}"
+if grep -qF 'second needs' "${work}/out"; then
+  fail "install.sh named a need of a Tool outside the Install mode: $(cat "${work}/out")"
+else
+  pass 'install.sh names no need of a Tool outside the Install mode'
+fi
+
+# second has no command, so nothing can show that it is on the machine. Its
+# Exclusion waits in Minimal mode, which has neither second nor fourth, and
+# then keeps the machine from going to Full mode.
+commandless='🔴 fourth needs second, which is excluded on this machine and has no command that could show it is installed'
+run_installer "${checkout}" ./install.sh full --exclude second
+check_refused 'install.sh refuses to exclude a needed Tool that has no command and changes nothing' "${commandless}" "${hint}"
+run_installer "${checkout}" ./install.sh minimal --exclude second
+check_run 'install.sh checks no need of a Tool outside the Install mode' "${checkout}" '' minimal first third
+run_installer_again "${checkout}" ./install.sh full
+check_refused 'install.sh full refuses a saved Exclusion that leaves a need unmet' "${commandless}" "${hint}"
+check_choices 'install.sh full saves no Install mode when it is refused' 'mode=minimal' 'exclude=second'
+run_installer_again "${checkout}" ./install.sh full --exclude fourth
+excluded='second fourth' check_run 'install.sh full runs once the Tool with the unmet need is excluded too' "${checkout}" full full first third
+
+# No Tool of the Checkout's own Tool list needs one outside its Install mode,
+# but a list may hold such a need: the Tool it names is not part of the run,
+# excluded or not
+cat > "${work}/outside.list" <<'EOF'
+wide    wide-command    full     -  -
+narrow  narrow-command  minimal  -  wide
+EOF
+outside="$(new_checkout outside "${work}/outside.list")"
+run_installer "${outside}" ./install.sh
+check_run 'install.sh runs a Tool that needs one outside the Install mode' "${outside}" '' minimal narrow
+run_installer "${outside}" ./install.sh --exclude wide
+check_run 'install.sh runs a Tool that needs an Exclusion outside the Install mode' "${outside}" '' minimal narrow
+run_installer_again "${outside}" ./install.sh full
+check_refused 'install.sh full refuses that Exclusion once the Install mode includes it' \
+  '🔴 narrow needs wide, which is excluded on this machine, and its command wide-command is not on PATH' "${hint}"
+
+# A need marked :full, as vim's for curl and git, holds in Full mode only
+cat > "${work}/full_need.list" <<'EOF'
+wide    wide-command    minimal  -  -
+narrow  narrow-command  minimal  -  wide:full
+EOF
+full_need="$(new_checkout full_need "${work}/full_need.list")"
+run_installer "${full_need}" ./install.sh --exclude wide
+excluded='wide' check_run 'install.sh runs a Tool in Minimal mode that needs an Exclusion only in Full mode' "${full_need}" '' minimal narrow
+run_installer_again "${full_need}" ./install.sh full
+check_refused 'install.sh full refuses an Exclusion that a Tool needs only in Full mode' \
+  '🔴 narrow needs wide, which is excluded on this machine, and its command wide-command is not on PATH' "${hint}"
+
+# A mistyped full used to run Minimal mode and record the machine as minimal
+usage='usage: ./install.sh [minimal|full] [--exclude <tool>]... [--include <tool>]...'
+run_installer "${checkout}" ./install.sh ful
+check_refused 'install.sh refuses an unknown argument and changes nothing' '🔴 unknown argument: ful' "${usage}"
+
+run_installer "${checkout}" ./install.sh full minimal
+check_refused 'install.sh refuses a second Install mode and changes nothing' '🔴 more than one Install mode: full and minimal' "${usage}"
+
+run_installer "${checkout}" ./install.sh full --exclude
+check_refused 'install.sh refuses --exclude without a Tool and changes nothing' '🔴 --exclude needs the name of a Tool' "${usage}"
+
+run_installer "${checkout}" ./install.sh full --exclude fourth --include
+check_refused 'install.sh refuses --include without a Tool and changes nothing' '🔴 --include needs the name of a Tool' "${usage}"
+
+run_installer "${checkout}" ./install.sh --exclude=fourth
+check_refused 'install.sh refuses --exclude=<tool> and changes nothing' '🔴 unknown argument: --exclude=fourth' "${usage}"
+
+# Another directory to start install.sh from: a repo with a commit and a
+# bin/dotfiles of its own, neither of which the run may use
+elsewhere="${work}/elsewhere"
+mkdir -p "${elsewhere}/bin"
+cat > "${elsewhere}/bin/dotfiles" <<'EOF'
+#!/bin/sh
+echo "${1} ran from the directory install.sh was started in" >> "${TOOL_LOG}"
+EOF
+chmod +x "${elsewhere}/bin/dotfiles"
+git init -q --template= "${elsewhere}"
+git -C "${elsewhere}" add .
+git -C "${elsewhere}" commit -q -m elsewhere
+
+run_installer "${elsewhere}" "${checkout}/install.sh" full
+check_run 'install.sh started from another directory runs its own Checkout' "${checkout}" full full first second third fourth
+
+run_installer "${elsewhere}" ../checkout/install.sh
+check_run 'install.sh started by a relative path runs its own Checkout' "${checkout}" '' minimal first third
+
+# cd looks a relative path up in CDPATH first, where another checkout waits
+mkdir -p "${work}/cdpath/checkout"
+CDPATH="${work}/cdpath" run_installer "${work}" checkout/install.sh
+check_run 'install.sh finds its Checkout whatever CDPATH holds' "${checkout}" '' minimal first third
+
+# The Tool list this Checkout tracks, read here without bin/tool_list.sh
+own="$(new_checkout own "${repo}/tools.list")"
+mapfile -t own_minimal < <(awk '!/^#/ && $3 == "minimal" { print $1 }' "${repo}/tools.list")
+mapfile -t own_full < <(awk '!/^#/ && NF { print $1 }' "${repo}/tools.list")
+run_installer "${own}" ./install.sh
+check_run "install.sh runs the Minimal mode Tools of the Checkout's own Tool list" "${own}" '' minimal "${own_minimal[@]}"
+run_installer "${own}" ./install.sh full
+check_run "install.sh full runs every Tool of the Checkout's own Tool list" "${own}" full full "${own_full[@]}"
+# The jump server: a Workstation that leaves neovim out of Full mode
+mapfile -t own_without_neovim < <(awk '!/^#/ && NF && $1 != "neovim" { print $1 }' "${repo}/tools.list")
+run_installer "${own}" ./install.sh full --exclude neovim
+excluded='neovim' check_run "install.sh full --exclude neovim runs every other Tool of the Checkout's own Tool list" \
+  "${own}" full full "${own_without_neovim[@]}"
+
+# refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
+# of LINEs with REASON before it runs a Tool or saves the Install mode
+refuse_list() {
+  local name="${1}" reason="${2}"
+  shift 2
+  printf '%s\n' "$@" > "${checkout}/tools.list"
+  run_installer "${checkout}" ./install.sh full
+  check_refused "${name}" "${reason}"
+}
+refuse_list 'install.sh refuses a Tool list with a column missing' \
+  'tools.list line 2: a Tool needs five columns' \
+  'first first-command minimal - -' 'second second-command full -'
+refuse_list 'install.sh refuses a Tool list that names a Tool twice' \
+  'tools.list line 2: first is listed twice' \
+  'first first-command minimal - -' 'first other-command full - -'
+refuse_list 'install.sh refuses a Tool list with an unknown Install mode' \
+  'tools.list line 1: first has the mode ful, which is not minimal or full' \
+  'first first-command ful - -'
+refuse_list 'install.sh refuses a Tool list where a Tool needs one that is not listed above it' \
+  'tools.list line 1: first needs second, which is not a Tool listed above it' \
+  'first first-command minimal - second' 'second second-command minimal - -'
+refuse_list 'install.sh refuses a Tool list where a Tool needs one in Full mode that is not listed above it' \
+  'tools.list line 1: first needs second, which is not a Tool listed above it' \
+  'first first-command minimal - second:full' 'second second-command minimal - -'
+# getRelease is given https://github.com/ and the repository
+refuse_list 'install.sh refuses a Tool list with a repository that is not owner/repo' \
+  'tools.list line 1: first names the repository https://github.com/example/first, which is not owner/repo' \
+  'first first-command minimal https://github.com/example/first -'
+refuse_list 'install.sh refuses a Tool list with a repository for a Tool with no command' \
+  'tools.list line 1: first names a repository but no command that shows it is installed' \
+  'first - minimal example/first -'
+rm "${checkout}/tools.list"
+run_installer "${checkout}" ./install.sh full
+check_refused 'install.sh refuses to run without a Tool list' "cannot read the Tool list ${checkout}/tools.list"
+cp "${work}/tools.list" "${checkout}/tools.list"
+
+###
+# bin/dotfiles
+###
+runner="${work}/runner"
+bin="${work}/bin"
+step_log="${work}/steps.log"
+elevate_log="${work}/elevate.log"
+release_log="${work}/release.log"
+bash_path="$(command -v bash)"
+
+mkdir -p "${runner}/bin"
+cp "${repo}/bin/dotfiles" "${repo}/bin/tool_list.sh" "${runner}/bin/"
+# Each stand-in Tool's command differs from its name, as ripgrep's rg does
+cat > "${runner}/tools.list" <<'EOF'
+present        present-command        minimal  -                 -
+scripted       scripted-command       minimal  -                 -
+packaged       packaged-command       minimal  -                 -
+unstepped      -                      minimal  -                 -
+packaged_too   packaged_too-command   minimal  -                 -
+packaged_also  packaged_also-command  full     -                 -
+released       released-command       minimal  example/released  -
+EOF
+
+# $elevate prefixes every package manager command, so this stand-in records
+# each one and runs none. An install fails, as when the machine's repositories
+# lack a package, while ${work}/install.fails exists.
+cat > "${work}/elevate" <<EOF
+#!/bin/sh
+echo "\$*" >> "${elevate_log}"
+case " \$* " in
+  *' install '*) [ ! -e "${work}/install.fails" ] || exit 100 ;;
+esac
+EOF
+chmod +x "${work}/elevate"
+
+# new_tool NAME STEP... gives the stand-in Tool NAME each STEP, install or
+# configure, as a script that records that it ran
+new_tool() {
+  local tool="${1}" step
+  shift
+  mkdir -p "${runner}/${tool}"
+  for step in "$@"; do
+    cat > "${runner}/${tool}/${step}.sh" <<EOF
+#!/bin/sh
+echo "${tool} ${step}" >> "${step_log}"
+EOF
+    chmod +x "${runner}/${tool}/${step}.sh"
+  done
+}
+
+# A stand-in getRelease records each call in ${release_log}, and puts the
+# released Tool's command on PATH, unless ${work}/release.empty exists, as
+# when a release holds no such binary. It fails while ${work}/release.fails
+# exists. The PATH it runs with holds no chmod.
+cat > "${work}/getRelease" <<EOF
+#!/bin/sh
+echo "getRelease \$*" >> "${release_log}"
+[ ! -e "${work}/release.fails" ] || exit 1
+if [ ! -e "${work}/release.empty" ]; then
+  printf '#!/bin/sh\\n' > "${bin}/released-command"
+  "$(command -v chmod)" +x "${bin}/released-command"
+fi
+EOF
+chmod +x "${work}/getRelease"
+
+# run_tool ARGUMENTS COMMAND... runs bin/dotfiles with ARGUMENTS, a Tool or
+# --packages and Tools separated by spaces, and a PATH that holds only bash
+# and each COMMAND, of which getRelease is the stand-in above. Its output
+# goes to ${work}/out and its exit status to ${status}. A saved_choices set
+# for the call is a line that the machine's Machine choices hold. A
+# split_streams set for the call leaves only stdout in ${work}/out, and puts
+# stderr in ${work}/err.
+run_tool() {
+  local -a arguments
+  local command
+  read -r -a arguments <<< "${1}"
+  shift
+  rm -rf -- "${bin}" "${home}" "${step_log}" "${elevate_log}" "${release_log}"
+  mkdir "${bin}" "${home}"
+  if [ -n "${saved_choices:-}" ]; then
+    write_choices "${saved_choices}"
+  fi
+  ln -s "${bash_path}" "${bin}/bash"
+  for command in "$@"; do
+    if [ "${command}" = getRelease ]; then
+      cp "${work}/getRelease" "${bin}/getRelease"
+    else
+      printf '#!/bin/sh\n' > "${bin}/${command}"
+      chmod +x "${bin}/${command}"
+    fi
+  done
+  status=0
+  if [ -n "${split_streams:-}" ]; then
+    run_dotfiles "${arguments[@]}" > "${work}/out" 2> "${work}/err" || status=$?
+  else
+    run_dotfiles "${arguments[@]}" > "${work}/out" 2>&1 || status=$?
+  fi
+}
+
+# run_dotfiles ARGUMENT... runs bin/dotfiles as run_tool sets it up
+run_dotfiles() {
+  PATH="${bin}" HOME="${home}" DOTFILES_LOCATION="${runner}" INSTALL_MODE='' elevate="${work}/elevate" \
+    "${bash_path}" "${runner}/bin/dotfiles" "$@"
+}
+
+# check_tool NAME OUTPUT STEPS ELEVATED passes when the last run_tool exited
+# 0, printed OUTPUT, ran the stand-in Tool's STEPS and gave $elevate the
+# commands ELEVATED. Each of the three holds one line per entry.
+check_tool() {
+  local name="${1}" output="${2}" steps="${3}" elevated="${4}"
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${output}" ]; then
+    fail "${name}: printed $(cat "${work}/out")"
+  elif [ "$(cat "${step_log}" 2> /dev/null)" != "${steps}" ]; then
+    fail "${name}: ran the steps $(cat "${step_log}" 2> /dev/null)"
+  elif [ "$(cat "${elevate_log}" 2> /dev/null)" != "${elevated}" ]; then
+    fail "${name}: ran with \$elevate: $(cat "${elevate_log}" 2> /dev/null)"
+  else
+    pass "${name}"
+  fi
+}
+
+new_tool present install configure
+run_tool present present-command
+check_tool 'bin/dotfiles only configures a Tool whose command is on the machine' \
+  $'🟢 present is already installed\n🔵 Configuring present' 'present configure' ''
+
+new_tool scripted install configure
+run_tool scripted
+check_tool "bin/dotfiles runs a missing Tool's own Install step, then its Configure step" \
+  $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
+
+# install.sh leaves an Exclusion out of its run. bin/dotfiles is also what
+# `just tool <name>` runs, and that asks for one Tool by name.
+saved_choices='exclude=scripted' run_tool scripted
+check_tool 'bin/dotfiles runs both steps of a Tool that is an Exclusion on the machine' \
+  $'⚪ Installing scripted\n🔵 Configuring scripted' $'scripted install\nscripted configure' ''
+check_choices 'bin/dotfiles leaves the Exclusion in the Machine choices' 'exclude=scripted'
+
+# Its command is -, so nothing can show that it is installed
+new_tool unstepped install configure
+run_tool unstepped
+check_tool 'bin/dotfiles only configures a Tool that has no command' \
+  '🔵 Configuring unstepped' 'unstepped configure' ''
+
+new_tool packaged configure
+# Without the frontend, a debconf question waits on the terminal for an answer
+# while apt-get's output, the question included, goes to /dev/null
+run_tool packaged apt
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with apt, asking nothing' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
+  $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged'
+
+run_tool packaged yum
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with yum' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
+  '/usr/bin/yum -q install -y packaged'
+
+# microdnf 3, the only package manager in RHEL 8 and 9 minimal images, has no -q
+run_tool packaged microdnf
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with microdnf' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
+  '/usr/bin/microdnf install -y packaged'
+
+run_tool packaged zypper
+check_tool 'bin/dotfiles installs a Tool with no Install step of its own with zypper' \
+  $'⚪ Installing packaged\n🟢 packaged installed successfully\n🔵 Configuring packaged' 'packaged configure' \
+  '/usr/bin/zypper -q install -y packaged'
+
+# A package that the machine's repositories lack fails the Tool, and names it
+touch "${work}/install.fails"
+run_tool packaged yum
+rm -f -- "${work}/install.fails"
+if [ "${status}" -eq 0 ]; then
+  fail "bin/dotfiles reported success when the package manager failed: $(cat "${work}/out")"
+elif [ "$(cat "${work}/out")" != $'⚪ Installing packaged\n🔴 the package manager could not install packaged' ]; then
+  fail "bin/dotfiles printed $(cat "${work}/out") when the package manager failed"
+elif [ -e "${step_log}" ]; then
+  fail "bin/dotfiles configured a Tool it could not install: $(cat "${step_log}")"
+else
+  pass 'bin/dotfiles names the Tool whose OS package fails to install'
+fi
+
+# check_release NAME CALLS passes when the last run_tool ran getRelease exactly
+# as CALLS, one line per call, or not at all when CALLS is empty
+check_release() {
+  if [ "$(cat "${release_log}" 2> /dev/null)" = "${2}" ]; then
+    pass "${1}"
+  else
+    fail "${1}: ran $(cat "${release_log}" 2> /dev/null)"
+  fi
+}
+
+# check_tool_failed NAME OUTPUT passes when the last run_tool failed, printed
+# OUTPUT and ran no step of the stand-in Tool
+check_tool_failed() {
+  if [ "${status}" -eq 0 ]; then
+    fail "${1}: exit status 0: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${2}" ]; then
+    fail "${1}: printed $(cat "${work}/out")"
+  elif [ -e "${step_log}" ]; then
+    fail "${1}: ran the steps $(cat "${step_log}")"
+  else
+    pass "${1}"
+  fi
+}
+
+# A Tool whose program getRelease installs names its repository in the Tool
+# list, which gives it its Install step
+new_tool released configure
+run_tool released getRelease
+check_tool 'bin/dotfiles installs a Tool that names a repository with getRelease' \
+  $'⚪ Installing released\n🟢 released installed successfully\n🔵 Configuring released' 'released configure' ''
+check_release 'bin/dotfiles gives getRelease the repository the Tool list names' \
+  'getRelease -u https://github.com/example/released'
+
+run_tool released getRelease released-command
+check_tool 'bin/dotfiles only configures a Tool that names a repository when its command is there' \
+  $'🟢 released is already installed\n🔵 Configuring released' 'released configure' ''
+check_release 'bin/dotfiles runs no getRelease for a Tool whose command is there' ''
+
+# A release that holds no such command
+touch "${work}/release.empty"
+run_tool released getRelease
+rm -f -- "${work}/release.empty"
+check_tool_failed 'bin/dotfiles fails a Tool whose command getRelease did not install' \
+  $'⚪ Installing released\n🔴 released install failed: getRelease did not put released-command on PATH'
+
+touch "${work}/release.fails"
+run_tool released getRelease
+rm -f -- "${work}/release.fails"
+check_tool_failed 'bin/dotfiles fails a Tool that getRelease could not install' \
+  $'⚪ Installing released\n🔴 released install failed: getRelease could not install https://github.com/example/released'
+
+# install.sh asks for the OS packages of every Tool of its run, before it runs
+# them, and gets those that are missing in one package manager call: on apt,
+# one refresh of the index for all of them. Neither the Tool whose command is
+# there, nor one with an Install step of its own, nor one with none, nor one
+# that getRelease installs is among them.
+every_tool='present scripted packaged unstepped packaged_too packaged_also released'
+run_tool "--packages ${every_tool}" apt present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one apt call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged packaged_too packaged_also'
+
+run_tool "--packages ${every_tool}" yum present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one yum call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  '/usr/bin/yum -q install -y packaged packaged_too packaged_also'
+
+run_tool "--packages ${every_tool}" microdnf present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one microdnf call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  '/usr/bin/microdnf install -y packaged packaged_too packaged_also'
+
+run_tool "--packages ${every_tool}" zypper present-command
+check_tool 'bin/dotfiles --packages installs every missing OS package in one zypper call' \
+  '⚪ Installing the OS packages of packaged packaged_too packaged_also' '' \
+  '/usr/bin/zypper -q install -y packaged packaged_too packaged_also'
+
+# A Re-run finds every command there and starts no package manager
+run_tool "--packages ${every_tool}" apt present-command packaged-command packaged_too-command packaged_also-command
+check_tool 'bin/dotfiles --packages starts no package manager when no OS package is missing' '' '' ''
+
+# The Tools are those install.sh names, so an Exclusion or a Tool outside the
+# Install mode gets nothing
+run_tool '--packages packaged_too' apt
+check_tool 'bin/dotfiles --packages installs only the OS packages of the Tools it is given' \
+  '⚪ Installing the OS packages of packaged_too' '' \
+  $'env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq update\nenv DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -qq install -y packaged_too'
+
+# A package the machine's repositories lack fails the whole call, and
+# install.sh then has each Tool install its own
+touch "${work}/install.fails"
+run_tool "--packages ${every_tool}" zypper present-command
+rm -f -- "${work}/install.fails"
+if [ "${status}" -eq 0 ]; then
+  fail "bin/dotfiles --packages reported success when the package manager failed: $(cat "${work}/out")"
+elif [ -e "${step_log}" ]; then
+  fail "bin/dotfiles --packages ran a Tool's step: $(cat "${step_log}")"
+else
+  pass 'bin/dotfiles --packages fails when the package manager fails'
+fi
+
+# check_tool_refused NAME REASON passes when the last bin/dotfiles run failed,
+# printed only REASON, and ran no step and no package manager
+check_tool_refused() {
+  local name="${1}" reason="${2}"
+  if [ "${status}" -eq 0 ]; then
+    fail "${name}: exit status 0: $(cat "${work}/out")"
+  elif [ "$(cat "${work}/out")" != "${reason}" ]; then
+    fail "${name}: printed $(cat "${work}/out")"
+  elif [ -e "${step_log}" ] || [ -e "${elevate_log}" ]; then
+    fail "${name}: ran $(cat "${step_log}" "${elevate_log}" 2> /dev/null)"
+  else
+    pass "${name}"
+  fi
+}
+
+# Before the Tool list, any name was installed as the OS package of that name
+new_tool unlisted install configure
+run_tool unlisted yum
+check_tool_refused 'bin/dotfiles refuses a name that is not in the Tool list' \
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also released"
+run_tool '--packages packaged unlisted' yum
+check_tool_refused 'bin/dotfiles --packages refuses a name that is not in the Tool list' \
+  "🔴 'unlisted' is not a Tool. The Tool list names: present scripted packaged unstepped packaged_too packaged_also released"
+
+rm -f -- "${step_log}" "${elevate_log}"
+status=0
+env -u DOTFILES_LOCATION PATH="${bin}" HOME="${home}" INSTALL_MODE='' elevate="${work}/elevate" \
+  "${bash_path}" "${runner}/bin/dotfiles" present > "${work}/out" 2>&1 || status=$?
+check_tool_refused 'bin/dotfiles refuses to run without DOTFILES_LOCATION' \
+  "🔴 DOTFILES_LOCATION is not set. Run install.sh, or 'just tool <name>' for one Tool"
+
+run_tool packaged
+if [ "${status}" -eq 0 ]; then
+  fail "bin/dotfiles reported success with no package manager on the machine: $(cat "${work}/out")"
+elif [ "$(cat "${work}/out")" != $'⚪ Installing packaged\n🔴 unable to install packaged: no supported package manager (apt, microdnf, yum, zypper)' ]; then
+  fail "bin/dotfiles with no package manager printed $(cat "${work}/out")"
+elif [ -e "${step_log}" ]; then
+  fail "bin/dotfiles configured a Tool it could not install: $(cat "${step_log}")"
+else
+  pass 'bin/dotfiles fails when the machine has no package manager it supports'
+fi
+
+# A 🔴 line goes to stderr, so a run with stderr dropped shows no failure as
+# if it were progress. check_on_stderr NAME LINE passes when the last
+# run_tool, with split_streams set, failed, printed LINE on stderr and printed
+# no 🔴 line on stdout.
+check_on_stderr() {
+  local name="${1}" line="${2}"
+  if [ "${status}" -eq 0 ]; then
+    fail "${name}: exit status 0: $(cat "${work}/out" "${work}/err")"
+  elif grep -qF '🔴' "${work}/out"; then
+    fail "${name}: printed a 🔴 line on stdout: $(cat "${work}/out")"
+  elif ! grep -qxF -- "${line}" "${work}/err"; then
+    fail "${name}: did not print '${line}' on stderr: $(cat "${work}/err")"
+  else
+    pass "${name}"
+  fi
+}
+
+touch "${work}/release.fails"
+split_streams=yes run_tool released getRelease
+rm -f -- "${work}/release.fails"
+check_on_stderr 'bin/dotfiles prints on stderr that getRelease could not install a Tool' \
+  '🔴 released install failed: getRelease could not install https://github.com/example/released'
+
+touch "${work}/release.empty"
+split_streams=yes run_tool released getRelease
+rm -f -- "${work}/release.empty"
+check_on_stderr 'bin/dotfiles prints on stderr that getRelease did not install the command' \
+  '🔴 released install failed: getRelease did not put released-command on PATH'
+
+touch "${work}/install.fails"
+split_streams=yes run_tool packaged yum
+rm -f -- "${work}/install.fails"
+check_on_stderr 'bin/dotfiles prints on stderr that the package manager could not install a Tool' \
+  '🔴 the package manager could not install packaged'
+
+split_streams=yes run_tool packaged
+check_on_stderr 'bin/dotfiles prints on stderr that the machine has no package manager it supports' \
+  '🔴 unable to install packaged: no supported package manager (apt, microdnf, yum, zypper)'
+
+finish_checks Installer

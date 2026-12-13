@@ -10,11 +10,14 @@ set -euo pipefail
 # so on a machine that already has getRelease only this Configure step runs.
 # That is why it also installs, upgrades and removes binaries: it makes sure
 # the getRelease on PATH can relocate, then moves whatever getRelease installed
-# elsewhere into ~/.local/bin.
+# elsewhere into ~/.local/bin, and last has getRelease record itself in its
+# history, so that getRelease upgrade --all moves it with the other Tools.
 readonly home_bin_dir="${HOME}/.local/bin"
 readonly install_command='install -m 755 {source} {target}'
-# where getRelease's old install.sh put getRelease, with sudo and unrecorded
-readonly old_install_path='/usr/local/bin/getRelease'
+# where getRelease installed binaries with sudo before they moved into
+# ~/.local/bin, and where its old install.sh put getRelease itself, unrecorded
+readonly old_install_dir='/usr/local/bin'
+readonly old_install_path="${old_install_dir}/getRelease"
 
 # The patterns that read getRelease's output. `getRelease version` prints
 # "getRelease 1.7.0 (linux/amd64)". The JSON comes from Go's json.Encoder with
@@ -23,6 +26,7 @@ readonly old_install_path='/usr/local/bin/getRelease'
 # 4, and in `history list` installPath is the last field of each binary.
 # Values stay JSON-escaped.
 readonly version_re='^getRelease ([0-9]+)\.([0-9]+)\.'
+readonly release_re='^getRelease ([0-9]+\.[0-9]+\.[^ ]+)'
 readonly install_path_re='^ +"installPath": "(.*)"$'
 readonly entry_field_re='^      "([a-zA-Z]+)": "(.*)",?$'
 readonly entry_end_re='^    },?$'
@@ -35,7 +39,7 @@ has_relocate() {
 
   version="$(getRelease version 2> /dev/null)" || return 1
   [[ "${version}" =~ ${version_re} ]] || return 1
-  (( BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 7) ))
+  ((BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 7)))
 }
 
 # has_json_escape succeeds when getRelease's JSON output, from Go's
@@ -60,14 +64,25 @@ is_recorded() {
 }
 
 # remove_old_copy removes, with $elevate, the old copy at $1 of a binary that
-# now lives in ~/.local/bin, such as one in /usr/local/bin, which needs sudo
+# now lives in ~/.local/bin, when $1 is a file directly in /usr/local/bin,
+# which needs sudo. It fails for any other path and removes nothing: the path
+# can come from getRelease's history, a file in the home directory, so whatever
+# can write there would otherwise have a file of its choice deleted as root.
 remove_old_copy() {
+  local name="${1#"${old_install_dir}/"}"
+
+  if [[ "$1" != "${old_install_dir}/"* || -z "${name}" || "${name}" == */* || "${name}" == . || "${name}" == .. ]]; then
+    return 1
+  fi
   # shellcheck disable=SC2086,SC2154  # $elevate is exported by install.sh and must word-split
-  $elevate rm -f -- "$1"
+  ${elevate:-} rm -f -- "$1"
 }
 
 # print_entry prints relocate's outcome for one binary, from the fields of its
-# report entry in the associative array named $1
+# report entry in the associative array named $1. getRelease 2.0.0 renamed two
+# statuses, invalid-name to invalid and install-failed to failed, and its
+# failed error already says what failed; 1.7.0 and 1.8.0, which has_relocate
+# accepts, still report the old names.
 print_entry() {
   local -n fields="$1"
   local package="${fields[package]:-}" from="${fields[from]:-}" to="${fields[to]:-}" error="${fields[error]:-}"
@@ -79,22 +94,25 @@ print_entry() {
       echo "🟢 getRelease moved ${package}: ${from} -> ${to}"
       ;;
     remove-failed)
-      echo "🔴 getRelease moved ${package}: ${from} -> ${to}, but could not remove the old copy; remove it yourself: ${fields[hint]:-}"
+      echo "🔴 getRelease moved ${package}: ${from} -> ${to}, but could not remove the old copy; remove it yourself: ${fields[hint]:-}" >&2
       ;;
     missing)
       echo "⚠️ getRelease skipped ${package}: ${from:-the recorded path} is missing; 'getRelease history prune' removes its record"
       ;;
     conflict)
-      echo "🔴 getRelease skipped ${package}: conflict, ${to} already exists"
+      echo "🔴 getRelease skipped ${package}: conflict, ${to} already exists" >&2
       ;;
-    invalid-name)
-      echo "🔴 getRelease skipped ${package}: ${error}"
+    invalid | invalid-name)
+      echo "🔴 getRelease skipped ${package}: ${error}" >&2
+      ;;
+    failed)
+      echo "🔴 getRelease failed ${package}: ${error}" >&2
       ;;
     install-failed)
-      echo "🔴 getRelease failed ${package}: installing ${to}: ${error}"
+      echo "🔴 getRelease failed ${package}: installing ${to}: ${error}" >&2
       ;;
     *)
-      echo "🔴 getRelease ${package}: ${fields[status]:-no status} ${error}"
+      echo "🔴 getRelease ${package}: ${fields[status]:-no status} ${error}" >&2
       ;;
   esac
 }
@@ -103,17 +121,22 @@ print_entry() {
 # ~/.local/bin/getRelease that relocate would then report as a conflict
 getrelease_path="$(command -v getRelease)"
 if has_json_escape "${getrelease_path}"; then
-  echo "🔴 the Installer cannot tell whether getRelease's history records ${getrelease_path}, since getRelease escapes some of its characters; move getRelease to a path without \", \\, &, <, > or control characters and run the Installer again"
+  echo "🔴 the Installer cannot tell whether getRelease's history records ${getrelease_path}, since getRelease escapes some of its characters; move getRelease to a path without \", \\, &, <, > or control characters and run the Installer again" >&2
   exit 1
 fi
 # whether history records that getRelease decides what happens to it, so stop
 # before anything is installed or removed when history cannot be read
 if ! history_json="$(getRelease history list --format json)"; then
-  echo "🔴 getRelease could not read its history, so the Installer changed nothing; fix $(getRelease history path) and run the Installer again"
+  echo "🔴 getRelease could not read its history, so the Installer changed nothing; fix $(getRelease history path) and run the Installer again" >&2
   exit 1
 fi
 
+getrelease_recorded=false
 if is_recorded "${history_json}" "${getrelease_path}"; then
+  getrelease_recorded=true
+fi
+
+if [[ "${getrelease_recorded}" == true ]]; then
   # relocate moves it below. One too old to relocate is first upgraded where it
   # is, with its current installCommand; the Install step also trusts
   # releases/latest with no cooldown. A failed upgrade is reported by the check
@@ -124,7 +147,7 @@ elif [[ "${getrelease_path}" != "${home_bin_dir}/getRelease" && "${getrelease_pa
   # outside ~/.local/bin that the Installer replaces is the one getRelease's
   # old install.sh put in /usr/local/bin; any other, such as one a package
   # manager installed, is not the Installer's to remove.
-  echo "🔴 getRelease's history does not record ${getrelease_path}, so the Installer cannot move it into ${home_bin_dir}; remove it and run the Installer again"
+  echo "🔴 getRelease's history does not record ${getrelease_path}, so the Installer cannot move it into ${home_bin_dir}; remove it and run the Installer again" >&2
   exit 1
 elif [[ "${getrelease_path}" == "${old_install_path}" ]] || ! has_relocate; then
   # replace the unrecorded getRelease that getRelease's old install.sh put in
@@ -138,7 +161,7 @@ elif [[ "${getrelease_path}" == "${old_install_path}" ]] || ! has_relocate; then
 fi
 hash -r
 if ! has_relocate; then
-  echo "🔴 $(getRelease version) at $(command -v getRelease) cannot relocate its binaries; upgrade it to 1.7.0 or later and run the Installer again"
+  echo "🔴 $(getRelease version) at $(command -v getRelease) cannot relocate its binaries; upgrade it to 1.7.0 or later and run the Installer again" >&2
   exit 1
 fi
 
@@ -156,8 +179,10 @@ while IFS= read -r line; do
   if [[ "${line}" =~ ${entry_field_re} ]]; then
     entry["${BASH_REMATCH[1]}"]="${BASH_REMATCH[2]}"
   elif [[ "${line}" =~ ${entry_end_re} ]]; then
-    # remove the old copy that relocate could not remove. A path with JSON
-    # escapes is not the path on disk, so leave that one to the user.
+    # remove the old copy that relocate could not remove, when it is in
+    # /usr/local/bin. A path with JSON escapes is not the path on disk, so
+    # that one is left to the user, like an old copy anywhere else: its entry
+    # stays remove-failed, and the run prints getRelease's hint and fails.
     if [[ "${entry[status]:-}" == remove-failed && "${entry[from]:-}" != *\\* ]] &&
       remove_old_copy "${entry[from]}"; then
       entry[status]=moved
@@ -184,13 +209,13 @@ case "${install_dir_state}" in
     # relocate set installDir itself, since nothing blocked the move
     ;;
   kept)
-    echo "🔴 getRelease could not move every binary into ${home_bin_dir}. Fix the ones marked 🔴 above and run the Installer again; until then getRelease keeps its installDir and installCommand"
+    echo "🔴 getRelease could not move every binary into ${home_bin_dir}. Fix the ones marked 🔴 above and run the Installer again; until then getRelease keeps its installDir and installCommand" >&2
     exit 1
     ;;
   unreported)
     # relocate stopped before it could report, so show what it printed instead
     printf '%s\n' "${report}"
-    echo "🔴 getRelease could not relocate its binaries into ${home_bin_dir}"
+    echo "🔴 getRelease could not relocate its binaries into ${home_bin_dir}" >&2
     exit 1
     ;;
 esac
@@ -198,8 +223,26 @@ esac
 getRelease config set installCommand "${install_command}"
 
 if [[ "${old_copies_remain}" == true ]]; then
-  echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above"
+  echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above" >&2
   exit 1
+fi
+
+# The Install step downloads getRelease without getRelease, so its history
+# does not record it, and getRelease upgrade --all, which works from that
+# history, would never move it. Installing the getRelease that now runs from
+# ~/.local/bin once more, through itself, records it. The call names its own
+# release, since the cooldown would put an older one in its place, and passes
+# --cooldown 0, since a named release younger than the cooldown is refused and
+# the Install step takes the newest. From then on getRelease upgrade --all
+# moves it under the cooldown. Without a network this waits for a later run.
+if [[ "${getrelease_recorded}" == false ]]; then
+  if [[ "$(getRelease version 2> /dev/null)" =~ ${release_re} ]] &&
+    record_output="$(getRelease "JakeTRogers/getRelease@v${BASH_REMATCH[1]}" --cooldown 0 2>&1)"; then
+    echo "🟢 getRelease recorded itself in its history, so getRelease upgrade --all moves it"
+  else
+    printf '%s\n' "${record_output:-}"
+    echo "⚠️ getRelease could not record itself in its history, so getRelease upgrade --all leaves it out until a later Installer run records it"
+  fi
 fi
 
 echo "🟢 getRelease installs into ${home_bin_dir} without sudo"

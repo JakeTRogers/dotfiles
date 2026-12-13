@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the agents Tool's Claude Code hooks, its Configure step and its
-# bin/dotfiles run. Pre-commit does not run this; run it by hand from the
-# Checkout after changing agents/ or bin/dotfiles:
+# bin/dotfiles run. The agents-test pre-commit hook runs it when agents/,
+# bin/dotfiles or the Tool list changes; by hand, from the Checkout:
 #
 #   agents/test.sh
 #
@@ -10,32 +10,15 @@
 
 set -euo pipefail
 
-# A git hook runs with GIT_DIR, GIT_INDEX_FILE and the like set for the repo
-# being committed to. Drop them, or every git command below acts on that repo.
-# shellcheck disable=SC2046
-unset $(git rev-parse --local-env-vars)
-
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=bin/test_harness.sh
+source "${here%/*}/bin/test_harness.sh"
 create="${here}/hooks/worktree_create.sh"
 remove="${here}/hooks/worktree_remove.sh"
 start="${here}/hooks/session_start.sh"
 
-work="$(mktemp -d)"
-trap 'rm -rf -- "${work}"' EXIT
-# Resolve symlinks such as macOS's /tmp so paths compare equal to git's
-work="$(cd "${work}" && pwd -P)"
-
-# Isolate git from the caller's config, hooks and templates, but keep the
-# Shared Git config's relative worktree paths, which the hooks must honour
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${work}/gitconfig"
+# The Shared Git config's relative worktree paths, which the hooks must honour
 git config --global worktree.useRelativePaths true
-git config --global user.name test
-git config --global user.email test@example.invalid
-git config --global init.defaultBranch main
-
-failures=0
-fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
-pass() { echo "🟢 ${1}"; }
 
 new_repo() {
   local repo="${work}/${1}"
@@ -198,11 +181,16 @@ run_start() {
 
 # The Bash tool's shell: the snapshot's autoload stubs, then the env file, then
 # the command. Stubs only, like the snapshot: the functions need fpath to load.
+# The colour variables an interactive zsh exports, which a commit from a terminal
+# hands to this script, are dropped, so that pprint prints plain text.
 stub_shell() {
-  zsh -f -c "gwtland () { builtin autoload -XUz }
+  (
+    unset "${!bg@}" "${!fg@}" "${!tx@}"
+    zsh -f -c "gwtland () { builtin autoload -XUz }
 pprint () { builtin autoload -XUz }
 source ${env_file@Q}
 ${1}" 2>&1
+  )
 }
 
 echo 'export OTHER=1' >"${env_file}"
@@ -507,8 +495,4 @@ else
   pass "bin/dotfiles agents runs only the Configure step"
 fi
 
-if [ "${failures}" -ne 0 ]; then
-  echo "🔴 ${failures} check(s) failed"
-  exit 1
-fi
-echo "🟢 all agents checks passed"
+finish_checks agents

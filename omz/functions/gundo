@@ -1,16 +1,36 @@
 ################################
 # gundo - Undo the last git commit (soft reset)
 # Arguments:
-#   None
+#   -h, --help  Show help
 # Outputs:
 #   Resets the last commit but keeps changes staged. On the first commit of a
 #   branch, which has no parent to reset to, deletes the branch instead and
 #   says so; the changes stay staged
 # Returns:
-#   0 on success, 128 if not in a git repository
+#   0 on success, 1 on an argument it does not know, 128 if not in a git
+#   repository
 ################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: gundo
+Undo the last commit with git reset --soft HEAD~1: the commit is gone, and its changes stay staged.
+
+On a branch's first commit, which has no parent to reset to, it deletes the branch instead and says so: the branch is left unborn and the changes staged. It deletes nothing on a first commit with a detached HEAD, nor at a shallow clone's boundary, whose parent was only not fetched; there the reset fails.
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+# Ignored, a mistyped --help would undo a commit
+if (( $# )); then
+  pprint "🔴 gundo: unexpected argument: $1" "$fgRed" >&2
+  pprint "Run 'gundo --help' for usage." "$fgYellow" >&2
+  return 1
+fi
 
 # The first commit has no HEAD~1, so `git reset --soft` fails on it. Deleting
 # the branch ref leaves the index untouched, which is the same staged state. A

@@ -2,48 +2,55 @@
 [[ $- != *i* ]] && return
 [[ -z "$TERM" ]] && return
 
-# background color using ANSI escape
-(( ${+bgBlack} ))     || { bgBlack=$(tput setab 0)    && declare -rx bgBlack }     # black
-(( ${+bgRed} ))       || { bgRed=$(tput setab 1)      && declare -rx bgRed }       # red
-(( ${+bgGreen} ))     || { bgGreen=$(tput setab 2)    && declare -rx bgGreen }     # green
-(( ${+bgYellow} ))    || { bgYellow=$(tput setab 3)   && declare -rx bgYellow }    # yellow
-(( ${+bgBlue} ))      || { bgBlue=$(tput setab 4)     && declare -rx bgBlue }      # blue
-(( ${+bgMagenta} ))   || { bgMagenta=$(tput setab 5)  && declare -rx bgMagenta }   # magenta
-(( ${+bgCyan} ))      || { bgCyan=$(tput setab 6)     && declare -rx bgCyan }      # cyan
-(( ${+bgWhite} ))     || { bgWhite=$(tput setab 7)    && declare -rx bgWhite }     # white
-(( ${+bgPurple} ))    || { bgPurple=$(tput setab 99)  && declare -rx bgPurple }    # purple
-(( ${+bgPink} ))      || { bgPink=$(tput setab 171)   && declare -rx bgPink }      # pink
-(( ${+bgOrange} ))    || { bgOrange=$(tput setab 172) && declare -rx bgOrange }    # orange
-(( ${+bgDkGrey} ))    || { bgDkGrey=$(tput setab 237) && declare -rx bgDkGrey }    # dark grey
-(( ${+bgGrey} ))      || { bgGrey=$(tput setab 243)   && declare -rx bgGrey }      # grey
-(( ${+bgLtGrey} ))    || { bgLtGrey=$(tput setab 249) && declare -rx bgLtGrey }    # light grey
-
-# foreground color using ANSI escape
-(( ${+fgBlack} ))     || { fgBlack=$(tput setaf 0)    && declare -rx fgBlack }     # black
-(( ${+fgRed} ))       || { fgRed=$(tput setaf 1)      && declare -rx fgRed }       # red
-(( ${+fgGreen} ))     || { fgGreen=$(tput setaf 2)    && declare -rx fgGreen }     # green
-(( ${+fgYellow} ))    || { fgYellow=$(tput setaf 3)   && declare -rx fgYellow }    # yellow
-(( ${+fgBlue} ))      || { fgBlue=$(tput setaf 4)     && declare -rx fgBlue }      # blue
-(( ${+fgMagenta} ))   || { fgMagenta=$(tput setaf 5)  && declare -rx fgMagenta }   # magenta
-(( ${+fgCyan} ))      || { fgCyan=$(tput setaf 6)     && declare -rx fgCyan }      # cyan
-(( ${+fgWhite} ))     || { fgWhite=$(tput setaf 7)    && declare -rx fgWhite }     # white
-(( ${+fgPurple} ))    || { fgPurple=$(tput setaf 99)  && declare -rx fgPurple }    # purple
-(( ${+fgPink} ))      || { fgPink=$(tput setaf 171)   && declare -rx fgPink }      # pink
-(( ${+fgOrange} ))    || { fgOrange=$(tput setaf 172) && declare -rx fgOrange }    # orange
-(( ${+fgDkGrey} ))    || { fgDkGrey=$(tput setaf 237) && declare -rx fgDkGrey }    # dark grey
-(( ${+fgGrey} ))      || { fgGrey=$(tput setaf 243)   && declare -rx fgGrey }      # grey
-(( ${+fgLtGrey} ))    || { fgLtGrey=$(tput setaf 249) && declare -rx fgLtGrey }    # light grey
+# Colours and text attributes for the omz functions and pprint: bg<Colour> and
+# fg<Colour> for each colour below, and tx<Attribute> for each attribute. Each
+# is exported and read-only, so a nested shell inherits it and sets none.
+#
+# tput costs a fork and a program start for each of the 36, about a quarter
+# of a first shell's start. So on a terminal with 256 colours or more, zsh
+# builds them itself: its prompt colours give the bytes tput gives there, and
+# $terminfo holds the attributes. A terminal with fewer colours, such as the
+# Linux console, still asks tput, so its values stay as they were. A terminal
+# that lacks a capability, as TERM=dumb lacks them all, gets no variable for
+# it and runs no tput.
+zmodload zsh/terminfo
+() {
+  emulate -L zsh
+  # Each colour's name and its number in the 256-colour palette
+  local -a colours=(
+    Black 0 Red 1 Green 2 Yellow 3 Blue 4 Magenta 5 Cyan 6 White 7
+    Purple 99 Pink 171 Orange 172 DkGrey 237 Grey 243 LtGrey 249
+  )
+  # Each attribute's name and its terminfo capability: bold, half-bright,
+  # underline and its end, reverse, standout and its end, reset
+  local -a attributes=(
+    Bold bold Half dim Underline smul EndUnder rmul
+    Reverse rev Standout smso EndStand rmso Reset sgr0
+  )
+  local -i many_colours=$(( ${terminfo[colors]:-0} >= 256 ))
+  local name number prefix capability escape value
+  for name number in $colours; do
+    for prefix capability escape in bg setab K fg setaf F; do
+      [[ -v $prefix$name || -z ${terminfo[$capability]} ]] && continue
+      if (( many_colours )); then
+        print -v value -P "%$escape{$number}"
+      else
+        value=$(tput $capability $number) || continue
+      fi
+      typeset -grx "$prefix$name=$value"
+    done
+  done
+  for name capability in $attributes; do
+    [[ -v tx$name || -z ${terminfo[$capability]} ]] && continue
+    if (( many_colours )); then
+      value=${terminfo[$capability]}
+    else
+      value=$(tput $capability) || continue
+    fi
+    typeset -grx "tx$name=$value"
+  done
+}
 
 # podman fzf-helper (fp*) table formats, consumed by the autoloaded fp* functions
 (( ${+_FP_CONTAINER_FORMAT} )) || typeset -gr _FP_CONTAINER_FORMAT=$'{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
 (( ${+_FP_IMAGE_FORMAT} ))     || typeset -gr _FP_IMAGE_FORMAT=$'{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedSince}}\t{{.Size}}'
-
-# text attributes using ANSI escape
-(( ${+txBold} ))      || { txBold=$(tput bold)        && declare -rx txBold }      # bold
-(( ${+txHalf} ))      || { txHalf=$(tput dim)         && declare -rx txHalf }      # half-bright
-(( ${+txUnderline} )) || { txUnderline=$(tput smul)   && declare -rx txUnderline } # underline
-(( ${+txEndUnder} ))  || { txEndUnder=$(tput rmul)    && declare -rx txEndUnder }  # exit underline
-(( ${+txReverse} ))   || { txReverse=$(tput rev)      && declare -rx txReverse }   # reverse
-(( ${+txStandout} ))  || { txStandout=$(tput smso)    && declare -rx txStandout }  # standout
-(( ${+txEndStand} ))  || { txEndStand=$(tput rmso)    && declare -rx txEndStand }  # exit standout
-(( ${+txReset} ))     || { txReset=$(tput sgr0)       && declare -rx txReset }     # reset attributes

@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# The pin tool: list the plugin pins that are behind, and move them.
+#
+#   bin/pins list [--cooldown DAYS] [--root DIR] [NAME...]
+#   bin/pins move [--cooldown DAYS] [--root DIR] [NAME...]
+#
+# A pin file is a file named `pins` next to a Tool's configure.sh. It holds
+# one line per pinned repository and nothing else: a name, the repository URL
+# and the full commit id, separated by spaces. The Tool's Configure step
+# brings each repository to its commit with bin/pin_checkout.
+#
+# `list` reports, for every pin in every pin file, whether it is behind the
+# repository's default branch. For a pin that is, it prints the old and new
+# short commits, the commits in between, and for a GitHub repository a compare
+# link and the releases published in between. `move` prints the same report
+# and rewrites the pin files to the newer commits; read the diff and commit
+# it. Both take the names of the pins to work on, and work on all without.
+#
+# Cooldown: a pin is only ever moved to a commit that is at least DAYS days
+# old (10 by default, the wait .github/dependabot.yml and getRelease use), so
+# a bad commit has time to be noticed and withdrawn. The newer commit is the
+# newest one on the default branch's first-parent line that is that old, so a
+# merge counts from the day it was merged, not from the dates of the commits
+# it brought in. The dates are the ones the commits carry, which is all git
+# knows: an upstream that forges them is not held back.
+#
+# The tool reads history only. It fetches commits without their files into
+# bare repositories under ${XDG_CACHE_HOME:-~/.cache}/dotfiles/pins, checks
+# nothing out and runs nothing from them, and writes nothing else but the pin
+# files. It needs only git. The releases come from gh when it is installed
+# and signed in; otherwise the report says they were not looked up.
+#
+# A repository that cannot be reached, or a line that is not a pin, is
+# reported and the rest still run; the exit status is then non-zero.
+
+set -euo pipefail
+
+usage() {
+  echo 'usage: pins list|move [--cooldown DAYS] [--root DIR] [NAME...]' >&2
+  exit 2
+}
+
+die() {
+  echo "🔴 pins: $*" >&2
+  exit 2
+}
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(dirname "${here}")"
+cooldown=10
+names=()
+
+action="${1:-}"
+case "${action}" in
+  list | move) shift ;;
+  *) usage ;;
+esac
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --cooldown)
+      [[ $# -ge 2 ]] || usage
+      cooldown="$2"
+      shift 2
+      ;;
+    --root)
+      [[ $# -ge 2 ]] || usage
+      root="$2"
+      shift 2
+      ;;
+    -*) usage ;;
+    *)
+      names+=("$1")
+      shift
+      ;;
+  esac
+done
+[[ "${cooldown}" =~ ^[0-9]+$ ]] || die "--cooldown takes a whole number of days, not '${cooldown}'"
+cooldown="$((10#${cooldown}))"
+cutoff="$(($(date +%s) - cooldown * 86400))"
+
+cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}/dotfiles/pins"
+# Fail on a repository that asks for a login instead of waiting at a prompt,
+# and keep gh from asking questions or recording a check for its own releases
+export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+
+# clean: drop control characters from stdin, newlines aside, so that text an
+# upstream wrote cannot send escape sequences to the terminal
+clean() {
+  LC_ALL=C tr -d '\000-\011\013-\037\177'
+}
+
+# plural COUNT NOUN: "1 commit", "2 commits"
+plural() {
+  if [[ "$1" -eq 1 ]]; then echo "$1 $2"; else echo "$1 $2s"; fi
+}
+
+# cache_git ARGS: git in the cache repository ${repo_dir}, reading what is
+# already fetched and never fetching a missing object on its own
+cache_git() {
+  GIT_NO_LAZY_FETCH=1 git --git-dir="${repo_dir}" "$@"
+}
+
+# fetch_into_cache REFSPEC...: fetch from the cache repository's origin,
+# commits and tags without their files; git's message goes to ${fetch_error}
+fetch_into_cache() {
+  fetch_error="$(git --git-dir="${repo_dir}" fetch --quiet --no-tags --filter=tree:0 origin "$@" 2>&1)"
+}
+
+###
+# Read the pin files. Entry i is line entry_line[i] of entry_file[i]: a pin
+# when entry_error[i] is empty, otherwise a line to report.
+###
+# A pin file sits next to a Configure step; bin/pins, this script, is none
+pin_files=()
+for file in "${root}"/*/pins; do
+  if [[ -f "${file}" && -f "${file%/pins}/configure.sh" ]]; then pin_files+=("${file}"); fi
+done
+[[ ${#pin_files[@]} -gt 0 ]] || die "no pin files in ${root}"
+
+entry_file=() entry_line=() entry_name=() entry_url=() entry_commit=() entry_error=()
+declare -A seen=()
+for file in "${pin_files[@]}"; do
+  number=0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    number=$((number + 1))
+    name='' url='' commit='' rest='' error=''
+    read -r name url commit rest <<< "${line}" || true
+    if [[ ! "${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || -z "${url}" || "${url}" == -* ||
+      ! "${commit}" =~ ^[0-9a-f]{40}$ || -n "${rest}" ]]; then
+      error='not a "name url commit" line with a full commit id'
+    elif [[ -n "${seen[${file}/${name}]:-}" ]]; then
+      error="a second pin named ${name}"
+    else
+      seen[${file}/${name}]=1
+    fi
+    entry_file+=("${file}")
+    entry_line+=("${number}")
+    entry_name+=("${name}")
+    entry_url+=("${url}")
+    entry_commit+=("${commit}")
+    entry_error+=("${error}")
+  done < "${file}"
+done
+
+# A name that no pin file holds is a typo; stop before anything is fetched
+for wanted in "${names[@]}"; do
+  found=''
+  for i in "${!entry_name[@]}"; do
+    if [[ -z "${entry_error[i]}" && "${entry_name[i]}" == "${wanted}" ]]; then found=1; fi
+  done
+  [[ -n "${found}" ]] || die "no pin named ${wanted}"
+done
+
+# selected NAME: NAME was asked for, or no names were given
+selected() {
+  local wanted
+  [[ ${#names[@]} -gt 0 ]] || return 0
+  for wanted in "${names[@]}"; do
+    [[ "${wanted}" != "$1" ]] || return 0
+  done
+  return 1
+}
+
+###
+# Releases, from gh
+###
+# github_slug URL: print owner/repo when URL is a GitHub repository
+github_slug() {
+  local slug
+  if [[ "$1" =~ ^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?$ ]]; then
+    slug="${BASH_REMATCH[2]}"
+    echo "${slug%.git}"
+  fi
+}
+
+gh_state=''
+# gh_ready: gh is installed and signed in, asked once per run
+gh_ready() {
+  if [[ -z "${gh_state}" ]]; then
+    if command -v gh > /dev/null && gh auth status > /dev/null 2>&1; then
+      gh_state=yes
+    else
+      gh_state=no
+    fi
+  fi
+  [[ "${gh_state}" == yes ]]
+}
+
+# print_releases SLUG OLD NEW: the releases whose tags are in NEW's history
+# and not in OLD's, newest first, or why there are none to print
+print_releases() {
+  local slug="$1" old="$2" new="$3" releases between tag link found=''
+  if [[ -z "${slug}" ]]; then
+    echo '     releases: not looked up, not a GitHub repository'
+  elif ! gh_ready; then
+    echo '     releases: not looked up, gh is not installed or not signed in'
+  elif ! releases="$(gh api --paginate "repos/${slug}/releases?per_page=100" \
+    --jq '.[] | select(.draft | not) | [.tag_name, .html_url] | @tsv' 2> /dev/null)"; then
+    echo '     releases: not looked up, gh could not list them'
+  else
+    between="$(cache_git tag --merged "${new}" --no-merged "${old}")"
+    while IFS=$'\t' read -r tag link; do
+      if [[ -n "${tag}" ]] && grep -qxF -- "${tag}" <<< "${between}"; then
+        echo "     release: ${tag} ${link}" | clean
+        found=1
+      fi
+    done <<< "${releases}"
+    [[ -n "${found}" ]] || echo '     releases: none in between'
+  fi
+}
+
+###
+# Inspect each pin
+###
+current=0 behind=0 failed=0
+declare -A fetched=() fetch_message=() move_to=()
+header=''
+
+# report LINE...: print lines under the name of the pin file they belong to
+report() {
+  if [[ "${header}" != "${file}" ]]; then
+    [[ -z "${header}" ]] || echo
+    echo "${file#"${root}/"}"
+    header="${file}"
+  fi
+  printf '%s\n' "$@"
+}
+
+# failure LINE...: report a pin, or a line, that could not be inspected
+failure() {
+  report "$@"
+  failed=$((failed + 1))
+}
+
+# inspect I: report entry I, and note the commit to move it to
+inspect() {
+  local i="$1" name url old new tip slug count waiting line verb
+  name="${entry_name[i]}" url="${entry_url[i]}" old="${entry_commit[i]}"
+
+  # one cache repository per URL, named by git's hash of the URL
+  repo_dir="${cache_root}/$(printf '%s' "${url}" | git hash-object --stdin).git"
+  if [[ -z "${fetched[${url}]:-}" ]]; then
+    fetched[${url}]=failed
+    mkdir -p "${cache_root}"
+    # --template= keeps the user's hook templates out of the cache
+    git init -q --bare --template= "${repo_dir}"
+    git --git-dir="${repo_dir}" config remote.origin.url "${url}"
+    # the default branch, and the tags that tell which releases are in between
+    if fetch_into_cache '+HEAD:refs/pins/head' '+refs/tags/*:refs/tags/*'; then
+      fetched[${url}]=ok
+    else
+      fetch_message[${url}]="$(head -n 1 <<< "${fetch_error}" | clean)"
+    fi
+  fi
+  if [[ "${fetched[${url}]}" != ok ]]; then
+    failure "🔴 ${name}: cannot reach ${url}" "     ${fetch_message[${url}]}"
+    return
+  fi
+  # a pinned commit that has left the default branch has to be asked for
+  if ! cache_git cat-file -e "${old}^{commit}" 2> /dev/null; then
+    if ! fetch_into_cache "+${old}:refs/pins/pinned/${old}" ||
+      ! cache_git cat-file -e "${old}^{commit}" 2> /dev/null; then
+      failure "🔴 ${name}: ${url} has no commit ${old}"
+      return
+    fi
+  fi
+
+  tip="$(cache_git rev-parse --verify --quiet 'refs/pins/head^{commit}')"
+  new="$(cache_git rev-list -1 --first-parent --before="${cutoff}" "${tip}")"
+  # current also when the pin is already past the newest commit on offer, as
+  # after a move with a shorter cooldown
+  if [[ -z "${new}" || "${new}" == "${old}" ]] || cache_git merge-base --is-ancestor "${new}" "${old}"; then
+    line="🟢 ${name} $(cache_git rev-parse --short "${old}") is current"
+    waiting="$(cache_git rev-list --count "${old}..${tip}")"
+    if [[ "${waiting}" -gt 0 ]]; then
+      line+=", $(plural "${waiting}" 'newer commit') inside the ${cooldown}-day cooldown"
+    fi
+    report "${line}"
+    current=$((current + 1))
+    return
+  fi
+
+  count="$(cache_git rev-list --count "${old}..${new}")"
+  if [[ "${action}" == move ]]; then verb='🟢 '"${name}"' moved:'; else verb='⚠️ '"${name}"' is behind:'; fi
+  report "${verb} $(cache_git rev-parse --short "${old}") -> $(cache_git rev-parse --short "${new}"), $(plural "${count}" commit)"
+  # --no-show-signature: the user's log.showSignature would run gpg on each
+  cache_git log --no-show-signature --format='     %h %s' "${old}..${new}" | clean
+  if ! cache_git merge-base --is-ancestor "${old}" "${new}"; then
+    echo '     note: the pinned commit is not in the history of the newer one'
+  fi
+  slug="$(github_slug "${url}")"
+  [[ -z "${slug}" ]] || echo "     compare: https://github.com/${slug}/compare/${old}...${new}"
+  print_releases "${slug}" "${old}" "${new}"
+  behind=$((behind + 1))
+  move_to[${i}]="${new}"
+}
+
+pins=0
+for i in "${!entry_file[@]}"; do
+  file="${entry_file[i]}"
+  if [[ -n "${entry_error[i]}" ]]; then
+    failure "🔴 ${file#"${root}/"}:${entry_line[i]}: ${entry_error[i]}"
+  elif selected "${entry_name[i]}"; then
+    pins=$((pins + 1))
+    # the pin file is not on stdin here, but git and gh must not wait on a terminal either
+    inspect "${i}" < /dev/null
+  fi
+done
+
+###
+# Rewrite the pin files
+###
+if [[ "${action}" == move ]]; then
+  for file in "${pin_files[@]}"; do
+    changed=''
+    mapfile -t lines < "${file}"
+    for i in "${!move_to[@]}"; do
+      [[ "${entry_file[i]}" == "${file}" ]] || continue
+      lines[entry_line[i] - 1]="${entry_name[i]} ${entry_url[i]} ${move_to[${i}]}"
+      changed=1
+    done
+    [[ -z "${changed}" ]] || printf '%s\n' "${lines[@]}" > "${file}"
+  done
+fi
+
+echo
+if [[ "${action}" == move ]]; then
+  echo "$(plural "${pins}" pin): ${current} current, ${behind} moved, ${failed} failed"
+  [[ "${behind}" -eq 0 ]] || echo 'Read the diff of the pin files, then commit it.'
+else
+  echo "$(plural "${pins}" pin): ${current} current, ${behind} behind, ${failed} failed"
+fi
+[[ "${failed}" -eq 0 ]]

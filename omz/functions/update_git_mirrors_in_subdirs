@@ -16,7 +16,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: update_git_mirrors_in_subdirs [--dry-run] [--yes]
 Fetch every git repository in the current directory's subdirectories, then push each one to its origin with --mirror.
 
@@ -57,14 +57,16 @@ done
 
 # Collect the repositories first so the whole list can be shown before anything
 # is pushed. (N) nullglob so an empty directory loops zero times; (/) restricts
-# to directories and yields names without a trailing slash.
+# to directories and yields names without a trailing slash. Only the top of a
+# repository counts: run inside a repository by mistake, this would otherwise
+# push that repository once for each of its subdirectories.
 local -a repos
 for dir in *(N/); do
-  git -C "$dir" rev-parse --git-dir &>/dev/null && repos+=("$dir")
+  _is_git_repo_top "$dir" && repos+=("$dir")
 done
 
 if (( ${#repos} == 0 )); then
-  pprint "⚠️  No git repositories found in subdirectories of $PWD" "$fgYellow"
+  pprint "⚠️ No git repositories found in subdirectories of $PWD" "$fgYellow"
   return 0
 fi
 
@@ -73,10 +75,10 @@ pprint "These repositories will be mirrored to their origin:" "$fgCyan" "$txBold
 echo
 for dir in "${repos[@]}"; do
   remote=$(git -C "$dir" remote get-url --push origin 2>/dev/null)
-  printf '  %-30s %s\n' "$dir" "${remote:-⚠ no origin remote}"
+  printf '  %-30s %s\n' "$dir" "${remote:-⚠️ no origin remote}"
 done
 echo
-pprint "⚠ push --mirror deletes remote branches and tags you do not have locally." "$fgYellow"
+pprint "⚠️ push --mirror deletes remote branches and tags you do not have locally." "$fgYellow"
 echo
 
 if (( dry_run )); then
@@ -88,7 +90,7 @@ if (( ! assume_yes )); then
   printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
     return 1
   fi
   echo
@@ -101,7 +103,7 @@ for dir in "${repos[@]}"; do
   if git -C "$dir" fetch -p origin; then
     pprint "  ✅ Fetch completed" "$fgGreen"
   else
-    pprint "  🔴 Fetch failed" "$fgRed"
+    pprint "  🔴 Fetch failed" "$fgRed" >&2
     ((failed++))
   fi
 
@@ -109,7 +111,7 @@ for dir in "${repos[@]}"; do
   if git -C "$dir" push --mirror; then
     pprint "  ✅ Mirror push completed" "$fgGreen"
   else
-    pprint "  🔴 Mirror push failed" "$fgRed"
+    pprint "  🔴 Mirror push failed" "$fgRed" >&2
     ((failed++))
   fi
 
@@ -117,7 +119,7 @@ for dir in "${repos[@]}"; do
 done
 
 if [[ $failed -gt 0 ]]; then
-  pprint "🔴 Completed with $failed error(s)" "$fgRed"
+  pprint "🔴 update_git_mirrors_in_subdirs: completed with $failed error(s)" "$fgRed" >&2
   return 1
 else
   pprint "✅ All mirrors updated successfully" "$fgGreen"

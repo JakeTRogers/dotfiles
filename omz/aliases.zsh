@@ -5,8 +5,6 @@ alias czt='git_tag_semver'
 alias digg='dig +short +search '
 # Long listing
 alias dir='ls -l'
-# 50 largest directories here, in MB, descending
-alias dutop='sudo du -m --max-depth=1 . | sort -nr | head -n50'
 # grep with color always enabled
 alias grep='grep --color=auto'
 # Join stdin lines into one pipe-delimited alternation
@@ -15,6 +13,8 @@ alias grepify=' tr -s "\n" "|" | sed "s/|$//"'
 alias h='history'
 # IPv4 address per interface, loopback excluded, as a table
 alias ip4="command ip -o -4 a | grep -v ': lo' | sed 's/[0-9]\+\:\s*//;s/\// \//' | column -t"
+# kubectl
+alias k=kubectl
 # List all, long, with type indicators
 alias l='ls -alF'
 # List all, long
@@ -41,10 +41,14 @@ alias sssh='ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 alias sscp='scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 # Convert whitespace-separated stdin into CSV
 alias toCSV="awk 'BEGIN { OFS=\",\" } { \$1=\$1; print }'"
-# tmux forced to 256 colors
-alias tmux='tmux -2'
-# git pull every plugin under ~/.vim/bundle
-alias update_vim_plugins='for dir in $(ls -1 ~/.vim/bundle); do echo "$dir"; git -C "$HOME/.vim/bundle/$dir" pull; echo; done'
+
+# git stuff
+# Merge a pull request, the current branch's by default, and delete its branch (gh pr merge -d)
+alias ghm='gh pr merge -d'
+# Watch a GitHub Actions run until it finishes (gh run watch)
+alias ghrw='gh run watch'
+# ⚠ Unstage and discard changes to the given paths
+alias grsw='git restore --staged --worktree'
 
 # date stuff
 # Today as YYYY-MM-DD

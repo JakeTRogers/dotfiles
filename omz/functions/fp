@@ -51,7 +51,7 @@ case "$command" in
     ;;
   *)
     pprint "🔴 fp: unknown command: $command" "$fgRed" >&2
-    fp help >&2
+    pprint "Run 'fp --help' for usage." "$fgYellow" >&2
     return 1
     ;;
 esac

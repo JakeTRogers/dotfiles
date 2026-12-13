@@ -4,7 +4,7 @@ House conventions that need judgement to apply. Mechanical rules belong in pre-c
 
 ## Status markers in Installer output
 
-Each status line the Installer prints starts with one status marker. Continuation lines of a multi-line message, such as the config snippet in a warning, carry none.
+Each status line the Installer prints starts with one status marker. Continuation lines of a multi-line message, such as the config snippet in a warning, carry none. A 🔴 line goes to stderr, with the continuation lines of its message.
 
 | Marker | Meaning                                                 |
 | ------ | ------------------------------------------------------- |
@@ -13,10 +13,11 @@ Each status line the Installer prints starts with one status marker. Continuatio
 | ⚠️     | Warning: something is wrong, but the Installer continues |
 | 🔵     | Configuring a Tool (its Configure step)                 |
 | ⚪     | Installing a Tool (its Install step)                    |
+| ⏭️     | An Exclusion, which the run leaves out                  |
 
 ⚠️ is the only warning marker. Don't use 🟡 or other markers for warnings.
 
-These rules cover Installer output only: the `echo` lines in each Tool's `install.sh` and `configure.sh`, and the lines the `bin/dotfiles` runner prints. The omz functions follow their own `pprint` conventions, where 🔵 means general information, so don't flag those against this table.
+These rules cover Installer output only: the `echo` lines in `install.sh`, in each Tool's `install.sh` and `configure.sh`, and the lines the `bin/dotfiles` runner prints. The omz functions follow their own `pprint` conventions, written in [Status lines](omz/README.md#status-lines), where 🔵 means general information, so don't flag those against this table.
 
 ## Glossary terms
 

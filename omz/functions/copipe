@@ -8,7 +8,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: copipe [OPTIONS] [--preset PRESET] [--prompt TEXT]
 Pipe terminal input to GitHub Copilot for analysis.
 
@@ -137,10 +137,12 @@ while [[ $# -gt 0 ]]; do
       ;;
     -*)
       pprint "🔴 copipe: unknown option: $1" "$fgRed" >&2
+      pprint "Run 'copipe --help' for usage." "$fgYellow" >&2
       return 1
       ;;
     *)
       pprint "🔴 copipe: unexpected argument: $1" "$fgRed" >&2
+      pprint "Run 'copipe --help' for usage." "$fgYellow" >&2
       return 1
       ;;
   esac
@@ -149,6 +151,7 @@ done
 # Validate preset name
 if [[ -n "$preset" ]] && [[ "$preset" != "fix" && "$preset" != "diff" && "$preset" != "explain" ]]; then
   pprint "🔴 copipe: unknown preset: $preset (choose from: fix, diff, explain)" "$fgRed" >&2
+  pprint "Run 'copipe --help' for usage." "$fgYellow" >&2
   return 1
 fi
 

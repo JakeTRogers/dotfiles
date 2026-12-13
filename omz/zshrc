@@ -1,10 +1,12 @@
 # Remind when the Checkout this file lives in is stale. It prints, so it stays
-# above the instant prompt preamble, where Powerlevel10k allows console output.
+# above the instant prompt preamble below.
 source "${${(%):-%x}:A:h}/checkout_reminder.zsh"
 
-# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
-# Initialization code that may require console input (password prompts, [y/n]
-# confirmations, etc.) must go above this block; everything else may go below.
+# Powerlevel10k's instant prompt, which p10k.zsh turns on: the prompt it cached
+# is drawn here, before the rest of this file runs. Until the shell is ready,
+# Powerlevel10k then gives what runs below no terminal: input reads nothing,
+# so a passphrase question goes unanswered, and output is held back, then
+# shown above the prompt, which jumps down. Whatever prints or asks goes above.
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
@@ -41,13 +43,9 @@ DEFAULT_USER="${USER:-$(id -un)}"
 # Case-sensitive completion must be off. _ and - will be interchangeable.
 # HYPHEN_INSENSITIVE="true"
 
-# Uncomment one of the following lines to change the auto-update behavior
-# zstyle ':omz:update' mode disabled  # disable automatic updates
-# zstyle ':omz:update' mode auto      # update automatically without asking
-zstyle ':omz:update' mode reminder  # just remind me to update when it's time
-
-# Uncomment the following line to change how often to auto-update (in days).
-zstyle ':omz:update' frequency 30
+# Oh My Zsh is pinned to a commit in omz/pins, and the Installer brings it
+# there. Its own update reminder would move it off that pin, so it stays off.
+zstyle ':omz:update' mode disabled
 
 # Uncomment the following line if pasting URLs and other text is messed up.
 DISABLE_MAGIC_FUNCTIONS="true"
@@ -91,13 +89,10 @@ DISABLE_MAGIC_FUNCTIONS="true"
 plugins=(
   colored-man-pages
   colorize
-  gh
   git
   gpg-agent
-  kubectl
   ssh-agent
   tmux
-  wd
   fzf-tab
   zsh-autosuggestions
   zsh-syntax-highlighting
@@ -105,6 +100,11 @@ plugins=(
 # The tmux plugin warns on every shell start when tmux is missing, and only
 # Full mode installs tmux.
 (( $+commands[tmux] )) || plugins=("${(@)plugins:#tmux}")
+# Oh My Zsh's wd plugin is not in the list: it runs its whole script at every
+# shell start. The wd function in omz/functions loads it the first time it runs.
+# Nor are its gh and kubectl plugins, which regenerate their completions at
+# every shell start: omz/completions ships _gh and _kubectl, and aliases.zsh
+# keeps the one kubectl alias in use, k.
 
 # Keep dedicated commit-history and Dependabot pull request completions
 # newest-first when filtering.
@@ -113,9 +113,23 @@ zstyle ':fzf-tab:complete:(gciaf|gcif|ghdr|ghist):*' fzf-flags --no-sort
 zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
 zstyle ':fzf-tab:complete:git_tag_semver:argument-[12]' fzf-flags --no-sort
 
+# gpg/gpg-agent.conf leaves enable-ssh-support off, so gpg-agent is not the
+# ssh agent. Saying so saves the gpg-agent plugin asking gpgconf at every
+# start and running gpg-connect-agent before every command; it then only
+# exports GPG_TTY. A machine that turns enable-ssh-support on sets this to yes.
+zstyle ':omz:plugins:gpg-agent' ssh-support no
+
 # ssh-agent config. zstyle sets one style per call.
 zstyle :omz:plugins:ssh-agent agent-forwarding yes
 zstyle :omz:plugins:ssh-agent lifetime 12h
+# Add no key at shell start. Checking that the keys in ~/.ssh are loaded
+# costs ssh-add and ssh-keygen at every start, and adding one asks for its
+# passphrase while the shell starts. ssh adds a key when it first uses it if
+# ~/.ssh/config sets AddKeysToAgent yes; without that, run ssh-add.
+zstyle :omz:plugins:ssh-agent lazy yes
+# Start an agent, where there is none, without saying so: the plugin runs below
+# the instant prompt preamble.
+zstyle :omz:plugins:ssh-agent quiet yes
 # The plugin manages a forwarded agent or the keys in ~/.ssh. With neither, as
 # in a fresh container or a Dev container whose Host forwards no agent, it has
 # nothing to do and prints "ssh-agent plugin requires ~/.ssh directory" on
@@ -185,11 +199,21 @@ if [[ -n ${AI_AGENT-} ]]; then
   }
 fi
 
-# You may need to manually set your language environment
-export LANG=en_US.UTF-8
-export LANGUAGE=en_US.UTF-8
+# Language: en_US.UTF-8 where the machine has that locale, or else the C.UTF-8
+# that small images carry instead. A locale the machine lacks makes perl and
+# locale warn on every run and leaves them with plain C. With neither locale,
+# or no `locale` to list them, the machine's own setting stays. `locale -a`
+# spells the encoding utf8 on some systems and UTF-8 on others.
+() {
+  (( $+commands[locale] )) || return 0
+  local -a locales=(${(Lf)"$(locale -a 2>/dev/null)"})
+  if (( ${locales[(I)en_us.utf(-|)8]} )); then
+    export LANG=en_US.UTF-8 LANGUAGE=en_US.UTF-8 LC_CTYPE=en_US.UTF-8
+  elif (( ${locales[(I)c.utf(-|)8]} )); then
+    export LANG=C.UTF-8 LC_CTYPE=C.UTF-8
+  fi
+}
 export LC_COLLATE=C
-export LC_CTYPE=en_US.UTF-8
 
 # Preferred editor: nvim locally, vim over SSH. Fall back to what is installed:
 # nvim is a Full mode Tool, and a Rebuild of a Dev container with a Home volume
@@ -202,6 +226,22 @@ else
   export VISUAL='vi'
 fi
 export EDITOR="$VISUAL"
+
+# bat refuses a theme cache that an older bat built, so after a Tool upgrade
+# of bat it fails on every call until the cache is rebuilt. Rebuild it in the
+# background, silently, when the bat binary is newer than the cache. Only file
+# times are compared, so a start with the cache up to date runs nothing. Left
+# alone: a ~/.config/bat that is not the bat Configure step's link to this
+# Checkout, whose cache is the user's own, and a missing cache, which bat
+# builds itself. The cache is where bat looks: BAT_CACHE_PATH, or else bat
+# under an absolute XDG_CACHE_HOME or ~/.cache.
+() {
+  local bat=${commands[bat]-} config=$HOME/.config/bat
+  [[ -n $bat && -L $config && ${config:A} == ${${(%):-%x}:A:h:h}/bat/config ]] || return 0
+  local metadata=${BAT_CACHE_PATH:-${${XDG_CACHE_HOME:#[^/]*}:-$HOME/.cache}/bat}/metadata.yaml
+  [[ -e $metadata && $bat -nt $metadata ]] || return 0
+  "$bat" cache --build &>/dev/null </dev/null &!
+}
 
 # auto accept and run autosuggest
 bindkey '^ ' autosuggest-execute
@@ -228,6 +268,7 @@ bindkey -e
 for file in "$ZSH_CUSTOM"/functions/*(.N); do
   autoload -Uz "${file:t}"
 done
+unset file
 
 # CTRL-G ? opens the cheatsheet picker. This deliberately replaces the binding
 # fzf-git installs, which listed only the CTRL-G chords through `zle -M`; the

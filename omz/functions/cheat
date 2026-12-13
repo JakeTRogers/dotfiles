@@ -29,7 +29,7 @@ local -a filter_cats
 while (( $# )); do
   case "$1" in
     -h|--help)
-      fold -w "${COLUMNS:-$(tput cols)}" -s <<'EOF'
+      fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: cheat [TERM] [OPTIONS]
 Searchable reference for this shell's key bindings, aliases, and functions.
 
@@ -61,7 +61,7 @@ EOF
     --audit) mode=audit ;;
     -*)
       pprint "🔴 cheat: unknown option: $1" "$fgRed" >&2
-      cheat --help >&2
+      pprint "Run 'cheat --help' for usage." "$fgYellow" >&2
       return 1
       ;;
     *) term="$1" ;;
@@ -78,7 +78,7 @@ if [[ "$mode" == audit ]]; then
   repo="$(readlink -f -- "$zc/aliases.zsh" 2>/dev/null)"
   repo="${repo%/omz/aliases.zsh}"
   if [[ -z "$repo" || ! -x "$repo/bin/cheatsheet_audit" ]]; then
-    pprint "🔴 cheat: could not locate the dotfiles repo from $zc/aliases.zsh" "$fgRed" >&2
+    pprint "🔴 cheat: could not locate the Checkout from $zc/aliases.zsh" "$fgRed" >&2
     return 1
   fi
   "$repo/bin/cheatsheet_audit" "$repo"

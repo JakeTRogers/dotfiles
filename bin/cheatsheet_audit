@@ -36,7 +36,7 @@ report() {
     [[ -n "${line// /}" ]] && lines+=("$line")
   done
   (( ${#lines[@]} )) || return 0
-  echo "⚠ $heading"
+  echo "⚠️ $heading"
   printf '    %s\n' "${lines[@]}"
   issues=$(( issues + ${#lines[@]} ))
 }

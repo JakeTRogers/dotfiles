@@ -4,7 +4,7 @@
 
 emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: git_delete_head_semver_tags
 Delete any local semver tags (vX.Y.Z or X.Y.Z) that point at HEAD.
 
@@ -15,7 +15,7 @@ EOF
 fi
 
 if ! git rev-parse --git-dir &>/dev/null; then
-  pprint "🔴 not a git repository" "$fgRed" >&2
+  pprint "🔴 git_delete_head_semver_tags: not a git repository" "$fgRed" >&2
   return 1
 fi
 
@@ -30,6 +30,6 @@ fi
 
 local tag
 for tag in "${tags[@]}"; do
-  pprint "🗑️  Deleting tag $tag from HEAD" "$fgYellow"
+  pprint "🗑️ Deleting tag $tag from HEAD" "$fgYellow"
   git tag -d "$tag"
 done

@@ -6,6 +6,13 @@
 # helpers below, sources the test file, and exits with the number of failed
 # checks (255 at most).
 #
+# Reaching the end of the test file is part of passing. zsh abandons a sourced
+# file at some errors, such as a bad parameter flag, and goes on after `source`
+# with the remaining checks never run, so a file that stops partway counts as
+# one failed check. `source` returns the status of the last command it ran,
+# which is how the harness tells: end a test file on a command that succeeds,
+# as `expect` does whether its check passes or fails.
+#
 # A test file is named after the function it tests and checks behaviour through
 # _isolated. Its `# covers:` line names any other files whose changes should run
 # it, such as the completions it drives; the runner adds the function itself and
@@ -78,8 +85,10 @@ _isolated() {
 
 # The globals a snippet leaves behind, one per line. Autoloaded functions run
 # in the caller's scope, so a name they forget to declare local outlives them.
-# Ignored: names the shell itself updates on any command, and _isolated's own.
-local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste)$'
+# Ignored: names the shell itself updates on any command, funcstack, which the
+# zsh/parameter module defines the first time a helper reads it to name its
+# caller, and _isolated's own.
+local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste|funcstack)$'
 _leak_diff() {  # $1 = snippet
   _isolated '
     __before=$(typeset +g | sort)
@@ -111,7 +120,7 @@ _fixture_failed() {  # _fixture_failed <name>: report a setup that failed, with 
 
 # $1/w on feat (C3), branched from main (C1 C2) on the bare $1/up.git, whose
 # HEAD names main. The local main is left behind at C1, so only origin/main is
-# the real branch base.
+# the real Branch base.
 _fixture_feature_branch() {  # _fixture_feature_branch <dir>
   (
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -170,6 +179,11 @@ mkdir -p "$sandbox"
 : > "$setup_log"
 
 print -r -- "── ${test_file:t:r} ──"
-source "$test_file"
+local reached_end=0
+source "$test_file" && reached_end=1
 rm -rf -- "$scratch"
+if (( ! reached_end )); then
+  print -r -- "  🔴 ${test_file:t} stopped before its end, or its last command failed"
+  (( failures++ ))
+fi
 exit $(( failures > 255 ? 255 : failures ))

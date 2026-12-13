@@ -11,15 +11,20 @@
 # goes to the same-named branch on origin.
 #
 # Usage:
-#   target=(${(z)"$(_push_target "$branch")"}) || return 1
+#   target=(${(s: :)"$(_push_target "$branch")"}) || return 1
 #   remote=$target[1] remote_branch=$target[2] tracking_ref=$target[3]
+#
+# Split the line on its spaces, never with (z): git allows no space in a
+# branch, remote or ref name, but it does allow &, ;, | and quotes in a branch
+# name, which (z) splits at as the shell would.
 #
 # Arguments:
 #   $1  Local branch name
 # Outputs:
-#   Four words: the remote, the branch on it, the full name of its remote-tracking
-#   ref, and which part of the rule applied: upstream or origin. The ref need not
-#   exist: the branch may never have been pushed, or its upstream may be gone.
+#   Four words on one line, a space between them: the remote, the branch on
+#   it, the full name of its remote-tracking ref, and which part of the rule
+#   applied: upstream or origin. The ref need not exist: the branch may never
+#   have been pushed, or its upstream may be gone.
 # Returns:
 #   0 normally, 1 with no output when the branch has no upstream to use and there
 #   is no remote named origin

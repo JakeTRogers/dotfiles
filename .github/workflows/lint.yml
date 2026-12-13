@@ -9,13 +9,25 @@ concurrency:
   group: lint-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        persist-credentials: false  # the hooks run the pull request's own scripts
     - name: Install zsh
       run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+    - name: Install pre-commit
+      # At the version .github/lint/requirements.txt pins, in a virtualenv of
+      # its own so the runner's Python is left as it is
+      run: |
+        python3 -m venv "${RUNNER_TEMP}/pre-commit"
+        "${RUNNER_TEMP}/pre-commit/bin/pip" install -r .github/lint/requirements.txt
     - name: Run pre-commit on all files
-      run: pipx run pre-commit run --all-files --show-diff-on-failure
+      run: |
+        "${RUNNER_TEMP}/pre-commit/bin/pre-commit" run --all-files --show-diff-on-failure

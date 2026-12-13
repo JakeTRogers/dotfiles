@@ -1,7 +1,7 @@
 #######################################
 # cdr - Change directory to a git repository
 # Arguments:
-#   None
+#   -h, --help  Show help
 # Outputs:
 #   Interactive fzf selection of git repositories in ~/gitrepos, then cd into it
 # Returns:
@@ -9,10 +9,22 @@
 #######################################
 
 emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: cdr
+Pick a git repository under ~/gitrepos with fzf, linked worktrees included, and cd into it. It needs fd, which Debian and Ubuntu name fdfind.
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
 local repo fd_cmd
 # debian/ubuntu package fd as fdfind
 fd_cmd=$(command -v fd || command -v fdfind) || {
-  pprint "🔴 fd is required, but not found." "$fgRed" >&2
+  pprint "🔴 cdr: fd is required, but not found." "$fgRed" >&2
   return 1
 }
 repo=$(

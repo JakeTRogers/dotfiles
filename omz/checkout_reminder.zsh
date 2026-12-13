@@ -8,10 +8,16 @@
 #     fetch, which runs in the background at most once a day; or
 #   - HEAD differs from the commit install.sh recorded on its last run.
 #
-# zshrc sources this above the Powerlevel10k instant prompt preamble, the one
-# place console output does not trip p10k's warning. Startup never waits on
-# the network, and this stays quiet on any other branch, when the fetch fails,
-# and when install.sh has recorded nothing yet.
+# That command is dotup, which pulls the Checkout, runs the Installer and
+# reloads the shell, or dotup --no-pull when there is nothing to pull. It
+# passes no Install mode on a machine that has saved its Machine choices,
+# which every run applies. On a machine without them a bare run is Minimal
+# mode, so the command names Full mode when the last run was one.
+#
+# zshrc sources this above the Powerlevel10k instant prompt preamble: output
+# below it is held back until the shell is ready, and makes the prompt jump.
+# Startup never waits on the network, and this stays quiet on any other
+# branch, when the fetch fails, and when install.sh has recorded nothing yet.
 
 () {
   emulate -L zsh
@@ -55,15 +61,18 @@
   done
 
   local checkout_display=${(D)checkout}
-  local install_cmd='./install.sh'
-  [[ $installed[mode] == full ]] && install_cmd+=' full'
+  local mode_arg=''
+  local choices=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/choices
+  [[ ! -e $choices && $installed[mode] == full ]] && mode_arg=' full'
 
   # Exit status 1 means origin's default branch is not in HEAD's history;
   # anything above 1 is an error, which says nothing about being behind.
   command git -C $checkout merge-base --is-ancestor $origin_default HEAD 2>/dev/null
   if (( $? == 1 )); then
-    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Update with: cd $checkout_display && git pull --ff-only && $install_cmd"
+    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Re-run with: dotup$mode_arg"
   elif [[ $head != $installed[commit] ]]; then
-    print -ru2 -- "dotfiles: $checkout_display has changed since install.sh last ran. Apply with: cd $checkout_display && $install_cmd"
+    # Nothing to pull as of the last fetch. HEAD may hold commits origin
+    # lacks, and a --ff-only pull would fail once origin moves on.
+    print -ru2 -- "dotfiles: $checkout_display has changed since install.sh last ran. Apply with: dotup --no-pull$mode_arg"
   fi
 }

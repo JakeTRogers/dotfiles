@@ -30,6 +30,18 @@ _Avoid_: workstation mode, full install
 One program or configuration set that the Installer sets up as a unit, such as git, omz or neovim.
 _Avoid_: package, module, component
 
+**Tool list**:
+The one list of every Tool the Installer sets up, which gives each Tool's Install mode and the Tools it needs.
+_Avoid_: registry, manifest, tools file
+
+**Exclusion**:
+A Tool that a machine leaves out of its Install mode. The Installer skips it and removes nothing.
+_Avoid_: skip, disabled Tool, opt-out
+
+**Machine choices**:
+A machine's saved Install mode and Exclusions, which every Installer run applies. A machine with none runs Minimal mode with no Exclusions.
+_Avoid_: profile, settings, config file
+
 **Install step**:
 Putting a Tool's program on the machine.
 _Avoid_: setup
@@ -37,6 +49,14 @@ _Avoid_: setup
 **Configure step**:
 Applying this repo's settings and plugins to a Tool.
 _Avoid_: setup, linking
+
+**Re-run**:
+Running the Installer again on a machine to apply a newer Checkout.
+_Avoid_: upgrade, update, reinstall
+
+**Tool upgrade**:
+Moving an installed Tool to a newer version.
+_Avoid_: update, upgrade (on its own)
 
 ### Environments
 

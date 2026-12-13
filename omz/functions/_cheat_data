@@ -99,7 +99,7 @@ curated=(
   $'tmux-tools\tkey\tCTRL-B ALT-p\tScreen capture the pane to a file\ttxt:tmux-logging. CTRL-B ALT-SHIFT-P instead saves the complete\\nscrollback history, not just the visible screen.'
   $'tmux-tools\tkey\tCTRL-B ALT-c\tClear this pane\047s history\ttxt:tmux-logging. Drops the scrollback buffer for the pane.'
   $'tmux-tools\tkey\tCTRL-B CTRL-S\tSave the whole tmux environment\ttxt:tmux-resurrect. Records every session, window, pane, layout,\\nand working directory.\\n\\nCTRL-B CTRL-R restores it, including after a reboot.'
-  $'tmux-tools\tkey\tCTRL-B I\tInstall plugins listed in tmux.conf\ttxt:tpm. CTRL-B U updates them, CTRL-B ALT-u removes any that are\\nno longer listed.'
+  $'tmux-tools\tkey\tCTRL-B I\tInstall plugins listed in tmux.conf\ttxt:tpm. Every plugin is pinned in tmux/pins and already in place,\\nso this fetches nothing and CTRL-B U moves none. CTRL-B ALT-u\\nremoves any that are no longer listed.'
   $'tmux-tools\tkey\tCTRL-B ?\tList every tmux binding\ttxt:tmux\047s own binding list. Exhaustive but unsorted and unsearchable,\\nwhich is why the useful ones are curated here.'
 
   $'tmux-copy\tkey\tCTRL-B [\tEnter copy mode\ttxt:Scroll back through pane history. Bindings are emacs style,\\nset by mode-keys in tmux/tmux.conf.\\n\\nCTRL-B ] pastes the buffer back.'
@@ -128,7 +128,6 @@ for f in "$functions_dir"/*(.N); do
     decode_*)                        cat=crypto ;;
     install_*)                       cat=install ;;
     copipe|ccm)                      cat=ai ;;
-    update_omz_all)                  cat=zsh ;;
     cdr|ff|rgd|rgf)                  cat=files ;;
     delta_toggle)                    cat=git ;;
     g*|czbnt|update_git_mirrors_in_subdirs) cat=git ;;

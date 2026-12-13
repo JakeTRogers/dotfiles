@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Check the conventions of the Installer's scripts that shellcheck does not:
+# install.sh, bin/dotfiles and each Tool's install.sh and configure.sh, bash
+# and zsh alike. Pre-commit gives it the files.
+#
+#   bin/installer_lint FILE...
+#
+# - The first command is set -euo pipefail, so an unset variable or a failed
+#   stage of a pipe stops the script, as a failed command does.
+# - A function is defined as name() {, without the function keyword.
+# - A status line starts with one of the status markers CODING_STANDARDS.md
+#   lists, and a 🔴 line goes to stderr. A status line is the string an echo
+#   or a printf prints: printf's format, or the argument after a '%s\n'
+#   format. Output that goes to a file or a pipe is none, nor is a value
+#   printed from a variable, such as "${report}", nor the body of a heredoc.
+#   Which marker fits a line stays a call for review.
+
+set -euo pipefail
+
+failures=0
+fail() { echo "🔴 ${1}"; failures=$((failures + 1)); }
+
+marker_re='^(🟢|🔴|⚠️|🔵|⚪|⏭️) '
+# echo or printf as a command: first on the line, or after ; & | { then else
+# or do. The rest of the line follows it.
+command_re='(^|[;&|{]|[[:space:]](then|else|do))[[:space:]]*(echo|printf)[[:space:]]+(.*)$'
+heredoc_re='(^|[^<])<<(-?)[[:space:]]*["'\'']?([A-Za-z_][A-Za-z0-9_]*)'
+
+# unquoted TEXT prints TEXT without its quoted strings, read from the left as
+# the shell does
+unquoted() {
+  local text="${1}" out='' quote='' c i
+  for ((i = 0; i < ${#text}; i++)); do
+    c="${text:i:1}"
+    if [[ "${c}" == "\\" && "${quote}" != "'" ]]; then
+      i=$((i + 1))
+    elif [[ -n "${quote}" ]]; then
+      [[ "${c}" != "${quote}" ]] || quote=''
+    elif [[ "${c}" == "'" || "${c}" == '"' ]]; then
+      quote="${c}"
+    else
+      out+="${c}"
+    fi
+  done
+  printf '%s\n' "${out}"
+}
+
+# check_status_line FILE LINE_NUMBER LINE checks the echo or printf on LINE,
+# with any continuation lines joined to it
+check_status_line() {
+  local file="${1}" number="${2}" line="${3}" command rest text after
+  [[ "${line}" =~ ${command_re} ]] || return 0
+  command="${BASH_REMATCH[3]}"
+  rest="${BASH_REMATCH[4]}"
+  if [[ "${command}" == echo ]]; then
+    while [[ "${rest}" =~ ^-[a-zA-Z]+[[:space:]]+(.*)$ ]]; do
+      rest="${BASH_REMATCH[1]}"
+    done
+  elif [[ "${rest}" =~ ^(\'%s\\n\'|\"%s\\n\")[[:space:]]+(.*)$ ]]; then
+    rest="${BASH_REMATCH[2]}"
+  fi
+  # a value printed from a variable or a command
+  [[ "${rest}" != \$* && "${rest}" != \"\$* ]] || return 0
+  text="${rest#[\"\']}"
+  # what follows the strings: a redirect to a file or a pipe takes the output
+  # away from the terminal
+  after="$(unquoted "${rest}")"
+  if [[ "${after//>&2/}" == *'>'* || "${after//||/}" == *'|'* ]]; then
+    return 0
+  fi
+  if [[ ! "${text}" =~ ${marker_re} ]]; then
+    fail "${file}:${number}: a status line starts with a status marker: ${line}"
+  elif [[ "${text}" == '🔴 '* && "${after}" != *'>&2'* ]]; then
+    fail "${file}:${number}: a 🔴 line goes to stderr, with >&2: ${line}"
+  fi
+}
+
+for file in "$@"; do
+  # the first line that is neither empty nor a comment, the shebang included
+  first="$(awk '!/^[[:space:]]*(#|$)/ { print; exit }' "${file}")"
+  if [ "${first}" != 'set -euo pipefail' ]; then
+    fail "${file}: the first command is '${first}', not 'set -euo pipefail'"
+  fi
+  while IFS= read -r line; do
+    fail "${file}:${line%%:*}: define the function as name() {, without the function keyword"
+  done < <(grep -nE '^[[:space:]]*function[[:space:]]' "${file}" || true)
+
+  mapfile -t lines < "${file}"
+  delimiter='' strip_tabs='' logical='' start=0
+  for i in "${!lines[@]}"; do
+    line="${lines[${i}]}"
+    if [[ -n "${delimiter}" ]]; then
+      if [[ -n "${strip_tabs}" ]]; then
+        line="${line#"${line%%[!$'\t']*}"}"
+      fi
+      if [[ "${line}" == "${delimiter}" ]]; then
+        delimiter=''
+      fi
+      continue
+    fi
+    if [[ -z "${logical}" ]]; then
+      start=$((i + 1))
+      [[ ! "${line}" =~ ^[[:space:]]*# ]] || continue
+    fi
+    # a line that ends in a backslash goes on in the next one
+    if [[ "${line}" == *\\ ]]; then
+      logical+="${line%\\} "
+      continue
+    fi
+    logical+="${line}"
+    check_status_line "${file}" "${start}" "${logical}"
+    if [[ "${logical}" =~ ${heredoc_re} ]]; then
+      strip_tabs="${BASH_REMATCH[2]}"
+      delimiter="${BASH_REMATCH[3]}"
+    fi
+    logical=''
+  done
+done
+
+if [ "${failures}" -ne 0 ]; then
+  exit 1
+fi

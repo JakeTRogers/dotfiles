@@ -27,7 +27,7 @@ _ghist() {
     history_cmd=(git log --oneline --no-decorate "${base_branch:-HEAD~25}..HEAD")
   fi
 
-  local i=0
+  local i=0 line
   while IFS= read -r line; do
     local hash=${line%% *}
     local msg=${line#* }

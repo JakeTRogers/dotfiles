@@ -4,7 +4,7 @@
 
 emulate -L zsh
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: install_it <source_file> [target_file]
 Uses the install command to install an executable from ~/install to /usr/local/bin by default.
 
@@ -28,7 +28,7 @@ fi
 
 # ensure the source file exists
 if [ ! -f "${source_file}" ]; then
-  pprint "🔴 ${source_file} not found" "$fgRed" "$txBold" >&2
+  pprint "🔴 install_it: ${source_file} not found" "$fgRed" "$txBold" >&2
   return 1
 fi
 
@@ -45,6 +45,6 @@ if sudo install -v -m 755 -o root -g root "${source_file}" "${target_file}"; the
   rm -vf "${source_file}"
   pprint "📦 Successfully installed: ${target_file}" "$fgGreen"
 else
-  pprint "🔴 failed to install: ${source_file}" "$fgRed" "$txBold" >&2
+  pprint "🔴 install_it: failed to install: ${source_file}" "$fgRed" "$txBold" >&2
   return 1
 fi

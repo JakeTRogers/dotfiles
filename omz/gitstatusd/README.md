@@ -13,7 +13,7 @@ This directory builds gitstatusd with a one-line patch that accepts `extensions.
 | `build.sh`                | Builds `gitstatusd-linux-x86_64` in podman or docker                             |
 | `test.sh`                 | Checks that a binary reads a repo and a worktree that use relative paths         |
 
-The binary is never committed. The [gitstatusd workflow](../../.github/workflows/gitstatusd.yml) builds it and attaches it to a GitHub release, and the omz Configure step downloads it to `~/.local/share/gitstatusd/<version>/gitstatusd` after checking it against `release_sha256`. `zshrc` sets `GITSTATUS_DAEMON` to that file only when `<version>` matches the gitstatus that powerlevel10k bundles, because powerlevel10k refuses a gitstatusd of any other version. Otherwise the prompt uses powerlevel10k's own gitstatusd.
+The binary is never committed. The [gitstatusd workflow](../../.github/workflows/gitstatusd.yml) builds it and attaches it to a GitHub release, and the omz Configure step downloads it to `~/.local/share/gitstatusd/<version>/gitstatusd` after checking it against `release_sha256`. `zshrc` sets `GITSTATUS_DAEMON` to that file only when `<version>` matches the gitstatus that powerlevel10k bundles, because powerlevel10k refuses a gitstatusd of any other version. Otherwise the prompt uses powerlevel10k's own gitstatusd, which the Configure step fetches only then.
 
 ## Build and test locally
 
@@ -38,7 +38,7 @@ The build is reproducible: the same pins give a byte-identical binary, locally o
 
 ## When powerlevel10k updates gitstatus
 
-The omz Configure step prints a ⚠️ warning when the pinned release no longer matches powerlevel10k's gitstatus version, and the prompt falls back to powerlevel10k's own gitstatusd until a new release is pinned. To follow powerlevel10k:
+Powerlevel10k changes only when its pin in [omz/pins](../pins) moves. The omz Configure step prints a ⚠️ warning when the pinned release no longer matches powerlevel10k's gitstatus version, and the prompt falls back to powerlevel10k's own gitstatusd until a new release is pinned. To follow powerlevel10k:
 
 1. Find the gitstatus commit that powerlevel10k bundles: its `gitstatus/` directory is a subtree of [romkatv/gitstatus](https://github.com/romkatv/gitstatus). Set `gitstatus_commit` to it.
 2. Run `build.sh`. It fails if the libgit2 fork commit that gitstatus pins has moved and the patch no longer applies; rework the patch against the new commit.

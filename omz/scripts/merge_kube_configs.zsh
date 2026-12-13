@@ -17,7 +17,7 @@ fi
 config_files=(${source_dir}/config.*(N))  # (N) = Nullglob
 
 if (( ${#config_files[@]} == 0 )); then
-  echo "No config files found in $source_dir"
+  echo "No config files found in $source_dir" >&2
   exit 1
 fi
 

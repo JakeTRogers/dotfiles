@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 test -d "${HOME}/.config/nvim" || mkdir "${HOME}/.config/nvim"
 

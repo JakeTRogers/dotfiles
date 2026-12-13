@@ -18,14 +18,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     -b|--base)
       if [[ $# -lt 2 || -z "$2" ]]; then
-        pprint "🔴 $1 requires a ref argument." "$fgRed" >&2
+        pprint "🔴 gcfuh: $1 requires a ref argument." "$fgRed" >&2
         return 1
       fi
       base_ref="$2"
       shift 2
       ;;
     --base=)
-      pprint "🔴 --base requires a non-empty ref." "$fgRed" >&2
+      pprint "🔴 gcfuh: --base requires a non-empty ref." "$fgRed" >&2
       return 1
       ;;
     --base=?*)
@@ -37,7 +37,8 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     -?*)
-      pprint "🔴 unknown option: $1" "$fgRed" >&2
+      pprint "🔴 gcfuh: unknown option: $1" "$fgRed" >&2
+      pprint "Run 'gcfuh --help' for usage." "$fgYellow" >&2
       return 1
       ;;
     *)
@@ -47,7 +48,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if (( show_help )); then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: gcfuh [-a] [-b REF] [FILE...]
 Interactive git commit --fixup helper using fzf.
 
@@ -127,10 +128,7 @@ setopt typeset_silent
 _fzf_git_check || return 1
 
 # This helper is fzf-driven; fail clearly if fzf is unavailable
-if ! command -v fzf >/dev/null 2>&1; then
-  pprint "🔴 gcfuh requires fzf, which was not found in PATH." "$fgRed" >&2
-  return 1
-fi
+_require fzf || return 1
 
 # Separator for section headers (using box-drawing characters)
 local SEP='─────────'
@@ -163,7 +161,7 @@ done < <(git log --format='%h %s' --grep='^fixup! ' --grep='^squash! ' --grep='^
 
 # If no in-scope commits to fixup, inform user
 if [[ ${#unique_commits[@]} -eq 0 ]]; then
-  pprint "⚠️  No commits to fixup${scope_name:+ after $scope_name}." "$fgYellow"
+  pprint "⚠️ No commits to fixup${scope_name:+ after $scope_name}." "$fgYellow"
   return 0
 fi
 
@@ -174,14 +172,12 @@ fi
 # stage both paths together.
 local -A rename_map=()      # dest path -> source path
 local -A rename_src_set=()  # source path -> 1 (delete half to hide from lists)
-local _entry _rest _i
-while IFS= read -r _entry; do
-  [[ "$_entry" == 2\ * ]] || continue   # porcelain v2 type-2 = rename/copy
-  _rest="$_entry"
-  for _i in {1..9}; do _rest="${_rest#* }"; done  # strip 9 header fields
-  rename_map[${_rest%%$'\t'*}]="${_rest##*$'\t'}" # _rest is "dest<TAB>source"
-  rename_src_set[${_rest##*$'\t'}]=1
-done < <(git status --porcelain=v2 2>/dev/null)
+local line f file old_name subject
+for file old_name in "${(@0)$(_gcfuh_changes)}"; do
+  [[ -n "$old_name" ]] || continue
+  rename_map[$file]="$old_name"
+  rename_src_set[$old_name]=1
+done
 
 # Unstage everything to start fresh (now that we know there is work to do).
 # ":/" is the whole-repo pathspec: a bare "." would only reach the current
@@ -191,7 +187,6 @@ git restore --staged -- :/ 2>/dev/null
 
 # Track the fixups we create so we can offer an autosquash rebase at the end
 local -a fixup_targets=()
-local line f file subject
 
 # ─── Files mode (FILE... and/or -a) ─────────────────────────────────
 local files_mode=0
@@ -202,15 +197,12 @@ if (( files_mode )); then
   # -a without files covers every change. The delete half of a staged rename
   # is left out: it is staged together with its destination.
   if (( auto && ${#passed_files[@]} == 0 )); then
-    while IFS= read -r line; do
-      [[ -z "$line" ]] && continue
-      f="${line:3}"
-      [[ "$f" == *" -> "* ]] && f="${f##* -> }"
-      [[ -n "${rename_src_set[$f]}" ]] && continue
-      passed_files+=("$f")
-    done < <(git status -s --untracked-files=all 2>/dev/null)
+    for file old_name in "${(@0)$(_gcfuh_changes --untracked-files=all)}"; do
+      [[ -z "$file" || -n "${rename_src_set[$file]}" ]] && continue
+      passed_files+=("$file")
+    done
     if [[ ${#passed_files[@]} -eq 0 ]]; then
-      pprint "⚠️  No uncommitted changes found." "$fgYellow"
+      pprint "⚠️ No uncommitted changes found." "$fgYellow"
       return 0
     fi
   fi
@@ -221,12 +213,12 @@ if (( files_mode )); then
     if git status -s -- "$file" | grep -q .; then
       valid_files+=("$file")
     else
-      pprint "⚠️  Skipping unknown file: $file" "$fgYellow"
+      pprint "⚠️ Skipping unknown file: $file" "$fgYellow"
     fi
   done
 
   if [[ ${#valid_files[@]} -eq 0 ]]; then
-    pprint "⚠️  No valid files to process." "$fgYellow"
+    pprint "⚠️ No valid files to process." "$fgYellow"
     return 0
   fi
 
@@ -321,7 +313,7 @@ if (( files_mode )); then
       )
 
       if [[ -z "$selected" ]]; then
-        pprint "⚠️  Selection cancelled. No fixup commits were created." "$fgYellow"
+        pprint "⏭️ Selection cancelled. No fixup commits were created." "$fgYellow"
         return 0
       fi
 
@@ -374,7 +366,7 @@ if (( files_mode )); then
   fi
 
   if [[ ${#fixup_order[@]} -eq 0 ]]; then
-    pprint "⚠️  Nothing could be assigned automatically." "$fgYellow"
+    pprint "⚠️ Nothing could be assigned automatically." "$fgYellow"
     return 0
   fi
 
@@ -393,7 +385,7 @@ if (( files_mode )); then
 
       if ! git add "${group_files[@]}"; then
         echo
-        pprint "🔴 Failed to stage files for ${target_hash}" "$fgRed"
+        pprint "🔴 gcfuh: failed to stage files for ${target_hash}" "$fgRed" >&2
         return 1
       fi
       if git commit --fixup "$target_hash"; then
@@ -402,12 +394,12 @@ if (( files_mode )); then
         fixup_targets+=("$target_hash")
       else
         echo
-        pprint "🔴 Fixup commit failed for ${target_hash}" "$fgRed"
+        pprint "🔴 gcfuh: fixup commit failed for ${target_hash}" "$fgRed" >&2
         return 1
       fi
     done
   else
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
   fi
 fi
 
@@ -417,9 +409,9 @@ fi
 while (( ! files_mode )); do
   # Check if there are any changes to work with
   local changes
-  changes=$(git status -s 2>/dev/null)
+  changes=$(_gcfuh_changes)
   if [[ -z "$changes" ]]; then
-    pprint "⚠️  No uncommitted changes found." "$fgYellow"
+    pprint "⚠️ No uncommitted changes found." "$fgYellow"
     break
   fi
 
@@ -430,15 +422,9 @@ while (( ! files_mode )); do
   local -A file_commits=()  # file -> "hash subject"
 
   # Process each changed file
-  local file file_last_commit commit_info short_hash
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
-    file="${line:3}"
-
-    # Handle renamed files (show destination)
-    if [[ "$file" == *" -> "* ]]; then
-      file="${file##* -> }"
-    fi
+  local file_last_commit commit_info short_hash
+  for file old_name in "${(@0)changes}"; do
+    [[ -n "$file" ]] || continue
 
     # Skip the delete half of a staged rename; it is handled via its destination
     [[ -n "${rename_src_set[$file]}" ]] && continue
@@ -469,7 +455,7 @@ while (( ! files_mode )); do
       # File's last commit is before/at the Rewrite boundary
       pre_merge_files+=("$file")
     fi
-  done <<< "$changes"
+  done
 
   # Stage 1: Select fixup target commit
   local target_commit target_hash target_subject
@@ -566,7 +552,7 @@ while (( ! files_mode )); do
 
   # Check if any files were actually selected
   if [[ ${#files_to_add[@]} -eq 0 ]]; then
-    pprint "⚠️  No files selected." "$fgYellow"
+    pprint "⚠️ No files selected." "$fgYellow"
     continue
   fi
 
@@ -597,7 +583,7 @@ while (( ! files_mode )); do
     done
     if ! git add "${add_paths[@]}"; then
       echo
-      pprint "🔴 Failed to stage files" "$fgRed"
+      pprint "🔴 gcfuh: failed to stage files" "$fgRed" >&2
       return 1
     fi
     if git commit --fixup "$target_hash"; then
@@ -606,11 +592,11 @@ while (( ! files_mode )); do
       fixup_targets+=("$target_hash")
     else
       echo
-      pprint "🔴 Fixup commit failed" "$fgRed"
+      pprint "🔴 gcfuh: fixup commit failed" "$fgRed" >&2
       return 1
     fi
   else
-    pprint "⚠️  Aborted." "$fgYellow"
+    pprint "⏭️ Aborted." "$fgYellow"
   fi
 
   echo
@@ -630,7 +616,7 @@ if [[ ${#fixup_targets[@]} -gt 0 ]]; then
     done
   fi
   if (( pushed )); then
-    pprint "⚠️  Already on ${upstream}: ${pushed} of ${#${(@u)fixup_targets}} fixup targets. After the rebase, push with --force-with-lease." "$fgYellow"
+    pprint "⚠️ Already on ${upstream}: ${pushed} of ${#${(@u)fixup_targets}} fixup targets. After the rebase, push with --force-with-lease." "$fgYellow"
   fi
 
   local do_rebase

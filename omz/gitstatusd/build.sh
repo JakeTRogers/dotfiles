@@ -13,8 +13,12 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly here
-# the image gitstatus's build script uses for x86_64 (`build -d`)
-readonly build_image='docker.io/library/alpine:3.11.6'
+# the image gitstatus's build script uses for x86_64 (`build -d`), named by
+# digest too so that a moved tag cannot change what the build runs in. The
+# engine pulls by the digest; the tag only says which version that is. The
+# digest is the x86_64 image's: pull the tag from a network you trust and read
+# it with `podman image inspect --format '{{.Digest}}' docker.io/library/alpine:TAG`
+readonly build_image='docker.io/library/alpine:3.11.6@sha256:39eda93d15866957feaee28f8fc5adb545276a64147445c64992ef69804dbf01'
 
 die() {
   echo "🔴 $*" >&2

@@ -140,6 +140,104 @@ for fn in "${targets[@]}"; do
   grep -q '=~' -- "$fn" || continue
   grep -q 'local.*\bMATCH\b' -- "$fn" || fail "${name} uses =~ without 'local MATCH MBEGIN MEND'"
 done
+
+# _push_target prints four words with a space between them, and git allows
+# shell syntax (&, ;, |, quotes) in a branch name. Split with (z), as the shell
+# parses a line, feat/a&b comes back as feat/a, and gpushstack pushed it over
+# that branch. Every caller must split on the space, with (s: :).
+for fn in "${targets[@]}"; do
+  grep -nE '\([^)]*z[^)]*\)"?\$\(_push_target' -- "$fn" 2>/dev/null | while IFS=: read -r line_no _; do
+    fail "${fn:t}:${line_no} splits _push_target's output with (z), which breaks a branch name at shell syntax: use (s: :)"
+  done
+done
+
+# Every user command answers -h and --help before it acts: one that read
+# neither ran anyway, and czbnt --help deleted the tags on HEAD. The guard is
+# one of the shapes in use: [[ $1 == "--help" ... ]], a -h|--help) case, a
+# ${argv[(Ie)--help]} test or _fp_wants_help. The passthroughs hand --help to
+# the program they wrap, and wd's help is the plugin's own (wd help); keep this
+# list in step with the one in omz/README.md.
+local -a own_help_exempt=(gciaf gcif gdu gdus rgd wd)
+for fn in "${targets[@]}"; do
+  name="${fn:t}"
+  [[ $name == _* ]] && continue
+  (( ${own_help_exempt[(Ie)$name]} )) && continue
+  # One grep, not a pipe into grep -q: with pipe_fail, the first grep is cut
+  # off when grep -q stops at a match, and a long file then fails at random.
+  grep -qE '^[[:space:]]*[^#[:space:]].*(== "?--help"?|\|--help\)|\(Ie\)--help\]|_fp_wants_help "\$@")' -- "$fn" ||
+    fail "${name} does not answer -h and --help before it acts"
+done
+
+# fold -w "$(tput cols)" prints nothing without TERM, as under cron: tput
+# fails and fold rejects the empty width. ${COLUMNS:-...} is no better, since
+# zsh sets COLUMNS to 0 where there is no terminal. Fall back to 80 columns.
+for fn in "${targets[@]}"; do
+  grep -n 'fold -w' -- "$fn" 2>/dev/null | grep -vF 'fold -w "$(tput cols 2>/dev/null || print 80)"' |
+    while IFS=: read -r line_no _; do
+      fail "${fn:t}:${line_no} folds to a width with no fallback, which prints nothing without TERM: use fold -w \"\$(tput cols 2>/dev/null || print 80)\""
+    done
+done
+
+# Status lines, as omz/README.md's Function Conventions set them out: a
+# pprint whose text starts with an emoji starts with one of the markers and one
+# space. A 🔴 line goes to stderr and, unless it is indented under a list,
+# names the function it is for: a function file its own name, a helper its
+# caller. An unknown option or argument is followed by the line that points to
+# --help. The usage line is help, so a pprint of it, which has no marker, stands
+# in for a 🔴 line that is missing. Which marker fits a message is left to review.
+local -a status_markers=(🔴 ⚠️ ✅ 🔵 🔄 ⏭️ 📦 📝 🤖 🗑️ 🏷️)
+_status_lint() {  # _status_lint <function file>
+  setopt local_options extended_glob
+  local file="$1" name="${1:t}" line rest text indent marker m run_line
+  local -a lines=("${(@f)$(<"$file")}")
+  integer i
+  run_line="pprint \"Run '$name --help' for usage.\" \"\$fgYellow\" >&2"
+  for (( i = 1; i <= ${#lines}; i++ )); do
+    line="${lines[i]}"
+    [[ $line == [[:space:]]#\#* ]] && continue
+    rest="$line"
+    while [[ $rest == *'pprint '* ]]; do
+      rest="${rest#*pprint }"
+      rest="${rest#-n }"
+      [[ $rest == \"* ]] || continue
+      text="${rest#\"}"
+      if [[ $text == (\$usage|\$\{usage\}|Usage:)* ]]; then
+        fail "$name:$i prints the usage line in place of a 🔴 line: name what is wrong, then: $run_line"
+        continue
+      fi
+      indent="${(M)text##[ ]#}"
+      text="${text#$indent}"
+      # Text that starts with a printable ASCII character has no marker
+      [[ -z $text || $text == [\ -~]* ]] && continue
+      marker=''
+      for m in "${status_markers[@]}"; do
+        if [[ $text == "$m"* ]]; then marker="$m"; break; fi
+      done
+      if [[ -z $marker ]]; then
+        fail "$name:$i starts a status line with ${text%% *}, which is not a status marker"
+        continue
+      fi
+      [[ $text == "$marker "[^\ ]* ]] ||
+        fail "$name:$i puts other than one space after $marker"
+      [[ $marker == 🔴 ]] || continue
+      [[ $rest == *'>&2'* ]] || fail "$name:$i prints a 🔴 line to stdout: add >&2"
+      [[ -n $indent ]] && continue
+      if [[ $name == _* ]]; then
+        [[ $text == "🔴 "(\$\{[^\}]##\}|\$[[:alnum:]_]##|[[:alnum:]_]##)(\ [a-z]##|):\ * ]] ||
+          fail "$name:$i starts a 🔴 line without the name of its caller: '🔴 \$caller: '"
+      else
+        [[ $text == "🔴 $name"(\ [a-z]##|):\ * ]] ||
+          fail "$name:$i starts a 🔴 line without its name: '🔴 $name: '"
+        if [[ $text == *": "(unknown|unexpected)" "* && ${lines[i+1]} != [[:space:]]#"$run_line" ]]; then
+          fail "$name:$i reports an unknown option or argument, but the next line is not: $run_line"
+        fi
+      fi
+    done
+  done
+}
+for fn in "${targets[@]}"; do
+  _status_lint "$fn"
+done
 (( failures == 0 )) && pass "no lint violations"
 
 # --- 2. Tests ----------------------------------------------------------------

@@ -11,9 +11,10 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
 - [GnuPG](https://gnupg.org/)
   - [gpg-agent.conf](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html)
 - [Less](https://github.com/gwsw/less)
+- [tree](https://oldmanprogrammer.net/source.php?dir=projects/tree) - lists a directory as a tree, which the preview of fzf's ALT-C directory picker shows
 - [Vim](https://www.vim.org/) - configured in Full mode only; Minimal mode installs the package without configuration
   - [.vimrc](https://github.com/vim/vim/blob/master/runtime/vimrc_example.vim)
-  - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits to reduce supply chain risk; plugins no longer listed in [vim/configure.sh](vim/configure.sh) are automatically removed
+  - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits in [vim/pins](vim/pins) to reduce supply chain risk; plugins no longer listed there are automatically removed
     - [ctrlp.vim](https://github.com/ctrlpvim/ctrlp.vim)
     - [nerdtree](https://github.com/preservim/nerdtree)
     - [numbers.vim](https://github.com/myusuf3/numbers.vim)
@@ -26,21 +27,22 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
     - [vim-surround](https://github.com/tpope/vim-surround)
 - [zsh](https://www.zsh.org/)
   - [zshrc](https://github.com/ohmyzsh/ohmyzsh/blob/master/templates/zshrc.zsh-template)
-  - [Oh My Zsh](https://ohmyz.sh/)
+  - [Oh My Zsh](https://ohmyz.sh/) - Oh My Zsh, powerlevel10k and the plugins Oh My Zsh does not ship are pinned to specific commits in [omz/pins](omz/pins) to reduce supply chain risk, and Oh My Zsh's own update reminder is off
     - [powerlevel10k](https://github.com/romkatv/powerlevel10k)
       - Patched gitstatusd that reads repos with relative worktrees, on x86_64 (see [omz/gitstatusd/](omz/gitstatusd/))
     - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)
     - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting)
-    - Built-in plugins: colored-man-pages, colorize, gh, git, gpg-agent, kubectl, ssh-agent (loaded only when there is a forwarded agent or a `~/.ssh` directory), tmux (loaded only when tmux is installed), wd
+    - Built-in plugins: colored-man-pages, colorize, git, gpg-agent, ssh-agent (loaded only when there is a forwarded agent or a `~/.ssh` directory; it adds no key at shell start, so a key is added when ssh first uses it if `~/.ssh/config` sets `AddKeysToAgent yes`, or else by running `ssh-add`), tmux (loaded only when tmux is installed), wd (loaded the first time `wd` runs)
     - Custom functions and completions (see [omz/](omz/))
 - [bat](https://github.com/sharkdp/bat) - A cat clone with syntax highlighting
   - Custom Tokyo Night theme
+  - bat refuses a theme cache that an older bat built, so after a Tool upgrade of bat, such as `getRelease upgrade --all`, the next zsh to start rebuilds the cache in the background
 - [fd](https://github.com/sharkdp/fd) - A simple, fast and user-friendly alternative to find
 - [fzf](https://github.com/junegunn/fzf) - A command-line fuzzy finder
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
-  - getRelease, bat, fd, fzf, ripgrep and delta (and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies with sudo, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - getRelease, bat, fd, fzf, ripgrep and delta (and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p`, `git add -p`, `git blame` and `git grep`
   - Linked to `delta.gitconfig` next to the XDG git config, which [git/gitconfig](git/gitconfig) includes when the file exists, so a machine without the link keeps `less -F -X` as its pager. It uses the same Tokyo Night theme as bat
@@ -59,14 +61,15 @@ This repo also includes a [PowerShell profile for Linux](powershell/profile_linu
 
 ## Full mode only
 
-The following are only installed when using `./install.sh full`:
+The following are only installed in Full mode:
 
 - [Neovim](https://neovim.io/)
   - [lazy.nvim](https://github.com/folke/lazy.nvim) - Plugin manager
   - Plugins including LSP support, fuzzy finding, git integration, markdown rendering, [and more](neovim/)
 - [Tmux](https://github.com/tmux/tmux/wiki)
+  - A bare `tmux` runs Oh My Zsh's tmux plugin, which attaches to a running session and starts one only when none is running; `tmux new` starts another
   - [.tmux.conf](https://github.com/tmux/tmux/blob/master/example_tmux.conf)
-  - [Tmux Plugin Manager](https://github.com/tmux-plugins/tpm)
+  - [Tmux Plugin Manager](https://github.com/tmux-plugins/tpm) - tpm and all plugins are pinned to specific commits in [tmux/pins](tmux/pins) to reduce supply chain risk. The Installer fetches them and tpm only loads them, so a plugin moves only when its pin does: `prefix + I` finds every plugin in place and fetches nothing, and `prefix + U` fails on each one, since a pinned directory has no branch and no remote to pull from. The exception is a plugin named in `tmux.conf` without a line in `tmux/pins`, which `prefix + I` would fetch from its default branch
     - [dracula/tmux-dracula](https://draculatheme.com/tmux)
     - [tmux-fingers](https://github.com/Morantron/tmux-fingers)
     - [tmux-logging](https://github.com/tmux-plugins/tmux-logging)
@@ -82,15 +85,42 @@ The following are only installed when using `./install.sh full`:
 
 The installation process is handled by the `install.sh` script. It has 2 Install modes:
 
-- `./install.sh` - without any arguments, it runs Minimal mode, intended for Dev containers and Lab servers, including:
-  - curl, less, git, gpg, vim, zsh, oh-my-zsh, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
+- `./install.sh minimal` - with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
+  - curl, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
   - neovim, tmux (tmux.conf, TPM, plugins), vim configuration (vimrc, pathogen, plugins), just
+  - On the RHEL 9 family, such as Rocky Linux 9, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`
 
-Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied and its Install mode in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, or has changed since `install.sh` last ran. It checks origin with a background fetch at most once a day.
+Either argument also saves the Install mode as the machine's Machine choices, in `${XDG_CONFIG_HOME:-~/.config}/dotfiles/choices`, and `./install.sh` without arguments applies what is saved. So on a machine that saved Full mode, a bare `./install.sh` runs Full mode, and going back to Minimal mode takes an explicit `./install.sh minimal`. A machine with no Machine choices, such as a new Dev container, runs Minimal mode on a bare `./install.sh` and saves none. A Workstation set up before Machine choices existed has none either, until it next runs `./install.sh full`.
+
+The choices file is not tracked in this repo. It holds one `key=value` pair per line, such as `mode=full` and `exclude=neovim tmux`, and may be edited by hand: the Installer keeps every line it does not change. A saved mode other than `minimal` or `full` stops a bare `./install.sh` before anything on the machine changes, with a message that names the file.
+
+Any other argument is refused with a usage line, before anything on the machine changes. `install.sh` finds the Checkout from its own location, so it can be started from any directory, as in `~/dotfiles/install.sh full`.
+
+The Installer reads its Tools from one list, [tools.list](tools.list), and runs them in the order the list names them. For each Tool the list holds its name, the command that shows it is installed, the Install mode that includes it, the GitHub repository getRelease installs it from when it is one of those, and the Tools it needs. The needs are checked when a machine excludes a Tool, as described next.
+
+A machine can leave Tools out of its Install mode, as a jump server that runs Full mode without neovim and tmux does:
+
+```sh
+./install.sh full --exclude neovim --exclude tmux
+```
+
+- `--exclude <tool>` adds an Exclusion and `--include <tool>` removes one. Both may be repeated, and given with or without `full` or `minimal`. The Installer saves the Exclusions in the choices file, as `exclude=neovim tmux`, and every later `./install.sh` applies them.
+- For each Exclusion among the Tools of its Install mode, a run leaves out the Tool's Install step and its Configure step and prints `⏭️ neovim is excluded on this machine`. An Exclusion for a Tool outside the Install mode, such as neovim in Minimal mode, is saved and has no other effect.
+- An Exclusion removes nothing. A Tool that an earlier run installed stays installed and configured, and the Installer only names it as excluded.
+- A name that is not in the Tool list, on the command line or in the choices file, stops the run before anything on the machine changes, with the valid names listed.
+- Before it changes anything, the Installer also refuses a run in which a Tool it includes needs an Exclusion, and names both Tools: `./install.sh --exclude getRelease` is refused on a new machine because bat, among others, needs getRelease. Exclude the Tools that need it too. The run is allowed when the Exclusion's command is already on the machine, as when the OS image provides git. omz has no command on `PATH` that could show this, so a machine that excludes omz excludes fzf too.
+- `just tool <name>` installs and configures one Tool even when it is an Exclusion, since it asks for that Tool by name.
+- A new Dev container has no Machine choices, because the Dev Containers extension cannot pass arguments to `install.sh`, so its first build has no Exclusions. Run `./install.sh --exclude <tool>` in it by hand; a Home volume then keeps the choice.
+
+Changes to this repo reach a machine only when `install.sh` runs again. Each run records the commit it applied, its Install mode and the Exclusions it applied in `~/.local/state/dotfiles/installed`. While the Checkout is on its default branch, a new zsh prints one line with the command to run when the Checkout is behind origin, `dotup`, or when it has changed since `install.sh` last ran, `dotup --no-pull`. On a machine without Machine choices that command names `full` after a Full mode run. It checks origin with a background fetch at most once a day.
+
+`dotup` is the Re-run from any directory, in zsh. It pulls the Checkout with `git pull --ff-only` when the Checkout is on its default branch with no local changes, and says it left the pull out anywhere else, so it also applies a branch with work in progress. It then runs `install.sh` with the arguments it is given, so a bare `dotup` applies the Machine choices, and when the Installer succeeds it replaces the shell with a new zsh, which reads the new config. `--no-pull` and `--no-reload` leave out the pull and the reload.
 
 > [!NOTE]
 > You should fork this repo and adjust it to your needs before running the script.
+> The Installer replaces a file that is already at a path it links, such as `~/.zshrc`, `~/.p10k.zsh`, `~/.tmux.conf`, `~/.gitignore_global` or `~/.gnupg/gpg-agent.conf`, and keeps no copy. The exceptions are `~/.config/git/config` and a `~/.config/bat` that is not a symlink, each of which it leaves alone with a warning; bat then runs without this repo's settings and theme until that directory is removed and the Installer runs again.
+> In the file bash reads at login, which is `~/.bash_profile` or `~/.bash_login` where one exists and `~/.profile` otherwise, it writes only the lines between `# >>> dotfiles zsh >>>` and `# <<< dotfiles zsh <<<`, which start zsh at login where the login shell could not be changed, and keeps every other line of the file.
 
 ## Git identity
 
@@ -103,9 +133,20 @@ Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `
   signingkey = <gpg key id>
 ```
 
-Git reads both files, and `~/.gitconfig` takes precedence. In a dev container, the VS Code Dev Containers extension copies the host's `~/.gitconfig` into the container and forwards your GPG keys. This repo then links the shared settings. As a result, your identity and signing key reach the container without a bind mount and without changes to the project's `devcontainer.json`.
+Git reads both files, and `~/.gitconfig` takes precedence. In a Dev container, the VS Code Dev Containers extension copies the Host's `~/.gitconfig` into the Dev container and forwards your GPG keys. This repo then links the shared settings. As a result, your identity and signing key reach the Dev container without a bind mount and without changes to the project's `devcontainer.json`.
 
-The extension copies only `~/.gitconfig` itself and ignores `[include]` directives, so keep the identity directly in that file. Changes reach a container only when it is rebuilt.
+The extension copies only `~/.gitconfig` itself and ignores `[include]` directives, so keep the identity directly in that file. Changes reach a Dev container only at its next Rebuild.
+
+## Plugin pins
+
+Each plugin repository a Configure step fetches is pinned to a commit in a pin file: a file named `pins` next to that Tool's `configure.sh`, such as [vim/pins](vim/pins) or [omz/pins](omz/pins). A pin file holds one line per repository and nothing else: a name, the repository URL and the full commit id, separated by spaces. The Configure step brings each directory to its commit with [bin/pin_checkout](bin/pin_checkout), which fails when anything else arrives, so the Installer applies only commits that were recorded here. [omz/pins](omz/pins) also holds Oh My Zsh itself, which the omz Install step brings to its commit the same way, in place of running Oh My Zsh's installer.
+
+The pins are moved by hand, with two recipes:
+
+- `just pins` lists every pin. For each one that is behind its repository's default branch, it prints the old and new commits, the commits in between, a compare link and the releases published in between.
+- `just pins-move` prints the same report and rewrites the pin files to the newer commits. It changes nothing else: read the diff, follow the links, then commit it. The next Installer run brings a machine to the new pins.
+
+Both work on every pin, or only on the ones named, as in `just pins-move nerdtree tabular`. They offer only commits that have been on the default branch for at least 10 days, the wait [.github/dependabot.yml](.github/dependabot.yml) gives Actions and getRelease gives releases; `--cooldown <days>` changes it, as in `just pins --cooldown 0`. The age is read from the dates the commits carry, so it is a wait for others to notice a bad commit, not a guard against an upstream that forges dates. The tool needs only `git`, and looks the releases up with `gh` when it is installed and signed in. It keeps the history it fetches, without the files, under `~/.cache/dotfiles/pins`, and runs nothing from it.
 
 ## credit
 

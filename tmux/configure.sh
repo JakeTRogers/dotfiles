@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 ln -sf "${DOTFILES_LOCATION}/tmux/tmux.conf" "${HOME}/.tmux.conf"
 
-# install tmux plugin manager
-if [ -d "${HOME}/.tmux/plugins" ]; then
-  echo "Updating tmux plugin manager"
-  git -C "${HOME}/.tmux/plugins/tpm" pull --quiet
-else
-  echo "Installing tmux plugin manager"
-  mkdir -p "${HOME}/.tmux/plugins"
-  git clone --quiet https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm
-fi
-
-# install tmux plugins
-~/.tmux/plugins/tpm/bin/install_plugins
+# tpm and the plugins tmux.conf names are each pinned to a commit in
+# tmux/pins, one `name url commit` line each, to reduce supply chain risk from
+# a compromised upstream branch. The name is the directory under
+# ~/.tmux/plugins that tpm loads the plugin from when tmux starts, so tpm finds
+# every plugin in place and fetches none: it could only take the tip of a
+# default branch. `just pins` lists the pins that are behind.
+while read -r plugin_name repo commit; do
+  plugin_dir="${HOME}/.tmux/plugins/${plugin_name}"
+  "${DOTFILES_LOCATION}/bin/pin_checkout" "${repo}" "${commit}" "${plugin_dir}"
+  # A directory that tpm fetched, before the pins, keeps the remote that
+  # tpm's prefix + U merges from, which would move the plugin off its pin.
+  # Without a remote, prefix + U fails, as it does in a directory made here
+  for remote in $(git -C "${plugin_dir}" remote); do
+    git -C "${plugin_dir}" remote remove "${remote}"
+  done
+done < "${DOTFILES_LOCATION}/tmux/pins"

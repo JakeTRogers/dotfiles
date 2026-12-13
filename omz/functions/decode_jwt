@@ -8,7 +8,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols)" -s <<'EOF'
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
 Usage: decode_jwt [--json | --yaml | --raw] <JWT_FILE | JWT_STRING>
 Decodes a JWT (JSON Web Token) and formats EPOCH timestamps to ISO 8601.
 
@@ -65,14 +65,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# `--` ends the options: the argument after it is the input
+[[ -z "$target" && $# -gt 0 ]] && target="$1"
+
 # Check for empty or whitespace-only input
 if [[ -z "${target//[[:space:]]/}" ]]; then
-  pprint "🔴 a JWT string or file must be provided." "$fgRed" >&2
+  pprint "🔴 decode_jwt: a JWT string or file must be provided." "$fgRed" >&2
   return 1
 fi
 
 if [ -f "$target" ]; then
-  jwt_content=$(cat "$target")
+  # Not `cat "$target"`, which reads a file name that starts with `-` as an option
+  jwt_content=$(<"$target")
 else
   jwt_content="$target"
 fi
@@ -84,7 +88,7 @@ fi
 
 # Validate JWT format (header.payload.signature)
 if [[ ! "$jwt_content" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]; then
-  pprint "🔴 Invalid JWT format." "$fgRed" >&2
+  pprint "🔴 decode_jwt: invalid JWT format." "$fgRed" >&2
   return 1
 fi
 
@@ -120,7 +124,7 @@ local decoded_header=$(_decode_base64_url "$header")
 local decoded_payload=$(_decode_base64_url "$payload")
 
 if [ -z "$decoded_header" ] || [ -z "$decoded_payload" ]; then
-  pprint "🔴 Failed to decode JWT parts." "$fgRed" >&2
+  pprint "🔴 decode_jwt: failed to decode JWT parts." "$fgRed" >&2
   return 1
 fi
 

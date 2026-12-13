@@ -74,5 +74,5 @@ version=$(get version)
 
 # A tag left on a bump commit that was later rebased is not on this branch
 git merge-base --is-ancestor "refs/tags/$tag" HEAD 2>/dev/null && exit 0
-echo "🏷️  $tag is not tagged on $branch yet: run czt to tag it and push it"
+echo "🏷️ $tag is not tagged on $branch yet: run czt to tag it and push it"
 exit 0

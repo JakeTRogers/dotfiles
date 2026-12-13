@@ -1,0 +1,55 @@
+# The Tool list: every Tool the Installer sets up, in the order it runs them.
+# install.sh and bin/dotfiles read it through bin/tool_list.sh.
+#
+# One Tool per line, in five columns separated by spaces. A line that starts
+# with # is a comment.
+#
+#   name     the Tool, which is also its directory in the Checkout when it
+#            has an Install step or a Configure step of its own
+#   command  the command that shows the Tool is installed, or - for a Tool
+#            with no Install step
+#   mode     the Install mode that includes the Tool: minimal for both Install
+#            modes, full for Full mode only
+#   repo     the GitHub repository, as owner/repo, whose release getRelease
+#            installs as the Tool's Install step, or - for any other Tool. Such
+#            a Tool needs getRelease. A Tool with neither a repository nor an
+#            install.sh of its own installs the OS package of its name.
+#   needs    the Tools it needs, separated by spaces, or - for none. Each must
+#            be listed above the Tool, so that the Installer runs it first.
+#            One that the Tool needs only in Full mode ends in :full, as in
+#            curl:full. The Installer refuses a run that includes the Tool
+#            while one it needs is an Exclusion, unless that one's command is
+#            already on the machine.
+#
+# omz is a zsh function, never a command on PATH, so the Installer runs omz's
+# Install step every time, and that step looks for oh-my-zsh itself. For the
+# same reason an excluded omz never counts as already on the machine: a
+# machine that excludes omz excludes fzf, which needs it, too.
+#
+# Two needs are not commands the Tool runs: fzf's Configure step links into
+# the directory omz's Install step creates, and delta's config names a theme
+# from the cache bat's Configure step builds. vim needs curl and git only in
+# Full mode, where its Configure step fetches pathogen and the plugins.
+# neovim needs none: its Install step is the OS package, and its Configure
+# step only links its config.
+
+# name      command     mode     repo                needs
+curl        curl        minimal  -                   -
+less        less        minimal  -                   -
+tree        tree        minimal  -                   -
+git         git         minimal  -                   -
+gpg         gpg         minimal  -                   -
+vim         vim         minimal  -                   curl:full git:full
+zsh         zsh         minimal  -                   -
+omz         omz         minimal  -                   curl git zsh
+getRelease  getRelease  minimal  -                   curl
+bat         bat         minimal  sharkdp/bat         getRelease
+fd          fd          minimal  sharkdp/fd          getRelease
+fzf         fzf         minimal  junegunn/fzf        getRelease omz
+ripgrep     rg          minimal  BurntSushi/ripgrep  getRelease
+delta       delta       minimal  dandavison/delta    getRelease bat
+jq          jq          minimal  -                   -
+agents      -           minimal  -                   jq
+neovim      nvim        full     -                   -
+tmux        tmux        full     -                   git
+just        just        full     casey/just          getRelease

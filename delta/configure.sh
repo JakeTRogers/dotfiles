@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -e
+set -euo pipefail
 
 # git/gitconfig includes delta.gitconfig from the directory of the XDG git
 # config, and git skips a missing include. This link is what turns delta on, so

@@ -1,0 +1,61 @@
+#######################################
+# dutop - Show the 50 largest files and directories in a directory, in MB, largest first
+# Arguments:
+#   -h, --help  Show help
+#   Directory (optional, defaults to the current directory)
+# Outputs:
+#   du's size in MB and path for the directory itself and each file and
+#   directory directly in it, largest first, at most 50 lines. du runs with
+#   sudo unless the shell is root, so it reads what you cannot.
+# Returns:
+#   0 on success, 1 on a usage error or a missing sudo, and du's status
+#   when it fails
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+Usage: dutop [<directory>]
+Show the 50 largest files and directories directly in a directory, the current one by default, in MB, largest first. The first line is usually the directory's own total.
+
+du runs with sudo unless the shell is root, so it reads directories you cannot.
+
+Arguments:
+  directory  The directory to look in (default: the current directory)
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
+local -a dirs
+while (( $# )); do
+  case $1 in
+    --) shift; dirs+=("$@"); break ;;
+    -h|--help) dutop --help; return 0 ;;
+    -?*)
+      pprint "🔴 dutop: unknown option: $1" "$fgRed" >&2
+      pprint "Run 'dutop --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+    *) dirs+=("$1") ;;
+  esac
+  shift
+done
+if (( ${#dirs} > 1 )); then
+  pprint "🔴 dutop: unexpected argument: ${dirs[2]}" "$fgRed" >&2
+  pprint "Run 'dutop --help' for usage." "$fgYellow" >&2
+  return 1
+fi
+
+local -a elevate
+if (( EUID != 0 )); then
+  _require sudo || return 1
+  elevate=(sudo)
+fi
+
+# -a lists the files beside the directories, as a du -sm <directory>/* would
+"${elevate[@]}" du -m -a --max-depth=1 -- "${dirs[1]:-.}" | sort -nr | head -n 50
+return ${pipestatus[1]}

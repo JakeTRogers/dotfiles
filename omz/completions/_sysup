@@ -12,7 +12,7 @@ _sysup() {
 
   if [[ $state == steps ]]; then
     steps=(
-      'os:refresh and upgrade the OS packages'
+      'os:refresh and upgrade the OS packages (runs only when named)'
       'release:getRelease upgrade --all'
       'skills:gh skill update --all'
       'uv:uv tool upgrade --all'

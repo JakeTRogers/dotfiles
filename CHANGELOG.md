@@ -1,3 +1,9 @@
+## v5.2.0 (2026-12-13)
+
+### Feature
+
+- **omz**: run sysup's os step only when it is named
+
 ## v5.1.0 (2026-12-13)
 
 ### Feature

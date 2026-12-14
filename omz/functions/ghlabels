@@ -1,0 +1,192 @@
+#######################################
+# ghlabels - Give a GitHub repo's labels the colors and descriptions of a Label set
+# Arguments:
+#   The Label set's name
+#   -R, --repo <repo>  Act on that repo ([HOST/]OWNER/REPO), not the current one
+#   -n, --dry-run      Print what would change, write nothing
+#   -l, --list         List the Label sets, or only the one named
+#   -h, --help         Show help
+# Outputs:
+#   The repo, then a line per label: created, updated or already set. With
+#   --list, each set's name on a line of its own, with its labels indented
+#   below it, which the completion relies on.
+# Returns:
+#   0 once every label matches the set, 1 on a usage error or a missing gh, and
+#   gh's status when it fails
+#######################################
+
+emulate -L zsh
+
+# Every label of every Label set. To add a set, add its labels here: the help,
+# --list and the completion all take the set names from this table. A color is
+# six lowercase hex digits with no "#", and GitHub takes at most 100 characters
+# of description.
+local -a labels=(
+  # set   label            color   description
+  triage  needs-triage     fbca04  'Maintainer needs to evaluate this issue'
+  triage  needs-info       fea048  'Waiting on reporter for more information'
+  triage  ready-for-agent  46af1e  'Fully specified, ready for an AFK agent'
+  triage  ready-for-human  1d76db  'Requires human implementation'
+  triage  wontfix          cfd3d7  'Will not be actioned'
+)
+local set name color description
+local -aU sets
+for set name color description in "${labels[@]}"; do
+  sets+=("$set")
+done
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
+Usage: ghlabels [--dry-run] [-R <repo>] <Label set>
+       ghlabels --list [<Label set>]
+Give a GitHub repo's labels the colors and descriptions of a Label set. A label the repo lacks is created, and one that differs is updated. No label is renamed or deleted, and labels outside the set are left alone.
+
+Label sets: ${sets[*]}
+
+The label names are fixed: a repo that uses other names for these labels gets new ones beside its own.
+
+Options:
+  -R, --repo <repo>  Act on that repo, as [HOST/]OWNER/REPO, not the current one
+  -n, --dry-run      Print what would change, write nothing
+  -l, --list         List the Label sets in color, or only the one named
+  -h, --help         Show this help
+
+Examples:
+  Set the triage labels in the current repo
+    ghlabels triage
+  See what that would change in another repo
+    ghlabels --dry-run -R octocat/hello-world triage
+EOF
+  return 0
+fi
+
+local chosen repo wrong
+integer dry_run=0 list=0
+while (( $# )); do
+  case $1 in
+    # The guard above only sees the first argument
+    -h|--help)    ghlabels --help; return 0 ;;
+    -n|--dry-run) dry_run=1 ;;
+    -l|--list)    list=1 ;;
+    -R|--repo|-R?*|--repo=*)
+      case $1 in
+        --repo=*) repo=${1#*=} ;;
+        -R?*)     repo=${1#-R} ;;
+        *)        repo=$2 ;;
+      esac
+      # gh would take an empty one, as from an unset variable, as the current repo
+      if [[ -z $repo ]]; then
+        wrong="${1%%=*} needs a repository"
+      elif [[ $1 == (-R|--repo) ]]; then
+        shift
+      fi
+      ;;
+    -*) wrong="unknown option: $1" ;;
+    *)
+      if [[ -n $chosen ]]; then
+        wrong="unexpected argument: $1"
+      elif (( ! ${sets[(Ie)$1]} )); then
+        wrong="unknown Label set: $1 (sets: ${sets[*]})"
+      fi
+      chosen=$1
+      ;;
+  esac
+  [[ -n $wrong ]] && break
+  shift
+done
+if [[ -z $wrong && -z $chosen ]] && (( ! list )); then
+  wrong="a Label set must be provided (sets: ${sets[*]})"
+fi
+if [[ -n $wrong ]]; then
+  pprint "🔴 ghlabels: $wrong" "$fgRed" >&2
+  pprint "Run 'ghlabels --help' for usage." "$fgYellow" >&2
+  return 1
+fi
+
+if (( list )); then
+  integer width=0 red green blue
+  for set name color description in "${labels[@]}"; do
+    (( ${#name} > width )) && width=${#name}
+  done
+  # In a subshell, since nearcolor stays loaded: it gives a terminal that does
+  # not announce 24-bit color the nearest of its 256
+  (
+    [[ $COLORTERM == (truecolor|24bit) ]] || zmodload zsh/nearcolor
+    local shown swatch
+    for set name color description in "${labels[@]}"; do
+      [[ -n $chosen && $set != $chosen ]] && continue
+      [[ $set != $shown ]] && print -r -- "$set"
+      shown=$set
+      swatch=${(r:width:)name}
+      if [[ -t 1 ]]; then
+        # Black or white text, whichever GitHub puts on that color
+        red=0x${color[1,2]} green=0x${color[3,4]} blue=0x${color[5,6]}
+        if (( red * 0.2126 + green * 0.7152 + blue * 0.0722 > 0.453 * 255 )); then
+          print -v swatch -P "%K{#$color}%F{#000000}${swatch//\%/%%}%f%k"
+        else
+          print -v swatch -P "%K{#$color}%F{#ffffff}${swatch//\%/%%}%f%k"
+        fi
+      fi
+      print -r -- "  $swatch  $color  $description"
+    done
+  )
+  return 0
+fi
+
+_require gh || return 1
+
+# Every call after this one names the repo, so that all of them act on the one
+# printed. gh takes it without the scheme.
+repo=$(gh repo view --json url --jq .url -- ${repo:+"$repo"}) || return
+repo=${repo#*://}
+
+local listing
+listing=$(gh label list -R "$repo" --limit 1000 --json name,color,description \
+  --jq '.[] | [.name, .color, .description] | @tsv') || return
+# GitHub ignores the case of a label's name and of its color, but keeps it
+local line
+local -a fields
+local -A colors descriptions
+for line in "${(@f)listing}"; do
+  [[ -z $line ]] && continue
+  fields=("${(@ps:\t:)line}")
+  colors[${(L)fields[1]}]=${(L)fields[2]}
+  descriptions[${(L)fields[1]}]=${fields[3]}
+done
+
+if (( dry_run )); then
+  pprint "🔵 ghlabels: $chosen on $repo, dry run" "$fgBlue"
+else
+  pprint "🔵 ghlabels: $chosen on $repo" "$fgBlue"
+fi
+
+local key change
+local -a differs
+for set name color description in "${labels[@]}"; do
+  [[ $set == $chosen ]] || continue
+  key=${(L)name}
+  if (( ! ${+colors[$key]} )); then
+    change=created
+  else
+    differs=()
+    [[ ${colors[$key]} != $color ]] && differs+=("color ${colors[$key]} to $color")
+    [[ ${descriptions[$key]} != $description ]] && differs+=("description")
+    if (( ! ${#differs} )); then
+      pprint "🔵 $name: already set" "$fgBlue"
+      continue
+    fi
+    change="updated (${(j:, :)differs})"
+  fi
+  if (( dry_run )); then
+    pprint "🔵 $name: would be $change" "$fgBlue"
+    continue
+  fi
+  # --force updates a label that exists
+  gh label create -R "$repo" --force --color "$color" --description "$description" \
+    -- "$name" >/dev/null || {
+    local gh_status=$?
+    pprint "🔴 ghlabels: could not write $name on $repo" "$fgRed" >&2
+    return $gh_status
+  }
+  pprint "✅ $name: $change" "$fgGreen"
+done

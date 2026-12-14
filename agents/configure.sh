@@ -62,6 +62,9 @@ done
 # A SessionStart hook puts the omz functions back on fpath, which the same
 # snapshot drops, so omz functions such as gwtland run in the Bash tool:
 #   https://code.claude.com/docs/en/hooks#persist-environment-variables
+# A PreToolUse hook for the Bash tool refuses `gh issue view` and `gh pr view`
+# with --comments, which leave out the title and body there:
+#   https://code.claude.com/docs/en/hooks#pretooluse
 # Claude Code writes to its user settings too, so merge into the file and keep
 # every other key, rather than link it.
 settings="${HOME}/.claude/settings.json"
@@ -82,21 +85,27 @@ fi
 hooks_dir="${HOME}/.claude/hooks/dotfiles"
 mkdir -p "${hooks_dir}"
 install -m 755 "${DOTFILES_LOCATION}"/agents/hooks/*.sh "${hooks_dir}"
-# Each hook is replaced by its own entry, matched by script path, which covers
-# the Checkout paths that earlier runs wrote. Other hooks are kept, even those
-# that share an entry with a stale command; an entry left empty is dropped.
+# ours has a line for each hook: its event, the matcher its entry needs, and its
+# script in agents/hooks, without .sh. Each hook is replaced by its own entry,
+# matched by script path, which covers the Checkout paths that earlier runs
+# wrote. Other hooks are kept, even those that share an entry with a stale
+# command; an entry left empty is dropped.
 # shellcheck disable=SC2016
-merged="$(jq \
-  --arg create '"$HOME"/.claude/hooks/dotfiles/worktree_create.sh' \
-  --arg remove '"$HOME"/.claude/hooks/dotfiles/worktree_remove.sh' \
-  --arg start '"$HOME"/.claude/hooks/dotfiles/session_start.sh' '
-  def ours($event; $script): .hooks[$event] = [
+merged="$(jq '
+  def ours:
+    ["WorktreeCreate", null, "worktree_create"],
+    ["WorktreeRemove", null, "worktree_remove"],
+    ["SessionStart", null, "session_start"],
+    ["PreToolUse", "Bash", "gh_view_comments"];
+  def is_ours: test("/(agents/hooks|hooks/dotfiles)/(" + ([ours[2]] | join("|")) + ")\\.sh\\b");
+  def add_hook($event; $matcher; $script): .hooks[$event] = [
     (.hooks[$event] // [])[]
-    | if .hooks then
-        .hooks |= map(select((.command // "") | test("/(agents/hooks|hooks/dotfiles)/(worktree_create|worktree_remove|session_start)\\.sh\\b") | not))
-      else . end
+    | if .hooks then .hooks |= map(select(.command // "" | is_ours | not)) else . end
     | select(.hooks != [])
-  ] + [{hooks: [{type: "command", command: $script}]}];
+  ] + [
+    (if $matcher then {$matcher} else {} end)
+    + {hooks: [{type: "command", command: "\"$HOME\"/.claude/hooks/dotfiles/\($script).sh"}]}
+  ];
   def unsigned: (.GIT_CONFIG_COUNT // "0" | tostring) as $count
     | if ($count | test("^[0-9]+$") | not) then .
       elif any(range(0; $count | tonumber) as $i
@@ -106,9 +115,7 @@ merged="$(jq \
                "GIT_CONFIG_KEY_\($n)": "commit.gpgsign",
                "GIT_CONFIG_VALUE_\($n)": "false"}
       end;
-  ours("WorktreeCreate"; $create)
-  | ours("WorktreeRemove"; $remove)
-  | ours("SessionStart"; $start)
+  reduce ours as [$event, $matcher, $script] (.; add_hook($event; $matcher; $script))
   | .attribution = {commit: "", pr: ""}
   | .env = (.env // {} | if type == "object" then unsigned else . end)
   ' <<< "${current}")"

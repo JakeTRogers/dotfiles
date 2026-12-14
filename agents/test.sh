@@ -16,6 +16,7 @@ source "${here%/*}/bin/test_harness.sh"
 create="${here}/hooks/worktree_create.sh"
 remove="${here}/hooks/worktree_remove.sh"
 start="${here}/hooks/session_start.sh"
+gh_view="${here}/hooks/gh_view_comments.sh"
 
 # The Shared Git config's relative worktree paths, which the hooks must honour
 git config --global worktree.useRelativePaths true
@@ -284,6 +285,122 @@ else
 fi
 
 ###
+# PreToolUse: gh view --comments
+###
+# bash_input COMMAND prints the PreToolUse input Claude Code sends for its Bash tool
+bash_input() {
+  jq -n --arg command "${1}" \
+    '{session_id: "s", transcript_path: "/t.jsonl", cwd: "/", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command, description: "d"}}'
+}
+
+# The commands the hook's message must give
+issue_json='gh issue view <n> --json number,title,body,labels,comments'
+pr_json='gh pr view <n> --json number,title,body,comments,reviews'
+
+# expect_refused WHAT JSON_COMMAND COMMAND: the hook exits 2, the only status
+# that stops the command, and gives JSON_COMMAND on stderr, which Claude reads
+expect_refused() {
+  local out status=0
+  out="$(bash_input "${3}" | "${gh_view}" 2>"${work}/err")" || status=$?
+  if [ "${status}" -ne 2 ] || [ -n "${out}" ]; then
+    fail "gh view hook did not refuse ${1}: status ${status}, ${out} $(cat "${work}/err")"
+  elif ! grep -qF -- "${2}" "${work}/err"; then
+    fail "gh view hook's message for ${1} does not give '${2}': $(cat "${work}/err")"
+  else
+    pass "gh view hook refuses ${1}"
+  fi
+}
+
+expect_refused "gh issue view --comments" "${issue_json}" 'gh issue view 12 --comments'
+expect_refused "gh pr view --comments" "${pr_json}" 'gh pr view 12 --comments'
+expect_refused "the short form -c" "${issue_json}" 'gh issue view 12 -c'
+expect_refused "-c joined to -R" "${issue_json}" 'gh issue view 12 -cR owner/repo'
+expect_refused "it after cd x &&" "${issue_json}" 'cd x && gh issue view 12 --comments'
+expect_refused "it with -R after the number" "${issue_json}" 'gh issue view 12 -R owner/repo --comments'
+expect_refused "it with -R before view" "${pr_json}" 'gh pr -R owner/repo view 12 --comments'
+expect_refused "it with a redirect after it" "${issue_json}" 'gh issue view 12 --comments 2>&1 | head -50'
+expect_refused "it with a redirect against the flag" "${pr_json}" 'gh pr view 12 --comments>pr.txt'
+expect_refused "it with 2>&1 before the flag" "${issue_json}" 'gh issue view 12 2>&1 --comments'
+expect_refused "it in a for loop" "${issue_json}" "for n in 1 2; do gh issue view \$n --comments; done"
+expect_refused "it after then" "${issue_json}" 'if true; then gh issue view 12 --comments; fi'
+expect_refused "it after else" "${pr_json}" 'if false; then :; else gh pr view 12 --comments; fi'
+expect_refused "it on a later line" "${issue_json}" "# Read the ticket, which isn't long
+cat notes.md
+gh issue view 12 --comments"
+expect_refused "it over two lines" "${issue_json}" 'gh issue view 12 \
+  --comments'
+expect_refused "it after a variable" "${issue_json}" "GH_PAGER=cat gh issue view \"\$n\" --comments"
+expect_refused "it in a command substitution" "${issue_json}" "ticket=\$(gh issue view 12 --comments)"
+expect_refused "it with a command substitution before the flag" "${pr_json}" "gh pr view \$(git branch --show-current) --comments"
+expect_refused "it after a heredoc" "${issue_json}" "cat >x <<'EOF'
+It's a note
+EOF
+gh issue view 12 --comments"
+
+# expect_input_let_through WHAT INPUT: given INPUT on stdin, the hook exits 0 and
+# prints nothing
+expect_input_let_through() {
+  local out status=0
+  out="$("${gh_view}" <<<"${2}" 2>&1)" || status=$?
+  if [ "${status}" -ne 0 ] || [ -n "${out}" ]; then
+    fail "gh view hook did not let ${1} through: status ${status}, ${out}"
+  else
+    pass "gh view hook lets ${1} through"
+  fi
+}
+
+# expect_let_through WHAT COMMAND: the same, given the input for COMMAND
+expect_let_through() {
+  expect_input_let_through "${1}" "$(bash_input "${2}")"
+}
+
+expect_let_through "gh issue view" 'gh issue view 12'
+expect_let_through "--json with the comments" 'gh issue view 12 --json body,comments'
+expect_let_through "--comments with --json" 'gh pr view 12 --comments --json body'
+expect_let_through "--json after a command substitution" "gh pr view --comments \$(git branch --show-current) --json body"
+expect_let_through "another command's -c" 'gh issue view 12 | grep -c TODO; head -c 9 x'
+expect_let_through "gh issue list" 'gh issue list && echo view --comments'
+
+# Commands that only mention it
+expect_let_through "a heredoc that mentions it" "cat >x.md <<'EOF' && gh issue create --body-file x.md
+It's read with:
+gh issue view 12 --comments
+EOF"
+expect_let_through "a heredoc in a quoted --body" "gh issue create --title t --body \"\$(cat <<'EOF'
+Don't run \"it\":
+gh issue view 12 --comments
+EOF
+)\""
+for delimiter in EOF.1 'END MARK' '!'; do
+  expect_let_through "a heredoc up to '${delimiter}' that mentions it" "cat >x.md <<'${delimiter}'
+gh issue view 12 --comments
+${delimiter}"
+done
+expect_let_through "a heredoc up to an unquoted EOF.1 that mentions it" 'cat >x.md <<EOF.1
+gh issue view 12 --comments
+EOF.1'
+expect_let_through "the second of two heredocs that mentions it" "cat >a.md <<'A' && cat >b.md <<'B'
+first
+A
+gh issue view 12 --comments
+B"
+expect_let_through "a quoted --body that mentions it" 'gh issue comment 12 --body "Do not run \"x\";
+gh issue view 12 --comments"'
+expect_let_through "a single-quoted --body that mentions it" "gh issue comment 12 --body 'First
+gh pr view 12 --comments'"
+expect_let_through "a \$'...' --body that mentions it" "gh issue comment 12 --body \$'It\\'s read with:
+gh issue view 12 --comments'"
+expect_let_through "a comment that mentions it" 'ls # not; gh issue view 12 --comments'
+
+# An error in the hook never stops a command
+expect_input_let_through "input that is not JSON" 'gh issue view 12 --comments'
+expect_input_let_through "empty input" ''
+expect_input_let_through "input without a command" '{"tool_input": {"note": "gh issue view 12 --comments"}}'
+mkdir "${work}/no_jq"
+ln -s "$(command -v bash)" "$(command -v cat)" "${work}/no_jq"
+PATH="${work}/no_jq" expect_input_let_through "a command without jq" "$(bash_input 'gh issue view 12 --comments')"
+
+###
 # Configure step: copy the instruction file
 ###
 configure() {
@@ -389,21 +506,26 @@ cat >"${work}/home/.claude/settings.json" <<'EOF'
 }
 EOF
 # The expected result, written out by hand: other keys kept, including
-# worktree.baseRef, env's own variables and the user's own SessionStart hook, a
-# stale entry from an old Checkout path replaced, commit and PR attribution
-# turned off, and commits unsigned
+# worktree.baseRef, env's own variables and the user's own PreToolUse and
+# SessionStart hooks, a stale entry from an old Checkout path replaced, commit
+# and PR attribution turned off, and commits unsigned
 # shellcheck disable=SC2016
 create_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_create.sh'
 # shellcheck disable=SC2016
 remove_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_remove.sh'
 # shellcheck disable=SC2016
 start_cmd='\"$HOME\"/.claude/hooks/dotfiles/session_start.sh'
+# shellcheck disable=SC2016
+gh_view_cmd='\"$HOME\"/.claude/hooks/dotfiles/gh_view_comments.sh'
 expected="$(jq -S . <<EOF
 {
   "model": "opus",
   "permissions": {"allow": ["Bash(git status)"]},
   "hooks": {
-    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}],
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "${gh_view_cmd}"}]}
+    ],
     "SessionStart": [
       {"matcher": "startup", "hooks": [{"type": "command", "command": "echo hello"}]},
       {"hooks": [{"type": "command", "command": "${start_cmd}"}]}
@@ -439,7 +561,7 @@ other_home="${work}/Jake's other home"
 mkdir "${other_home}"
 cp -R "${work}/home/.claude" "${other_home}"
 hooks_ok=1
-for hook in WorktreeCreate:worktree_create WorktreeRemove:worktree_remove SessionStart:session_start; do
+for hook in WorktreeCreate:worktree_create WorktreeRemove:worktree_remove SessionStart:session_start PreToolUse:gh_view_comments; do
   command="$(jq -r --arg event "${hook%%:*}" '.hooks[$event][-1].hooks[0].command' "${other_home}/.claude/settings.json")"
   hook="${hook#*:}"
   path="$(HOME="${other_home}" sh -c "printf '%s\n' ${command}")"
@@ -454,7 +576,7 @@ done
 # No settings file yet: the Configure step creates one
 rm "${work}/home/.claude/settings.json"
 if configure >"${work}/out" 2>&1 &&
-  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
+  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["PreToolUse","SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
   pass "Configure step creates a missing settings file"
 else
   fail "Configure step did not create the settings file: $(cat "${work}/out")"

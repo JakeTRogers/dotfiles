@@ -10,9 +10,10 @@
 # of a first shell's start. So on a terminal with 256 colours or more, zsh
 # builds them itself: its prompt colours give the bytes tput gives there, and
 # $terminfo holds the attributes. A terminal with fewer colours, such as the
-# Linux console, still asks tput, so its values stay as they were. A terminal
-# that lacks a capability, as TERM=dumb lacks them all, gets no variable for
-# it and runs no tput.
+# Linux console, still asks tput, so its values stay as they were. Each tput
+# call names the terminal type, since a startup file can set TERM without
+# exporting it. A terminal that lacks a capability, as TERM=dumb lacks them
+# all, gets no variable for it and runs no tput.
 zmodload zsh/terminfo
 () {
   emulate -L zsh
@@ -35,7 +36,7 @@ zmodload zsh/terminfo
       if (( many_colours )); then
         print -v value -P "%$escape{$number}"
       else
-        value=$(tput $capability $number) || continue
+        value=$(tput -T "$TERM" $capability $number) || continue
       fi
       typeset -grx "$prefix$name=$value"
     done
@@ -45,7 +46,7 @@ zmodload zsh/terminfo
     if (( many_colours )); then
       value=${terminfo[$capability]}
     else
-      value=$(tput $capability) || continue
+      value=$(tput -T "$TERM" $capability) || continue
     fi
     typeset -grx "tx$name=$value"
   done

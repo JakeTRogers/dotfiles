@@ -1,6 +1,13 @@
 default_install_hook_types:
   - pre-commit
   - commit-msg
+# Without this, a hook with no stages of its own also runs on the commit
+# message, and each commit prints the hook list three times. pre-push stays in:
+# the rebase that folds fixups runs no pre-commit hooks, so a push is the first
+# local check of the folded commits.
+default_stages:
+  - pre-commit
+  - pre-push
 repos:
   - repo: https://github.com/commitizen-tools/commitizen
     rev: fb3d172721d67324b2b85cce07abe9caa3cea492  # frozen: v4.20.1
@@ -150,6 +157,12 @@ repos:
         # are file names, so they are allowed. vim/ and neovim/ are left out but
         # for their Configure steps and the checks of those, since this was not
         # checked against the rest.
+        # The stages add commit-msg to the default ones, since commit messages
+        # use the glossary's terms too.
+        stages:
+          - pre-commit
+          - pre-push
+          - commit-msg
         language: pygrep
         entry: 'setup complete|SETUP|bootstrap is|\bdev container|(?<!\.)\bdevcontainer\b(?!\.json)|the host''s|dotfiles repo path|Update with:'
         types: [ text ]

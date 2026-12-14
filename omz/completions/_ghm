@@ -1,0 +1,7 @@
+#compdef ghm
+
+# Completion for the "ghm" command, which takes the same arguments as
+# gh pr merge -d: gh's own completion, given the command line that ghm runs.
+words=(gh pr merge -d "${(@)words[2,-1]}")
+(( CURRENT += 3 ))
+_gh

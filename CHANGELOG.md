@@ -1,3 +1,10 @@
+## v5.3.1 (2026-12-14)
+
+### Fix
+
+- **omz**: print ghm's tag reminder after the rest of its output
+- **agents**: let /pr open the pull request without asking
+
 ## v5.3.0 (2026-12-14)
 
 ### Feature

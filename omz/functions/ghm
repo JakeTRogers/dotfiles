@@ -1,0 +1,50 @@
+#######################################
+# ghm - Merge a pull request, the current branch's by default, and delete its branch (gh pr merge -d)
+# Arguments:
+#   -h, --help  Show help, in any position
+#   Any other arguments accepted by `gh pr merge` (e.g. -m, or a pull request)
+# Outputs:
+#   What gh prints, then a blank line and the post-merge hook's reminder to run
+#   czt when the pull brought in a version with no tag
+# Returns:
+#   1 if gh is not installed, otherwise the status of `gh pr merge`
+#######################################
+
+emulate -L zsh
+
+if (( ${argv[(Ie)--help]} || ${argv[(Ie)-h]} )); then
+  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'HELP'
+Usage: ghm [<gh pr merge argument>...]
+Merge a pull request with gh pr merge -d, which then deletes its branch, local and remote. Without a pull request, it merges the current branch's.
+
+When that branch is checked out, gh switches to the default branch and pulls it. If the pull brings in a version that has no tag yet, the reminder to run git_tag_semver (czt) is the last line, below a blank one, rather than in the middle of gh's output.
+
+Every argument is passed to gh pr merge: gh pr merge --help lists them, such as -m for a merge commit, -s to squash and -r to rebase.
+
+Options:
+  -h, --help  Show this help
+
+Examples:
+  Merge the current branch's pull request with a merge commit
+    ghm -m
+  Squash and merge pull request 42
+    ghm -s 42
+HELP
+  return 0
+fi
+
+_require gh || return 1
+
+local reminder_file
+integer rc
+# gh pulls before it deletes the branches, so the post-merge hook writes its
+# reminder to this file for later. With no file, the hook prints it as usual.
+reminder_file=$(mktemp "${TMPDIR:-/tmp}/ghm.XXXXXX")
+{
+  CZT_REMINDER_FILE=$reminder_file gh pr merge -d "$@"
+  rc=$?
+  [[ -s $reminder_file ]] && print -r -- $'\n'"$(<$reminder_file)"
+} always {
+  [[ -n $reminder_file ]] && rm -f -- "$reminder_file"
+}
+return $rc

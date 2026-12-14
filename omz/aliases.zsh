@@ -43,6 +43,10 @@ alias sscp='scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no'
 alias toCSV="awk 'BEGIN { OFS=\",\" } { \$1=\$1; print }'"
 
 # git stuff
+# List the open issues in the current GitHub repo (gh issue list)
+alias ghil='gh issue list'
+# List the open issues labeled needs-triage (gh issue list --label needs-triage)
+alias ghilnt='gh issue list --label needs-triage'
 # Merge a pull request, the current branch's by default, and delete its branch (gh pr merge -d)
 alias ghm='gh pr merge -d'
 # Watch a GitHub Actions run until it finishes (gh run watch)

@@ -24,7 +24,7 @@ expect "grsw unstages and discards the changes to the paths given, and only thos
   $'M  g\n1' \
   "$(TESTCWD="$sandbox/restore" _isolated 'source "$1"; eval "grsw f"; git status --short; cat f' "$aliases_file" 2>&1)"
 
-# ghm and ghrw: a stand-in gh prints the arguments it was given, so each check
+# The gh aliases: a stand-in gh prints the arguments it was given, so each check
 # shows what the alias passes on, the flags typed after it included
 local aliases_bin="$sandbox/aliases-bin"
 mkdir -p "$aliases_bin"
@@ -34,6 +34,10 @@ chmod +x "$aliases_bin/gh"
 _alias_runs() {  # _alias_runs <command line>: what it runs, with the stand-ins first on PATH
   PATH="$aliases_bin:$PATH" _isolated 'source "$1"; eval "$2"' "$aliases_file" "$1" 2>&1
 }
+expect "ghil lists the open issues" 'gh issue list' "$(_alias_runs ghil)"
+expect "ghil passes the flags typed after it" 'gh issue list -s all' "$(_alias_runs 'ghil -s all')"
+expect "ghilnt lists the issues that need triage" 'gh issue list --label needs-triage' "$(_alias_runs ghilnt)"
+expect "ghilnt passes a label typed after it" 'gh issue list --label needs-triage -l bug' "$(_alias_runs 'ghilnt -l bug')"
 expect "ghm merges a pull request and deletes its branch" 'gh pr merge -d' "$(_alias_runs ghm)"
 expect "ghm passes the flags and pull request typed after it" 'gh pr merge -d -m 42' "$(_alias_runs 'ghm -m 42')"
 expect "ghrw watches a run" 'gh run watch' "$(_alias_runs ghrw)"

@@ -199,7 +199,32 @@ _fixture_git -C "$sandbox/w" commit -q --fixup HEAD~2
 resign_out="$(_gresign_bare 'gresign')"
 expect "gresign succeeds when folding leaves a commit empty" 0 "$?"
 expect "gresign drops a commit that folding leaves empty" 'feat: a|feat: c|' "$(_gresign_subjects)"
+expect "gresign counts a commit dropped as empty apart from the fixups folded" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main (1 fixup folded, 1 commit dropped as empty)$')"
 # In progress only when the checks above failed: keep it from the checks below
+_fixture_git -C "$sandbox/w" rebase --abort
+
+# Two fixups that leave three commits empty: each count has its own plural
+local resign_file
+_fixture_git -C "$sandbox/w" checkout -q -b emptied-more "$resign_base"
+for resign_file in g h k m; do
+  print "$resign_file" > "$sandbox/w/$resign_file"
+  _fixture_git -C "$sandbox/w" add "$resign_file"
+  _fixture_git -C "$sandbox/w" commit -q -m "feat: $resign_file"
+done
+_fixture_git -C "$sandbox/w" rm -q h k m
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: none'
+print h > "$sandbox/w/h"
+_fixture_git -C "$sandbox/w" add h
+_fixture_git -C "$sandbox/w" commit -q --fixup HEAD~4
+print k > "$sandbox/w/k"
+print m > "$sandbox/w/m"
+_fixture_git -C "$sandbox/w" add k m
+_fixture_git -C "$sandbox/w" commit -q --fixup HEAD~5
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign drops every commit that folding leaves empty" 'feat: g|feat: none|' "$(_gresign_subjects)"
+expect "gresign counts several fixups folded and several commits dropped as empty" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main (2 fixups folded, 3 commits dropped as empty)$')"
 _fixture_git -C "$sandbox/w" rebase --abort
 _fixture_git -C "$sandbox/w" checkout -q feat
 
@@ -227,6 +252,8 @@ resign_out="$(_gresign_bare 'gresign --no-squash')"
 expect "gresign --no-squash succeeds with rebase.autoSquash on" 0 "$?"
 expect "gresign --no-squash keeps the fixup! commit with rebase.autoSquash on" 'F1|fixup! F1|' \
   "$(_gresign_subjects)"
+expect "gresign --no-squash reports no fixups folded and no commits dropped" 1 \
+  "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main$')"
 _fixture_git -C "$sandbox/w" config --unset rebase.autoSquash
 _fixture_git -C "$sandbox/w" checkout -q feat
 

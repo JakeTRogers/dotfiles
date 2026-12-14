@@ -7,10 +7,10 @@
 The maintainer GPG-signs every commit, and history stays linear. Every commit you make is **unsigned**, and the maintainer's `gresign` signs them later. Agent shells commit unsigned on their own: Claude Code through its settings' `env`, others through the dotfiles zshrc. When `git config commit.gpgsign` reports `true`, pass `-c commit.gpgsign=false` to each git command that writes commits (`commit`, `rebase`, `cherry-pick`, `revert`).
 
 - New changes: leave staging and committing to the maintainer, and hand over the `git add` commands and message from the `conventional-commit` skill. In a worktree, stage and commit them yourself (see Worktrees).
-- A correction to a commit already on the branch: commit it as an unsigned fixup with the `fixup-plan` skill. Fixups of a worktree's own commits are folded before it lands, which `gwtland` does itself; leave the rest to `gresign`. After committing fixups outside a worktree, run `gresign --dry-run`, and rework your own unsigned fixups until it returns 0, before telling the maintainer to run `gresign`.
+- A correction to a commit already on the branch: commit it as an unsigned fixup with the `fixup-plan` skill. Fixups of a worktree's own commits are folded before it lands, which `gwtland` does itself; leave the rest to `gresign`. After committing fixups outside a worktree, run `gresign --dry-run` directly, as a plain command (through `zsh -ic` only in a shell that has no `gresign`), and rework your own unsigned fixups until it returns 0, before telling the maintainer to run `gresign`.
 - An amend or reword the maintainer asks for: hand over the command from the `conventional-commit` skill, which opens their editor on the drafted message. In a worktree, commit it as an unsigned `amend!` fixup instead, since landing a rewritten copy of a commit that has already landed does not replace the original.
 - Write each commit message with the `conventional-commit` skill.
-- Pushing, tags and pull requests belong to the maintainer. When a skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.
+- Pushing, tags and pull requests belong to the maintainer: do one only when they ask for it. When they run `/pull-request`, they ask for the pull request and nothing else. When any other skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.
 - After committing anything, finish by telling the maintainer to run `gresign` before pushing.
 
 ## Worktrees

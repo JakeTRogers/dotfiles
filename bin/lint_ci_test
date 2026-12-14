@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Check which runs of bin/lint_ci start the container, and what they report,
+# without running the container.
+#
+#   bin/lint_ci_test
+#
+# Every check runs in a stand-in Checkout under a throwaway directory, with
+# HOME and so the recorded passes there too, and with a stand-in for podman
+# that records that it was started. Needs git and tar.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=bin/test_harness.sh
+source "${here}/test_harness.sh"
+
+export HOME="${work}/home"
+checkout="${work}/checkout"
+passes="${HOME}/.cache/dotfiles/lint-ci"
+started="${work}/podman.started"
+# No change of clock falls between a pass and the run after it
+export TZ=UTC
+
+# The stand-in podman ends as ${podman_ends} says: it passes, fails, or has the
+# run interrupted while the container is up
+export podman_ends=pass
+mkdir "${work}/bin"
+cat > "${work}/bin/podman" <<STAND_IN
+#!/usr/bin/env bash
+touch "${started}"
+case "\${podman_ends}" in
+  fail) exit 3 ;;
+  interrupt) kill -TERM "\${PPID}" ;;
+esac
+STAND_IN
+chmod +x "${work}/bin/podman"
+PATH="${work}/bin:${PATH}"
+
+# new_checkout: make ${checkout} a stand-in Checkout with one commit, and HOME
+# empty, as on a machine where nothing has passed
+new_checkout() {
+  rm -rf -- "${checkout}" "${HOME}"
+  mkdir -p "${checkout}/bin" "${HOME}"
+  cp "${here}/lint_ci" "${checkout}/bin/"
+  echo one > "${checkout}/tracked"
+  git init -q --template= "${checkout}"
+  git -C "${checkout}" add .
+  git -C "${checkout}" commit -q -m files
+}
+
+# lint_ci DIR [ARG...]: run the bin/lint_ci of the Checkout in DIR. Its output
+# goes to ${work}/out and its exit status to ${status}.
+lint_ci() {
+  local dir="${1}"
+  shift
+  rm -f -- "${started}"
+  status=0
+  # The braces catch the shell's own report of an interrupted run
+  { "${dir}/bin/lint_ci" "$@" > "${work}/out" 2>&1 || status=$?; } 2> /dev/null
+}
+
+# expect_exit NAME STATUS: the last lint_ci exited STATUS
+expect_exit() {
+  if [ "${status}" -ne "${2}" ]; then
+    fail "${1}: exited ${status}: $(cat "${work}/out")"
+  else
+    pass "${1}"
+  fi
+}
+
+# expect_run NAME: the last lint_ci started the container and exited 0
+expect_run() {
+  if [ ! -e "${started}" ]; then
+    fail "${1}: the container was not started: $(cat "${work}/out")"
+  else
+    expect_exit "${1}" 0
+  fi
+}
+
+# expect_skip NAME [TIME]: the last lint_ci started no container, said that
+# the files passed, at TIME when given, and exited 0
+expect_skip() {
+  if [ -e "${started}" ]; then
+    fail "${1}: the container was started"
+  elif ! grep -qF "these files passed on ${2:-}" "${work}/out"; then
+    fail "${1}: did not say when the files passed: $(cat "${work}/out")"
+  else
+    expect_exit "${1}" 0
+  fi
+}
+
+# passed_ago HOURS: make every recorded pass HOURS hours old, and print when
+# that was, as lint_ci prints it
+passed_ago() {
+  local when="$(($(date +%s) - ${1} * 3600))"
+  touch -t "$(printf '%(%Y%m%d%H%M)T' "${when}")" "${passes}"/*
+  printf '%(%Y-%m-%d %H:%M)T\n' "${when}"
+}
+
+new_checkout
+lint_ci "${checkout}"
+expect_run "files with no recorded pass run the checks"
+when="$(passed_ago 23)"
+lint_ci "${checkout}"
+expect_skip "files that passed 23 hours ago are not checked again" "${when}"
+
+passed_ago 25 > /dev/null
+lint_ci "${checkout}"
+expect_run "files that passed 25 hours ago are checked again"
+lint_ci "${checkout}"
+expect_skip "the new pass replaces the expired one"
+
+# Each change is made to files with a recorded pass
+new_checkout
+lint_ci "${checkout}"
+echo two > "${checkout}/tracked"
+lint_ci "${checkout}"
+expect_run "a change to a tracked file runs the checks"
+echo new > "${checkout}/untracked"
+lint_ci "${checkout}"
+expect_run "a new untracked file runs the checks"
+echo untracked > "${checkout}/.gitignore"
+lint_ci "${checkout}"
+rm -f -- "${checkout}/untracked"
+lint_ci "${checkout}"
+expect_skip "an ignored file makes no difference"
+echo tracked >> "${checkout}/.gitignore"
+lint_ci "${checkout}"
+echo three > "${checkout}/tracked"
+lint_ci "${checkout}"
+expect_run "a change to a tracked file that is ignored runs the checks"
+
+new_checkout
+lint_ci "${checkout}"
+git clone -q "${checkout}" "${work}/clone"
+lint_ci "${work}/clone"
+expect_skip "a clone of the same commit uses the pass"
+
+new_checkout
+podman_ends=fail lint_ci "${checkout}"
+expect_exit "a failed run exits with podman's status" 3
+lint_ci "${checkout}"
+expect_run "files whose checks failed are checked again"
+lint_ci "${checkout}" --force
+expect_run "--force checks files that have passed"
+lint_ci "${checkout}"
+expect_skip "a forced run records its pass"
+podman_ends=fail lint_ci "${checkout}" --force
+expect_exit "a failed forced run exits with podman's status" 3
+lint_ci "${checkout}"
+expect_run "a failed forced run discards the pass before it"
+
+new_checkout
+podman_ends=interrupt lint_ci "${checkout}"
+lint_ci "${checkout}"
+expect_run "an interrupted run is not recorded"
+
+for args in --bogus '--force file'; do
+  # shellcheck disable=SC2086 # one or two arguments
+  lint_ci "${checkout}" ${args}
+  if [ -e "${started}" ]; then
+    fail "lint_ci ${args} started the container"
+  else
+    expect_exit "lint_ci ${args} is rejected" 2
+  fi
+done
+
+finish_checks lint-ci

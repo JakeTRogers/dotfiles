@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "hooks": {
+        "PreToolUse": [
+            {
+                "type": "command",
+                "matcher": "Bash",
+                "command": "hook=\"${COPILOT_HOME:-$HOME/.copilot}/hooks/dotfiles/gh_view_comments.sh\"; [ ! -x \"$hook\" ] || \"$hook\""
+            }
+        ]
+    }
+}

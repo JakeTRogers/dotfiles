@@ -17,9 +17,10 @@ set -euo pipefail
 # ~/.claude/CLAUDE.md when chat.useClaudeMdFile is on:
 #   https://code.visualstudio.com/docs/copilot/customization/custom-instructions
 instructions="${DOTFILES_LOCATION}/agents/instructions.md"
+copilot_home="${COPILOT_HOME:-${HOME}/.copilot}"
 targets=(
   "${HOME}/.claude/CLAUDE.md"
-  "${COPILOT_HOME:-${HOME}/.copilot}/copilot-instructions.md"
+  "${copilot_home}/copilot-instructions.md"
 )
 
 # A file with the marker, the first line of the instruction file, is a copy from
@@ -44,6 +45,20 @@ for target in "${targets[@]}"; do
   cp -- "${instructions}" "${target}"
 done
 
+# Give Copilot the hook that refuses `gh issue view` and `gh pr view` with
+# --comments, the same script Claude Code gets below. Copilot CLI and VS Code's
+# Copilot sessions run every *.json file in this directory, so ours is a file of
+# its own, and needs no jq to merge it:
+#   https://docs.github.com/en/copilot/reference/hooks-reference
+#   https://code.visualstudio.com/docs/agent-customization/hooks
+# Copilot refuses every shell command when the hook itself fails, so the
+# registered command checks that the script is there first. It finds the script
+# through the same variables as above, as COPILOT_HOOK_DIR is not set in every
+# Copilot CLI version.
+mkdir -p "${copilot_home}/hooks/dotfiles"
+install -m 755 "${DOTFILES_LOCATION}/agents/hooks/gh_view_comments.sh" "${copilot_home}/hooks/dotfiles"
+install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}/hooks/dotfiles.json"
+
 # Make Claude Code create its worktrees at <repo root>/.worktrees/<name>, on a
 # new branch from the current HEAD. No setting moves them out of
 # .claude/worktrees/, so WorktreeCreate and WorktreeRemove hooks replace its
@@ -62,6 +77,9 @@ done
 # A SessionStart hook puts the omz functions back on fpath, which the same
 # snapshot drops, so omz functions such as gwtland run in the Bash tool:
 #   https://code.claude.com/docs/en/hooks#persist-environment-variables
+# A PreToolUse hook for the Bash tool refuses `gh issue view` and `gh pr view`
+# with --comments, which leave out the title and body there:
+#   https://code.claude.com/docs/en/hooks#pretooluse
 # Claude Code writes to its user settings too, so merge into the file and keep
 # every other key, rather than link it.
 settings="${HOME}/.claude/settings.json"
@@ -82,21 +100,27 @@ fi
 hooks_dir="${HOME}/.claude/hooks/dotfiles"
 mkdir -p "${hooks_dir}"
 install -m 755 "${DOTFILES_LOCATION}"/agents/hooks/*.sh "${hooks_dir}"
-# Each hook is replaced by its own entry, matched by script path, which covers
-# the Checkout paths that earlier runs wrote. Other hooks are kept, even those
-# that share an entry with a stale command; an entry left empty is dropped.
+# ours has a line for each hook: its event, the matcher its entry needs, and its
+# script in agents/hooks, without .sh. Each hook is replaced by its own entry,
+# matched by script path, which covers the Checkout paths that earlier runs
+# wrote. Other hooks are kept, even those that share an entry with a stale
+# command; an entry left empty is dropped.
 # shellcheck disable=SC2016
-merged="$(jq \
-  --arg create '"$HOME"/.claude/hooks/dotfiles/worktree_create.sh' \
-  --arg remove '"$HOME"/.claude/hooks/dotfiles/worktree_remove.sh' \
-  --arg start '"$HOME"/.claude/hooks/dotfiles/session_start.sh' '
-  def ours($event; $script): .hooks[$event] = [
+merged="$(jq '
+  def ours:
+    ["WorktreeCreate", null, "worktree_create"],
+    ["WorktreeRemove", null, "worktree_remove"],
+    ["SessionStart", null, "session_start"],
+    ["PreToolUse", "Bash", "gh_view_comments"];
+  def is_ours: test("/(agents/hooks|hooks/dotfiles)/(" + ([ours[2]] | join("|")) + ")\\.sh\\b");
+  def add_hook($event; $matcher; $script): .hooks[$event] = [
     (.hooks[$event] // [])[]
-    | if .hooks then
-        .hooks |= map(select((.command // "") | test("/(agents/hooks|hooks/dotfiles)/(worktree_create|worktree_remove|session_start)\\.sh\\b") | not))
-      else . end
+    | if .hooks then .hooks |= map(select(.command // "" | is_ours | not)) else . end
     | select(.hooks != [])
-  ] + [{hooks: [{type: "command", command: $script}]}];
+  ] + [
+    (if $matcher then {$matcher} else {} end)
+    + {hooks: [{type: "command", command: "\"$HOME\"/.claude/hooks/dotfiles/\($script).sh"}]}
+  ];
   def unsigned: (.GIT_CONFIG_COUNT // "0" | tostring) as $count
     | if ($count | test("^[0-9]+$") | not) then .
       elif any(range(0; $count | tonumber) as $i
@@ -106,9 +130,7 @@ merged="$(jq \
                "GIT_CONFIG_KEY_\($n)": "commit.gpgsign",
                "GIT_CONFIG_VALUE_\($n)": "false"}
       end;
-  ours("WorktreeCreate"; $create)
-  | ours("WorktreeRemove"; $remove)
-  | ours("SessionStart"; $start)
+  reduce ours as [$event, $matcher, $script] (.; add_hook($event; $matcher; $script))
   | .attribution = {commit: "", pr: ""}
   | .env = (.env // {} | if type == "object" then unsigned else . end)
   ' <<< "${current}")"

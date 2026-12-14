@@ -66,6 +66,9 @@ expect "variables.zsh gives tput's values on an 8-colour terminal" \
   "$(_vars_tput xterm)" "$(_vars_probe xterm "$vars_each")"
 expect "variables.zsh gives tput's values on the Linux console" \
   "$(_vars_tput linux)" "$(_vars_probe linux "$vars_each")"
+# The probe's output includes stderr, so an error from tput fails this too.
+expect "variables.zsh gives the same values, and no error, when TERM is not exported" \
+  "$(_vars_tput linux)" "$(_vars_zsh linux "typeset +x TERM; $vars_source; $vars_each")"
 
 # A terminal without colours gets no colour variable, and its attributes come
 # from tput, which drops the delays terminfo writes into vt100's.

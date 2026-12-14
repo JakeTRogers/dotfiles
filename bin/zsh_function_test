@@ -126,7 +126,7 @@ done
 # emulate -L zsh keeps interactive options (nullglob, extendedglob, ksharrays,
 # shwordsplit) from changing how a function behaves. The one-line passthroughs
 # have no shell logic to protect and are exempt; keep this list in step with
-# the one in omz/README.md.
+# the one in omz/CONVENTIONS.md.
 local -a passthroughs=(gdu gdus gciaf gcif)
 for fn in "${targets[@]}"; do
   name="${fn:t}"
@@ -156,7 +156,7 @@ done
 # one of the shapes in use: [[ $1 == "--help" ... ]], a -h|--help) case, a
 # ${argv[(Ie)--help]} test or _fp_wants_help. The passthroughs hand --help to
 # the program they wrap, and wd's help is the plugin's own (wd help); keep this
-# list in step with the one in omz/README.md.
+# list in step with the one in omz/CONVENTIONS.md.
 local -a own_help_exempt=(gciaf gcif gdu gdus rgd wd)
 for fn in "${targets[@]}"; do
   name="${fn:t}"
@@ -178,7 +178,7 @@ for fn in "${targets[@]}"; do
     done
 done
 
-# Status lines, as omz/README.md's Function Conventions set them out: a
+# Status lines, as omz/CONVENTIONS.md sets them out under Status lines: a
 # pprint whose text starts with an emoji starts with one of the markers and one
 # space. A 🔴 line goes to stderr and, unless it is indented under a list,
 # names the function it is for: a function file its own name, a helper its

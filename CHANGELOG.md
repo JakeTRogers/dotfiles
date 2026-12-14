@@ -1,3 +1,17 @@
+## v5.3.0 (2026-12-14)
+
+### Feature
+
+- **agents**: refuse gh view --comments without --json in Copilot
+- **lint-ci**: skip files that passed in the last 24 hours
+
+### Fix
+
+- **agents**: refuse gh view --comments without --json in Claude Code
+- **agents**: have agents run gresign --dry-run as a plain command
+- **omz**: set the colour variables when TERM is not exported
+- **agents**: let /pull-request open the pull request without asking
+
 ## v5.2.0 (2026-12-13)
 
 ### Feature

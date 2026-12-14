@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Run every check in a throwaway container like the Lint workflow's runner,
+# unless the same files have passed in the last 24 hours.
+#
+#   bin/lint_ci [--force]
+#
+# A pass is an empty file in ${XDG_CACHE_HOME:-~/.cache}/dotfiles/lint-ci,
+# named for the git tree id of the files that passed and dated when they did.
+# The id does not depend on the path, so worktrees and clones share a pass, and
+# it covers this script too. A pass expires because the image and its packages
+# change while the files do not. --force runs the checks whatever has passed.
+#
+# The runner has an older zsh than a Workstation, no GPG key and no terminal.
+# Keep the image on the release ubuntu-latest stands for, and the steps in
+# line with .github/workflows/lint.yml. The packages after python3-venv are
+# ones the hooks use that the runner ships.
+
+set -euo pipefail
+
+force=''
+case "$*" in
+  '') ;;
+  --force) force=1 ;;
+  *)
+    echo 'usage: lint_ci [--force]' >&2
+    exit 2
+    ;;
+esac
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${here%/*}"
+
+# The container gets a copy of the files as they are, uncommitted changes
+# included: no hook can then change this Checkout, and a linked worktree,
+# whose .git file points outside the mount, works too.
+copy="$(mktemp -d)"
+trap 'rm -rf -- "${copy}"' EXIT
+git ls-files -z --cached --others --exclude-standard --deduplicate |
+  while IFS= read -r -d '' file; do
+    if [ -e "${file}" ] || [ -L "${file}" ]; then printf '%s\0' "${file}"; fi
+  done | tar --create --null --files-from=- | tar --extract --directory="${copy}"
+git -C "${copy}" init -q --template=
+# --force adds a tracked file that an ignore rule matches
+git -C "${copy}" add --all --force
+
+tree="$(git -C "${copy}" write-tree)"
+passes="${XDG_CACHE_HOME:-${HOME}/.cache}/dotfiles/lint-ci"
+passed="${passes}/${tree}"
+if [ -z "${force}" ] && [ -n "$(find "${passed}" -mmin -1440 2> /dev/null)" ]; then
+  echo "🟢 lint-ci: these files passed on $(date -r "${passed}" '+%Y-%m-%d %H:%M %Z') (tree ${tree:0:12}), so the checks were not run again. --force runs them anyway."
+  exit 0
+fi
+
+# When this run fails, an earlier pass on the same files no longer counts
+rm -f -- "${passed}"
+
+podman run --rm --security-opt label=disable -v "${copy}:/dotfiles:Z" -w /dotfiles ubuntu:26.04 sh -c '
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git zsh python3-venv \
+    bsdextrautils curl jq shellcheck xz-utils > /dev/null
+  python3 -m venv /tmp/pre-commit
+  /tmp/pre-commit/bin/pip install -q -r .github/lint/requirements.txt
+  /tmp/pre-commit/bin/pre-commit run --all-files --show-diff-on-failure' < /dev/null
+
+mkdir -p "${passes}"
+touch "${passed}"

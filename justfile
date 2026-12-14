@@ -12,33 +12,9 @@ default:
 lint:
     pre-commit run --all-files
 
-# Run every check in a throwaway container like the Lint workflow's runner
-lint-ci:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # The runner has an older zsh than a Workstation, no GPG key and no
-    # terminal. Keep the image on the release ubuntu-latest stands for, and the
-    # steps in line with .github/workflows/lint.yml. The packages after
-    # python3-venv are ones the hooks use that the runner ships.
-    #
-    # The container gets a copy of the files as they are, uncommitted changes
-    # included: no hook can then change this Checkout, and a linked worktree,
-    # whose .git file points outside the mount, works too.
-    copy="$(mktemp -d)"
-    trap 'rm -rf -- "${copy}"' EXIT
-    git ls-files -z --cached --others --exclude-standard --deduplicate |
-      while IFS= read -r -d '' file; do
-        if [ -e "${file}" ] || [ -L "${file}" ]; then printf '%s\0' "${file}"; fi
-      done | tar --create --null --files-from=- | tar --extract --directory="${copy}"
-    git -C "${copy}" init -q --template=
-    git -C "${copy}" add --all
-    podman run --rm --security-opt label=disable -v "${copy}:/dotfiles:Z" -w /dotfiles ubuntu:26.04 sh -c '
-      apt-get update -qq
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git zsh python3-venv \
-        bsdextrautils curl jq shellcheck xz-utils > /dev/null
-      python3 -m venv /tmp/pre-commit
-      /tmp/pre-commit/bin/pip install -q -r .github/lint/requirements.txt
-      /tmp/pre-commit/bin/pre-commit run --all-files --show-diff-on-failure' < /dev/null
+# Run every check in a throwaway container like the Lint workflow's runner, unless these files passed in the last day; `--force` runs them anyway
+lint-ci *args:
+    bin/lint_ci {{ args }}
 
 # Run the zsh function checks, for every function or only the files named
 test *files:
@@ -63,6 +39,10 @@ pins *args:
 # Rewrite the pin files to the newer commits, for every pin or the ones named, e.g. `just pins-move nerdtree`
 pins-move *args:
     bin/pins move {{ args }}
+
+# Run the checks of lint-ci itself, which use a stand-in podman and start no container
+test-lint-ci:
+    bin/lint_ci_test
 
 # Run the Installer's checks, which change nothing on this machine
 test-installer:

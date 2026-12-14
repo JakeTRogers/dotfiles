@@ -91,6 +91,15 @@ repos:
         entry: bin/pins_test
         pass_filenames: false
         files: ^bin/(pin_checkout|pins|pins_test|test_harness\.sh)$
+      - id: lint-ci-test
+        name: lint-ci checks
+        # Runs bin/lint_ci in a stand-in Checkout with a throwaway HOME and a
+        # stand-in for podman, so it starts no container and records no pass
+        # on the machine.
+        language: system
+        entry: bin/lint_ci_test
+        pass_filenames: false
+        files: ^bin/(lint_ci|lint_ci_test|test_harness\.sh)$
       - id: installer-test
         name: Installer checks
         # shellcheck only reads install.sh and bin/dotfiles. This runs them,

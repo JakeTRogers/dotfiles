@@ -1,0 +1,32 @@
+#######################################
+# _changed_files - list the files that differ between two commits, for a status line
+#
+# gresign, its dry run and gwtland each compare the last commit before a fold
+# with the last one after it: a fold can change the files at the end of the
+# branch even when every commit applies. All three name those files this way.
+#
+# Usage:
+#   if ! changed=$(_changed_files "$old_head" HEAD); then
+#     ...  # not known to be the same: fail as for a change
+#   elif [[ -n $changed ]]; then
+#     pprint "🔴 $caller: the fold changed these files: $changed" "$fgRed" >&2
+#   fi
+#
+# Arguments:
+#   $1  The commit before
+#   $2  The commit after
+# Outputs:
+#   The path of each file that differs, ", " between them, on one line, with
+#   its backslashes doubled, since pprint expands escapes. An empty line when
+#   the two commits have the same files.
+# Returns:
+#   0 normally, 1 with no output when git cannot compare the two commits, as
+#   when one of them is missing; git says why on stderr
+#######################################
+
+emulate -L zsh
+local -a files
+
+files=("${(@0)"$(git diff-tree -r --name-only -z "$1" "$2")"}") || return 1
+files=("${(@)files:#}")
+print -r -- "${(j:, :)files//\\/\\\\}"

@@ -1,0 +1,22 @@
+#compdef ghlabels
+
+# Completion for "ghlabels" - give a GitHub repo's labels the colors and
+# descriptions of a Label set.
+(( $+functions[__ghlabels_sets] )) || __ghlabels_sets() {
+  # A set's name is on a line of its own, its labels indented below it
+  local -a sets
+  sets=("${(@f)$(ghlabels --list)}")
+  sets=("${(@)sets:#( *|)}")
+  _describe -t label-sets 'Label set' sets
+}
+
+_ghlabels() {
+  _arguments -s -S \
+    '(- *)'{-h,--help}'[Show help]' \
+    '(-l --list -n --dry-run)'{-n,--dry-run}'[Print what would change, write nothing]' \
+    '(-l --list -R --repo)'{-R+,--repo=}'[Act on that repo, not the current one]:repository (OWNER/REPO): ' \
+    '(-n --dry-run -R --repo -l --list)'{-l,--list}'[List the Label sets in color]' \
+    '1:Label set:__ghlabels_sets'
+}
+
+_ghlabels "$@"

@@ -34,7 +34,7 @@ Issues and specs live in GitHub Issues, managed with the `gh` CLI. See `docs/age
 
 ### Triage labels
 
-The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`, which also says what evidence a ticket about the Global instructions needs before `ready-for-agent`.
 
 ### Domain docs
 

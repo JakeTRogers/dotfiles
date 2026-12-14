@@ -1,3 +1,19 @@
+## v5.1.0 (2026-12-13)
+
+### Feature
+
+- **omz**: add ghil and ghilnt for listing GitHub issues
+- **omz**: give a repo's labels consistent colors with ghlabels
+
+### Fix
+
+- **omz**: fail in gresign and gwtland when folding changes the files
+- **omz**: count only the fixups that fold in gresign's success line
+- **agents**: say what an agent does when it cannot ask
+- **agents**: land worktrees in the agent's own shell
+- **agents**: send corrections to the fixup-plan skill
+- **agents**: say how to reword a commit from a worktree
+
 ## v5.0.0 (2026-12-13)
 
 ### BREAKING CHANGE

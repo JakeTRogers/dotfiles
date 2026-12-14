@@ -117,19 +117,72 @@ expect "gwtland keeps the fixup of a commit that was folded on the start branch 
 
 # Folding can leave a later commit empty: here fixup! W1 adds h again after W3
 # removes it, so it folds in ahead of W2, which then adds nothing. That commit is
-# dropped, and not counted as a folded fixup.
-_gwl_fixture
-_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
-_gwl_commit "$gwl_wt" h W2
+# dropped, and not counted as a folded fixup. W4 removes h once more, so the
+# files end as they were, and it is dropped too. The start branch has moved on:
+# what the rebase onto it changes is not taken for a change the fold made.
+_gwl_lost_fixture() {  # a fresh fixture whose fixup! W1 restores h, which W3 removed after W2 added it
+  _gwl_fixture
+  _fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+  _gwl_commit "$gwl_wt" h W2
+  _fixture_git -C "$gwl_wt" rm -q h
+  _fixture_git -C "$gwl_wt" commit -qm W3
+  print -r -- W2 > "$gwl_wt/h"
+  _fixture_git -C "$gwl_wt" add h
+  _fixture_git -C "$gwl_wt" commit -qm "fixup! W1"
+}
+_gwl_lost_fixture
 _fixture_git -C "$gwl_wt" rm -q h
-_fixture_git -C "$gwl_wt" commit -qm W3
-print -r -- W2 > "$gwl_wt/h"
-_fixture_git -C "$gwl_wt" add h
-_fixture_git -C "$gwl_wt" commit -qm "fixup! W1"
+_fixture_git -C "$gwl_wt" commit -qm W4
+_gwl_commit "$gwl" f C2
 gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
-expect "gwtland drops a commit that folding leaves empty" '0 W3|W1|C1' "$gwl_rc $(_gwl_log main)"
+expect "gwtland drops a commit that folding leaves empty" '0 W3|W1|C2|C1' "$gwl_rc $(_gwl_log main)"
 expect "gwtland does not count a dropped commit as a folded fixup" 1 \
   "$(print -r -- "$gwl_out" | grep -c '^✅ Landed 2 commits (1 fixup folded) from wt on main, ')"
+
+# Without W4, the fold changes the files: the branch would land without h, which
+# it ends with. gwtland undoes the fold and stops before the fast-forward, so
+# nothing has moved, and a second run stops at the same place.
+_gwl_lost_fixture
+gwl_main="$(git -C "$gwl" rev-parse main)" gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
+local gwl_try
+for gwl_try in first second; do
+  gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+  expect "gwtland fails when folding changes the files, on the $gwl_try run" 1 "$gwl_rc"
+  expect "gwtland names the files that folding changed, on the $gwl_try run" 1 \
+    "$(print -r -- "$gwl_out" | grep -c "^🔴 gwtland: folding wt's fixups changed these files, .*: h\$")"
+  expect "gwtland says to make the fixup an ordinary commit and run it again, on the $gwl_try run" 1 \
+    "$(print -r -- "$gwl_out" | grep -c '^  .*Make that fixup an ordinary commit.*then run gwtland again')"
+  expect "gwtland keeps the start branch, the worktree and the branch as they were, on the $gwl_try run" \
+    "$gwl_main $gwl_tip dir branch" "$(git -C "$gwl" rev-parse main wt | paste -sd ' ') $(_gwl_kept)"
+  expect "gwtland leaves the worktree's files as they were and no rebase in progress, on the $gwl_try run" \
+    'W2  ' "$(cat -- "$gwl_wt/h") $(git -C "$gwl_wt" status --porcelain) $(_gwl_paused)"
+done
+expect "gwtland leaves no globals behind when folding changes the files" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$gwl_wt" _leak_diff 'gwtland')"
+# With the fixup as an ordinary commit, the branch lands with the file
+_fixture_git -C "$gwl_wt" commit -q --amend -m W4
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland lands the branch with the file once the fixup is an ordinary commit" \
+  '0 W4|W3|W2|W1|C1 W2' "$gwl_rc $(_gwl_log main) $(git -C "$gwl" show main:h)"
+
+# A comparison that git cannot make is not taken for files that stay the same:
+# this stand-in git fails at it, so gwtland undoes the fold and lands nothing
+local gwl_no_diff="$sandbox/no-diff-tree"
+mkdir "$gwl_no_diff"
+print -r -- '#!/bin/sh
+case " $* " in
+  *" diff-tree "*) echo "stub: no diff-tree" >&2; exit 1 ;;
+esac
+exec "'"${commands[git]}"'" "$@"' > "$gwl_no_diff/git"
+chmod +x "$gwl_no_diff/git"
+_gwl_fixture
+gwl_main="$(git -C "$gwl" rev-parse main)" gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
+gwl_out="$(PATH="$gwl_no_diff:$PATH" _gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland fails when git cannot compare the files before and after the fold" 1 "$gwl_rc"
+expect "gwtland passes on why git could not compare the files, and says the fold is undone" '1 1' \
+  "$(print -r -- "$gwl_out" | grep -c '^stub: no diff-tree$') $(print -r -- "$gwl_out" | grep -c "^🔴 gwtland: git could not compare the files before and after folding wt's fixups .*, so the fold is undone and main is untouched\$")"
+expect "gwtland keeps the start branch, the worktree and the branch as they were when git cannot compare the files" \
+  "$gwl_main $gwl_tip dir branch" "$(git -C "$gwl" rev-parse main wt | paste -sd ' ') $(_gwl_kept)"
 
 # The branch's own amend! and squash!: the one replaces its target's message, the
 # other adds to it. Without a terminal no editor opens for the squash!

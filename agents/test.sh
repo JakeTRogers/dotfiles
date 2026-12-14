@@ -173,10 +173,11 @@ ln -s "${here%/*}/omz/functions" "${functions_dir}"
 env_file="${work}/claude_env"
 
 # run_start HOME: run the hook as Claude Code does, appending to env_file, with
-# ZSH and ZSH_CUSTOM unset as in a shell that did not export them
+# ZSH and ZSH_CUSTOM unset as in a shell that did not export them. The hook does
+# not read its input, so jq in a pipe would fail whenever the hook exits first.
 run_start() {
-  jq -n '{session_id: "s", transcript_path: "/t.jsonl", cwd: "/", hook_event_name: "SessionStart", source: "startup"}' |
-    env -u ZSH -u ZSH_CUSTOM HOME="${1}" CLAUDE_ENV_FILE="${env_file}" "${start}"
+  env -u ZSH -u ZSH_CUSTOM HOME="${1}" CLAUDE_ENV_FILE="${env_file}" "${start}" \
+    <<<"$(jq -n '{session_id: "s", transcript_path: "/t.jsonl", cwd: "/", hook_event_name: "SessionStart", source: "startup"}')"
 }
 
 # The Bash tool's shell: the snapshot's autoload stubs and aliases, then the env

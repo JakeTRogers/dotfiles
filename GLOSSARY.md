@@ -101,3 +101,9 @@ _Avoid_: merge base, base commit
 **Rewrite boundary**:
 The newest commit that history rewriting leaves alone: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history may be rewritten.
 _Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag is meant)
+
+### GitHub
+
+**Label set**:
+A named group of GitHub labels, such as the triage labels, with the one color and description each label has in every repository.
+_Avoid_: profile, label profile, palette, theme

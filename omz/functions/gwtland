@@ -11,10 +11,14 @@
 #   branch's own commits, fast-forwards the start branch to it, cds the shell
 #   out of the worktree, removes the worktree and deletes the branch. A fixup of
 #   a commit that has already landed stays a commit of its own, for gresign to
-#   fold. Each refusal or failure says what to do next and leaves the start
-#   branch as it was and the worktree in place.
+#   fold. When folding changes the files at the end of the branch, as a fixup
+#   does that restores what a commit after its target removed, the fold is
+#   undone and the files are named, before the fast-forward. Each refusal or
+#   failure says what to do next and leaves the start branch as it was and the
+#   worktree in place.
 # Returns:
-#   0 once the branch has landed and the worktree is gone, 1 otherwise
+#   0 once the branch has landed and the worktree is gone, 1 otherwise, also
+#   when folding would have changed the files
 #######################################
 
 emulate -L zsh
@@ -32,6 +36,8 @@ The start branch is the argument, or else the branch's upstream when that is a l
 
 Refuses, changing nothing, in the main worktree, with a detached HEAD, with uncommitted or untracked files, with a rebase, merge, cherry-pick or revert in progress, and in a locked worktree. A rebase that stops, on a conflict or on a fixup that undoes all of its target, is left in progress for you to finish; then run gwtland again. If the fast-forward fails, the worktree is kept and the message says why.
 
+Folding can change the files at the end of the branch even when every commit applies: a fixup that restores what a commit after its target removed folds in before that removal. gwtland then undoes the fold, names the files and stops before step 3, with the start branch, the worktree and the branch in place, and does the same when run again. Make that fixup an ordinary commit, with a subject that does not start with fixup!, squash! or amend!, then run gwtland again. To land the folded result on purpose, fold by hand with the rebase of step 2 (GIT_SEQUENCE_EDITOR=: git -c commit.gpgsign=false rebase --interactive --autosquash --empty=drop --no-update-refs <start branch>), which leaves no fixups to fold, then run gwtland again.
+
 The landed commits are unsigned: run gresign on the start branch before pushing it.
 
 Options:
@@ -47,7 +53,7 @@ EOF
   return 0
 fi
 
-local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fixups
+local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fixups old_head changed problem
 local -a wt_lines rebase_env
 integer dry_run=0 locked=0 behind ahead folded kept landed unsigned
 
@@ -221,6 +227,9 @@ if (( folded )); then
   # its message, which is kept as git combines it when there is no terminal.
   rebase_env=(GIT_SEQUENCE_EDITOR=:)
   [[ -t 0 && -t 1 ]] || rebase_env+=(GIT_EDITOR=:)
+  # The last commit before the fold, to tell whether folding changes the files.
+  # The rebase above is done by now: it changes them as it should.
+  old_head=$(git rev-parse --verify HEAD) || return 1
   # --empty=drop is what a rebase does unless it is interactive
   if ! env "${rebase_env[@]}" git -c commit.gpgsign=false rebase --interactive --autosquash --empty=drop --no-update-refs "refs/heads/$start"; then
     if [[ -d $rebase_merge ]]; then
@@ -228,6 +237,29 @@ if (( folded )); then
     else
       pprint "🔴 gwtland: the rebase that folds $branch's fixups failed before it started (git says why above); $start is untouched and the worktree is kept" "$fgRed" >&2
     fi
+    return 1
+  fi
+  # Every commit can apply and the files at the end of the branch still change:
+  # a fixup that restores what a commit after its target removed folds in before
+  # that removal. Landing that would lose the files with the branch and its
+  # reflog gone, so the fold is undone here. Kept, it would leave no fixups, and
+  # the next run would land the loss. The worktree was clean when the fold
+  # began, so the reset has nothing of the user's to overwrite. When git cannot
+  # compare the two, the files may have changed all the same, and a fold kept
+  # would leave the next run nothing to compare, so it is undone too.
+  if ! changed=$(_changed_files "$old_head" HEAD); then
+    problem="git could not compare the files before and after folding $branch's fixups (git says why above)"
+  elif [[ -n $changed ]]; then
+    problem="folding $branch's fixups changed these files"
+  fi
+  if [[ -n $problem ]]; then
+    if git reset --quiet --keep "$old_head"; then
+      pprint "🔴 gwtland: $problem, so the fold is undone and $start is untouched${changed:+: $changed}" "$fgRed" >&2
+    else
+      pprint "🔴 gwtland: $problem, and $start is untouched, but git could not undo the fold (git says why above)${changed:+: $changed}" "$fgRed" >&2
+      pprint "  Undo the fold before anything else, with git reset --keep $old_head: run again as it is, gwtland would land the folded branch${changed:+, with those files changed}." >&2
+    fi
+    [[ -n $changed ]] && pprint "  A fixup restores what a commit after its target removed, and folds in before that removal. Make that fixup an ordinary commit, with a subject that does not start with fixup!, squash! or amend! (for the last commit: git -c commit.gpgsign=false commit --amend -m <subject>), then run gwtland again." >&2
     return 1
   fi
 fi

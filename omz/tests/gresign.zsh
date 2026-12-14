@@ -182,8 +182,18 @@ expect "gresign opens an editor for a squash! message only" COMMIT_EDITMSG \
   "$(cat -- "$sandbox/edited")"
 _fixture_git -C "$sandbox/w" checkout -q feat
 
+_resign_go_back() {  # <commands>: run gresign's commands that go back, as printed, in the work tree, stopping at the first that fails
+  ( cd -- "$sandbox/w" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+      zsh -f -e -c "${1:-false}" ) >>"$setup_log" 2>&1
+}
+
 # A fixup that does what a commit after its target does leaves that commit
-# empty: the rebase drops it and goes on, where an interactive one would stop
+# empty: the rebase drops it and goes on, where an interactive one would stop.
+# Here the fold also changes the files: the fixup adds h again after feat: c
+# removed it, so it folds in before that removal, and the branch ends without
+# h. The commits are signed, but gresign fails, and says how to go back. The
+# branch is on origin, where a fold that kept the files would need a force-push.
+local resign_old_tip resign_back
 _fixture_git -C "$sandbox/w" checkout -q -b emptied "$resign_base"
 print g > "$sandbox/w/g"
 _fixture_git -C "$sandbox/w" add g
@@ -196,13 +206,57 @@ _fixture_git -C "$sandbox/w" commit -q -m 'feat: c'
 print h > "$sandbox/w/h"
 _fixture_git -C "$sandbox/w" add h
 _fixture_git -C "$sandbox/w" commit -q --fixup HEAD~2
+_fixture_git -C "$sandbox/w" push -q origin emptied
+resign_old_tip="$(git -C "$sandbox/w" rev-parse HEAD)"
 resign_out="$(_gresign_bare 'gresign')"
-expect "gresign succeeds when folding leaves a commit empty" 0 "$?"
+expect "gresign fails when folding changes the files at the end of the branch" 1 "$?"
 expect "gresign drops a commit that folding leaves empty" 'feat: a|feat: c|' "$(_gresign_subjects)"
-expect "gresign counts a commit dropped as empty apart from the fixups folded" 1 \
-  "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main (1 fixup folded, 1 commit dropped as empty)$')"
+expect "gresign signs the commits also when folding changes the files" 'G G' \
+  "$(_gresign_sigs "$resign_base..HEAD")"
+expect "gresign names the files that folding changed, after the fixups folded and the commits dropped as empty" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔴 gresign: signed 2 commits after origin/main (1 fixup folded, 1 commit dropped as empty), but the fold changed these files, which are not as they were on the branch: h$')"
+expect "gresign prints no success line when folding changes the files" 0 \
+  "$(print -r -- "$resign_out" | grep -c '✅')"
+expect "gresign gives no force-push when folding changes the files" 0 \
+  "$(print -r -- "$resign_out" | grep -c 'force-push')"
+resign_back="$(print -r -- "$resign_out" | sed -n 's/^ *\(git reset --keep [0-9a-f]*\)$/\1/p')"
+expect "gresign gives the command that goes back to the commits as they were" \
+  "git reset --keep $resign_old_tip" "$resign_back"
+_resign_go_back "$resign_back"
+expect "gresign's command, run as printed, brings back the old tip and the file" "$resign_old_tip h" \
+  "$(git -C "$sandbox/w" rev-parse HEAD) $(cat -- "$sandbox/w/h" 2>&1)"
 # In progress only when the checks above failed: keep it from the checks below
 _fixture_git -C "$sandbox/w" rebase --abort
+
+# feat: d removes h once more, so the files end as they were: the fold drops it
+# too, and gresign succeeds, with both dropped commits on its success line
+_fixture_git -C "$sandbox/w" checkout -q -b emptied-kept "$resign_old_tip"
+_fixture_git -C "$sandbox/w" rm -q h
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: d'
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign succeeds when folding drops commits as empty and the files stay the same" 0 "$?"
+expect "gresign counts the commits dropped as empty on its success line" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^✅ Signed 2 commits after origin/main (1 fixup folded, 2 commits dropped as empty)$')"
+_fixture_git -C "$sandbox/w" rebase --abort
+
+# A comparison that git cannot make is not taken for files that stay the same:
+# this stand-in git fails at it, so gresign fails, and says how to go back
+local resign_no_diff="$sandbox/no-diff-tree"
+mkdir "$resign_no_diff"
+print -r -- '#!/bin/sh
+case " $* " in
+  *" diff-tree "*) echo "stub: no diff-tree" >&2; exit 1 ;;
+esac
+exec "'"${commands[git]}"'" "$@"' > "$resign_no_diff/git"
+chmod +x "$resign_no_diff/git"
+_resign_fixup_branch no-compare fixup
+head_before="$(git -C "$sandbox/w" rev-parse HEAD)"
+resign_out="$(PATH="$resign_no_diff:$PATH" _gresign_bare 'gresign')"
+expect "gresign fails when git cannot compare the files before and after the fold" 1 "$?"
+expect "gresign passes on why git could not compare the files, says so, and prints no success line" '1 1 0' \
+  "$(print -r -- "$resign_out" | grep -c '^stub: no diff-tree$') $(print -r -- "$resign_out" | grep -c '^🔴 gresign: signed 1 commit after origin/main (1 fixup folded), but git could not compare the files ') $(print -r -- "$resign_out" | grep -c '✅')"
+expect "gresign gives the command that goes back when git cannot compare the files" \
+  "git reset --keep $head_before" "$(print -r -- "$resign_out" | sed -n 's/^ *\(git reset --keep [0-9a-f]*\)$/\1/p')"
 
 # Two fixups that leave three commits empty: each count has its own plural
 local resign_file
@@ -223,9 +277,57 @@ _fixture_git -C "$sandbox/w" add k m
 _fixture_git -C "$sandbox/w" commit -q --fixup HEAD~5
 resign_out="$(_gresign_bare 'gresign')"
 expect "gresign drops every commit that folding leaves empty" 'feat: g|feat: none|' "$(_gresign_subjects)"
-expect "gresign counts several fixups folded and several commits dropped as empty" 1 \
-  "$(print -r -- "$resign_out" | grep -c 'Signed 2 commits after origin/main (2 fixups folded, 3 commits dropped as empty)$')"
+expect "gresign counts several fixups folded and several commits dropped as empty, and names every file that changed" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔴 gresign: signed 2 commits after origin/main (2 fixups folded, 3 commits dropped as empty), but the fold changed these files, .*: h, k, m$')"
 _fixture_git -C "$sandbox/w" rebase --abort
+
+# The files change also when no commit is dropped, so the count of those is not
+# the sign: h is there before the commits to sign, feat: b removes it, and the
+# fixup of feat: a, which restores it, folds in before that removal
+_fixture_git -C "$sandbox/w" checkout -q -b undone "$resign_base"
+print h > "$sandbox/w/h"
+_fixture_git -C "$sandbox/w" add h
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: h'
+print g > "$sandbox/w/g"
+_fixture_git -C "$sandbox/w" add g
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: a'
+print b > "$sandbox/w/b"
+_fixture_git -C "$sandbox/w" rm -q h
+_fixture_git -C "$sandbox/w" add b
+_fixture_git -C "$sandbox/w" commit -q -m 'feat: b'
+print h > "$sandbox/w/h"
+print more >> "$sandbox/w/g"
+_fixture_git -C "$sandbox/w" add g h
+_fixture_git -C "$sandbox/w" commit -q --fixup HEAD~1
+resign_out="$(_gresign_bare 'gresign HEAD~3')"
+expect "gresign fails when folding changes the files with no commit dropped" 1 "$?"
+expect "gresign names the file that folding changed when no commit is dropped" 1 \
+  "$(print -r -- "$resign_out" | grep -c '^🔴 gresign: signed 2 commits after HEAD~3 (1 fixup folded), but the fold changed these files, .*: h$')"
+_fixture_git -C "$sandbox/w" rebase --abort
+
+# With rebase.updateRefs the rebase also moves the branches stacked inside the
+# rewritten range, which git reset does not put back: each has a command of its
+# own, quoted when its name holds shell syntax. The branch is emptied again,
+# with its four commits back, a branch at feat: a and one at feat: b.
+local resign_old_stacked
+_fixture_git -C "$sandbox/w" config rebase.updateRefs true
+_fixture_git -C "$sandbox/w" checkout -q -B emptied "$resign_old_tip"
+_fixture_git -C "$sandbox/w" branch 'lost/a&b' HEAD~3
+_fixture_git -C "$sandbox/w" branch lost-mid HEAD~2
+resign_old_stacked="$(git -C "$sandbox/w" rev-parse 'lost/a&b' lost-mid | paste -sd ' ')"
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign fails when folding changes the files of a stack of branches" 1 "$?"
+expect "gresign gives the command that puts back each stacked branch the rebase moved" \
+  "git branch -f lost-mid ${resign_old_stacked#* }|git branch -f 'lost/a&b' ${resign_old_stacked% *}|" \
+  "$(print -r -- "$resign_out" | sed -n 's/^ *\(git branch -f .*\)$/\1/p' | tr '\n' '|')"
+resign_back="$(print -r -- "$resign_out" | sed -n 's/^ *\(git \(reset --keep\|branch -f\) .*\)$/\1/p')"
+_resign_go_back "$resign_back"
+expect "gresign's commands, run as printed, put the stack back where it was" "$resign_old_tip $resign_old_stacked" \
+  "$(git -C "$sandbox/w" rev-parse emptied 'lost/a&b' lost-mid | paste -sd ' ')"
+expect "gresign leaves no globals behind when folding changes the files" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$sandbox/w" _leak_diff 'gresign')"
+_fixture_git -C "$sandbox/w" rebase --abort
+_fixture_git -C "$sandbox/w" config --unset rebase.updateRefs
 _fixture_git -C "$sandbox/w" checkout -q feat
 
 # --no-squash: the fixup stays a commit of its own, signed, and the start
@@ -604,6 +706,14 @@ expect "gresign --dry-run returns 1 in a partial clone without the files it need
 expect "gresign --dry-run blames no commit when git fails partway" \
   $'🔴 gresign: could not rehearse the fold, which says nothing about the commits; git says:\nerror: unable to read sha1 file of own.txt' \
   "$(print -r -- "$resign_out" | sed -n '1,2s/ ([0-9a-f]*)$//; 1,2p')"
+
+# Nor does the dry run take a comparison that git cannot make for files that
+# stay the same: the stand-in git fails at it once the fold has gone through
+_fixture_git -C "$sandbox/w" checkout -q dry-clean
+resign_out="$(PATH="$resign_no_diff:$PATH" _gresign_bare 'gresign --dry-run')"
+expect "gresign --dry-run returns 1 when git cannot compare the files before and after the fold" 1 "$?"
+expect "gresign --dry-run passes on why git could not compare the files, says so, and prints no success line" '1 1 0' \
+  "$(_resign_says 'stub: no diff-tree') $(print -r -- "$resign_out" | grep -c '^🔴 gresign: the fold goes through, but git could not compare the files ') $(_resign_says 'the files stay the same')"
 
 # A clean and a conflicting fold in a linked worktree with a stash and with
 # staged, unstaged and untracked changes: no file of either worktree or of the

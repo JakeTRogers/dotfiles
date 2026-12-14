@@ -29,13 +29,22 @@
 #   still has its old commits gets its own force-push command. When any of
 #   those commands is for a stacked branch, it also points to gpushstack, which
 #   pushes the whole stack in one go.
+#   Folding can change the files at the end of the branch even when every
+#   commit applies, as a fixup does that restores what a commit after its
+#   target removed. The commits are signed all the same, but in place of the
+#   success line and the force-push commands it then names those files and
+#   prints the commands that go back: git reset --keep for the current branch,
+#   and git branch -f for each stacked branch the rebase moved. It undoes
+#   nothing itself.
 #   With --dry-run nothing here changes: it prints how many commits a real run
 #   with the same arguments would rewrite and sign, and each fixup with its
 #   target, then what does not fold (_gresign_dry_run).
 # Returns:
-#   0 when the commits are signed or nothing needed it, 1 otherwise. With
-#   --dry-run, 0 when every fixup folds and the files stay the same, or when
-#   there is nothing to fold, and 1 otherwise.
+#   0 when the commits are signed and the files at the end of the branch are
+#   as they were, or when nothing needed signing; 1 otherwise, also when the
+#   commits are signed but folding changed those files, so that a push chained
+#   after it does not run. With --dry-run, 0 when every fixup folds and the
+#   files stay the same, or when there is nothing to fold, and 1 otherwise.
 #######################################
 
 emulate -L zsh
@@ -48,6 +57,8 @@ Sign the commits after the Rewrite boundary, or after <ref>, folding fixup!, squ
 The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
 
 When a remote branch still has the old commits, it prints the git push --force-with-lease command that replaces them. With rebase.updateRefs on, it also lists the stacked branches the rebase moved, with a command for each, and points to gpushstack.
+
+Folding can change the files at the end of the branch even when every commit applies: a fixup that restores what a commit after its target removed folds in before that removal. The commits are then signed, but it returns 1, so that a push chained after it does not run. In place of its success line and the force-push commands, it names the files and prints the commands that go back: git reset --keep for the current branch, and git branch -f for each stacked branch the rebase moved. It undoes nothing itself. --dry-run reports the same files before anything changes.
 
 With --dry-run it changes nothing, staged and other uncommitted changes included. It folds the fixups in a throwaway clone, unsigned and without hooks or an editor, and prints how many commits a real run would rewrite and sign, and each fixup with its target. It names each fixup that has no target among the commits, and stops at the first commit that does not apply, with the conflicting files. When everything folds, it says whether the files stay the same. It returns 0 when every fixup folds and the files stay the same, or when there is nothing to fold, and 1 otherwise. Uncommitted changes are not rehearsed, and the clone lacks settings, attributes and merge drivers kept only in the repo's own .git.
 
@@ -63,7 +74,7 @@ EOF
 fi
 
 local arg target base range oldest_rewrite plan onto rebase_merge push branch
-local ref sha name old_tip push_remote push_branch tracking_ref gone
+local ref sha name old_tip push_remote push_branch tracking_ref fold_counts old_head summary changed problem
 local -A old_tips
 local -a moved stacked push_target pairs
 integer dry_run=0 squash=1 merges total rewritten signed kept folded dropped old_commits old_unpushed warned_stacked=0
@@ -162,6 +173,8 @@ fi
 while read -r ref sha; do
   old_tips+=("${ref#refs/heads/}" "$sha")
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+# The last commit before the fold, to tell whether folding changes the files
+old_head=$(git rev-parse --verify HEAD) || return 1
 
 if ! _gresign_rebase "$onto" "$squash" --gpg-sign; then
   if [[ -d $rebase_merge ]]; then
@@ -176,13 +189,10 @@ fi
 # toward the commits after the target.
 signed=$(git rev-list --count "$range") || return 1
 dropped=$(( rewritten - signed - folded ))
-(( folded )) && gone="$folded fixup$( (( folded == 1 )) || print -n s) folded"
-(( dropped )) && gone+="${gone:+, }$dropped commit$( (( dropped == 1 )) || print -n s) dropped as empty"
-pprint "✅ Signed $signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) after ${target:-the root}${gone:+ ($gone)}" "$fgGreen"
+(( folded )) && fold_counts="$folded fixup$( (( folded == 1 )) || print -n s) folded"
+(( dropped )) && fold_counts+="${fold_counts:+, }$dropped commit$( (( dropped == 1 )) || print -n s) dropped as empty"
+summary="$signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) after ${target:-the root}${fold_counts:+ ($fold_counts)}"
 
-# Any of the rewritten commits on a moved branch's remote means that remote
-# still has their old versions, signed or not. That remote branch is where
-# gpushstack would push the branch (_push_target).
 branch=$(git symbolic-ref --quiet --short HEAD)
 while read -r ref sha; do
   name=${ref#refs/heads/}
@@ -191,6 +201,38 @@ while read -r ref sha; do
     [[ $name == "$branch" ]] || stacked+=("$name")
   fi
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+
+# Every commit can apply and the files at the end of the branch still change:
+# a fixup that restores what a commit after its target removed folds in before
+# that removal, with or without a commit dropped as empty. So compare the last
+# commit before the fold with the last one after it, as the dry run does, and
+# not the working tree, which may hold uncommitted changes. Nothing is undone
+# here: the status keeps a push chained after gresign from running, and the
+# commands put back what the rebase moved. A branch name with shell syntax in
+# it is quoted, as in the force-push commands below. When git cannot compare
+# the two, the files may have changed all the same, so that fails too.
+if (( folded )); then
+  if ! changed=$(_changed_files "$old_head" HEAD); then
+    problem="git could not compare the files before and after the fold (git says why above), so they may not be as they were on the branch"
+  elif [[ -n $changed ]]; then
+    problem="the fold changed these files, which are not as they were on the branch: $changed"
+  fi
+fi
+if [[ -n $problem ]]; then
+  pprint "🔴 gresign: signed $summary, but $problem" "$fgRed" >&2
+  pprint "  To go back to the commits as they were before the fold, run:" >&2
+  pprint "    git reset --keep $old_head" >&2
+  for name in "${stacked[@]}"; do
+    pprint "    git branch -f ${(q-)name} ${old_tips[$name]}" >&2
+  done
+  [[ -n $changed ]] && pprint "  Then make the fixup that restores those files an ordinary commit, and run gresign again." >&2
+  return 1
+fi
+pprint "✅ Signed $summary" "$fgGreen"
+
+# Any of the rewritten commits on a moved branch's remote means that remote
+# still has their old versions, signed or not. That remote branch is where
+# gpushstack would push the branch (_push_target).
 if (( ${#stacked} )); then
   pprint "🔵 rebase.updateRefs also moved ${#stacked} stacked branch$( (( ${#stacked} == 1 )) || print -n es): ${(j:, :)stacked}" "$fgBlue"
 fi

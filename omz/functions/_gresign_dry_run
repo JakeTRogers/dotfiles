@@ -24,7 +24,7 @@
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local boundary=$1 unsigned=$2 after="after ${3:-the root}"
-local head common committer tmp='' start onto range sha short subject pair stopped='' into why hook
+local head common committer tmp='' start onto range sha short subject pair stopped='' into why hook changed
 local -a settings plan pairs folded unfolded files before touching
 local -A names
 integer total rewritten signed
@@ -129,10 +129,14 @@ done
     exit 1
   fi
 
-  files=("${(@0)"$(git diff-tree -r --name-only -z "$head" HEAD)"}")
-  files=("${(@)files:#}")
-  if (( ${#files} )); then
-    pprint "🔴 $caller: the fold goes through, but these files would not be as they are on the branch: ${(j:, :)files//\\/\\\\}" "$fgRed" >&2
+  # The files at the end of the branch, before the fold and after it. When git
+  # cannot compare them, they may not stay the same, so that fails too, as it
+  # does in gresign and gwtland.
+  if ! changed=$(_changed_files "$head" HEAD); then
+    pprint "🔴 $caller: the fold goes through, but git could not compare the files before and after it (git says why above), so they may not be as they are on the branch" "$fgRed" >&2
+    exit 1
+  elif [[ -n $changed ]]; then
+    pprint "🔴 $caller: the fold goes through, but these files would not be as they are on the branch: $changed" "$fgRed" >&2
     exit 1
   fi
   if (( ${#unfolded} )); then

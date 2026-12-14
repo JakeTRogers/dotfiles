@@ -1,6 +1,7 @@
 # Oh My Zsh Configuration
 
-This directory contains the Zsh and Oh My Zsh configuration for the dotfiles repo.
+This directory contains the Zsh and Oh My Zsh configuration for the dotfiles repo. The rules for
+adding or changing a function, completion, alias or test are in [CONVENTIONS.md](CONVENTIONS.md).
 
 ## Cheatsheet
 
@@ -35,16 +36,14 @@ exist:
 
 | Data | Source |
 | ---- | ------ |
-| Functions | The `# <name> - <description>` docstring header of each `functions/` file |
-| Aliases | The `# description` comment on the line above each alias in `aliases.zsh` |
+| Functions | The docstring header of each `functions/` file |
+| Aliases | The comment above each alias in `aliases.zsh` |
 | Key bindings | A curated table in `functions/_cheat_data` — `bindkey -L` reports widget names, not meanings, and the in-picker bindings exist only inside `--header` strings in `fzf/fzf-git.sh` |
 | tmux bindings | The same curated table, transcribed from `tmux list-keys` against `tmux/tmux.conf` so the bindings that the plugins (pain-control, yank, logging, resurrect) and tmux-fingers make are included, not just the eleven written by hand |
 
-Because of that, **a function without a conforming docstring header, or an alias without a
-comment above it, silently vanishes from the cheatsheet**. The `cheatsheet-audit` pre-commit
-hook (`bin/cheatsheet_audit`) fails the commit when that happens, and also when this README
-names a function that no longer exists, omits one that does, or when a user command is defined
-as a shell function in `omz/*.zsh` or `fzf/*.zsh` instead of `functions/`.
+[CONVENTIONS.md](CONVENTIONS.md) says what a function and an alias need to appear here. The
+`cheatsheet-audit` pre-commit hook (`bin/cheatsheet_audit`) fails the commit when one of them
+lacks it, or when the list under [`functions/`](#functions) does not match the files.
 
 ## Structure
 
@@ -116,14 +115,9 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 
 #### `completions/`
 
-Zsh completion functions (prefixed with `_`) symlinked to `$ZSH_CUSTOM/completions/`.
-
-Functions that take no arguments (`cdr`, `ff`, `gaf`, `gcof`, `gswt`, `gundo`) share a single
-`_no_args` file, which suppresses the filename completion zsh would otherwise offer.
-`countdown` (an integer) and `rgf` (a free-form regex) have nothing worth completing and
-deliberately have no file.
-
-Hand-written completions for the custom functions above: `_ccm`, `_cheat`, `_copipe`, `_czbnt`, `_decode_cert`, `_decode_jwt`, `_delta_toggle`, `_dotup` (reads the Tool names for `--exclude` and `--include` from the Checkout's Tool list), `_dutop`, `_fp` (dispatcher), `_fpe` (also covers `fpse`), `_fpl`, `_fp_simple` (covers `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpst`, `fprestart`), `_gcfuh`, `_gciaf`, `_gcif`, `_gdu`, `_gdus`, `_get_k8s_images`, `_ghdr` (lists the open Dependabot pull requests from GitHub, uncached), `_ghist`, `_ghlabels` (takes the set names from `ghlabels --list`), `_git_delete_head_semver_tags`, `_git_find_branch_base`, `_git_pr_check`, `_git_tag_semver`, `_gitrebaseall`, `_gpushstack`, `_gresign`, `_grias`, `_gwtland`, `_install_it`, `_install_kubectl`, `_joincsv`, `_k8` (completes namespaces and contexts from the live cluster), `_log_cmd` (also covers `log_cmd_d`), `_pprint`, `_rgd` (completes as `rg` does), `_sysup`, `_update_git_mirrors_in_subdirs`, `_wd` (loads the completion Oh My Zsh's wd plugin ships), plus the shared helpers `_commits_since_merge` and `_no_args`.
+Zsh completion functions (prefixed with `_`) symlinked to `$ZSH_CUSTOM/completions/`: written by
+hand for the custom functions above, and generated or vendored for other programs.
+[Completions](CONVENTIONS.md#completions) says which functions need one.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
 `git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
@@ -150,8 +144,6 @@ order. Its commit-first picker (no file arguments) remains newest-first.
 Mixed standard Git Tab completions and branch/tag lists keep their existing
 behavior. Rebase execution order is unchanged.
 
-Generated/vendored completions: `_bat`, `_fd`, `_just`, `_rg` (shipped by the upstream tools), `_delta` (from `delta --generate-completion zsh`), `_gh` (from `gh completion -s zsh`), `_kubectl` (from `kubectl completion zsh`) and `_getRelease`, `_depflow`, `_dyff`, `_goDiffIt`, `_kustomize`, `_subnetCalc`, `_timeBuddy` (Cobra-generated for external CLIs).
-
 #### `scripts/`
 
 Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` puts on `PATH`:
@@ -168,13 +160,9 @@ why it exists.
 
 #### `tests/`
 
-One `<function>.zsh` per function with logic worth pinning down, run by
-`bin/zsh_function_test` through `tests/harness.zsh`, which defines the helpers they use and
-explains how to write one. A test file checks the decisions its function makes, not what git,
-zsh or a vendored script do on their own. A `# covers:` line in its first lines names the other
-files whose changes should run it, such as the completions it drives; the function itself, and
-every function or completion the covered files name, are found without one. Nothing here is
-installed.
+The tests of the functions and the rest of this configuration, which `bin/zsh_function_test`
+runs through `tests/harness.zsh`. [Tests](CONVENTIONS.md#tests) says what a test file holds.
+Nothing here is installed.
 
 ## Sharp Edges
 
@@ -202,94 +190,3 @@ their own update commands do not move them:
   `HEAD` still at the pin. In one cloned before the pins, which still has both, it pulls
   `master` and then checks the pinned commit out again as it ends.
 - `git pull` in a pinned plugin directory fails with `You are not currently on a branch.`
-
-## Adding New Functions
-
-1. Create a new file in `functions/` with the function name
-2. Give it a docstring header whose second line reads `# <name> - <one-line description>`;
-   this is what `cheat` and the audit hook read
-3. Add completion file to `completions/` prefixed with `_`, then run `just tool omz` in the
-   Checkout, or `dotup`, to link it (the `functions/` directory is a single symlink, so a new
-   function needs neither)
-4. Add a bullet for it under [`functions/`](#functions) in this README
-5. The function will be automatically available after reloading Zsh
-6. If it has logic worth pinning down, add `tests/<name>.zsh` (see [`tests/`](#tests)); a
-   function with logic past its `--help` guard gets at least a check that it leaves no globals
-   behind (`expect "..." '' "$(_leak_diff '<name> ...')"`)
-
-Run `bin/cheatsheet_audit` to confirm steps 2 and 4 are satisfied; pre-commit runs it for you.
-
-A function that needs a program Minimal mode doesn't install checks for it first with
-`_require <command>... || return 1`. For the first command missing, `_require` prints
-`🔴 <function>: <command> is required, but not found.` and returns 1, so the function fails
-with that message rather than a bare command-not-found.
-
-## Function Conventions
-
-`bin/zsh_function_test` enforces these on every commit, and `zsh -n` cannot. Run it with no
-arguments to check everything, or with paths to lint only those and run only the tests they
-affect.
-
-- **Declare every variable `local`.** Autoloaded functions run in the caller's scope, so an
-  undeclared name becomes a global that outlives the command. A test's `_leak_diff` snapshots
-  the shell's namespace, runs a code path, and diffs; functions are never run without a test
-  that calls them.
-- **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
-  (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
-  The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.
-- **Answer `-h` and `--help` before acting.** Every function whose name does not start with
-  `_` checks for them before it does anything else, prints its help with the usage line
-  first, and returns 0. One that ignored them ran anyway: `czbnt --help` deleted the tags on
-  `HEAD`, and `gundo --help` undid a commit. Fold the help with
-  `fold -w "$(tput cols 2>/dev/null || print 80)" -s`: under cron, with no `TERM` and no
-  terminal, `tput cols` fails and zsh's `COLUMNS` is 0, and a fold to either prints nothing.
-  The passthroughs `gciaf`, `gcif`, `gdu`, `gdus` and `rgd`, which hand `--help` to the
-  program they wrap, and the `wd` stub, whose help is the plugin's own (`wd help`), are
-  exempt; keep that list in step with the lint's.
-- **`local MATCH MBEGIN MEND` before any `[[ =~ ]]`.** The match variables are written into
-  the enclosing scope; declaring them local is the only way to contain them.
-- **Strip the empty element after `${(@f)$(...)}`.** Splitting empty output yields an array
-  of one empty string, not an empty array, so a later `${#arr}` test passes and the command
-  runs with an empty argument. Follow every such split with `arr=("${(@)arr:#}")`.
-- **Split what `_push_target` prints on the space, with `(s: :)`.** Git allows `&`, `;`, `|`
-  and quotes in a branch name, and `(z)` splits there as the shell would: `feat/a&b` came
-  back as `feat/a`, and `gpushstack` pushed it over that branch.
-
-### Status lines
-
-A line that reports what a function did or is about to do is a status line,
-`pprint "<marker> <text>" "<colour>"`, with one space after the marker. Help text, prompts,
-headings and continuation lines carry no marker. `bin/zsh_function_test` checks the marker,
-the space, the stream, the name, the line after an unknown option or argument and that no
-usage line stands in for a 🔴 line; which marker fits a message is left to review.
-
-| Marker | Colour      | Meaning                                                          |
-| ------ | ----------- | ---------------------------------------------------------------- |
-| 🔴     | `$fgRed`    | Failure, on stderr                                               |
-| ⚠️     | `$fgYellow` | Warning: something is wrong or risky, but the function goes on   |
-| ✅     | `$fgGreen`  | Success                                                          |
-| 🔵     | `$fgBlue`   | Information, including the command about to run                  |
-| 🔄     | `$fgBlue`   | A step that takes a while, starting                              |
-| ⏭️     | `$fgYellow` | A step left out that is not a failure, such as a missing program |
-
-📦, 📝, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
-installed (`install_it`, `install_kubectl`), 📝 and 🤖 for `ccm`'s steps, 🗑️ for a tag
-deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`). Bare ⚠,
-without the variation selector that makes ⚠️, is not a status marker: it flags a sharp edge
-at the start of a docstring summary, an alias comment or a cheatsheet entry, which `cheat`
-highlights, and in the help that explains that edge.
-
-- **A 🔴 line goes to stderr and starts with the function's name**, as
-  `🔴 <function>: <text>` or `🔴 <function> <subcommand>: <text>`. Functions call one
-  another, as `czbnt` calls `git_delete_head_semver_tags`, and the name says which one
-  failed. A helper names the function that called it, the first in `$funcstack` that is not
-  a helper: `local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}`. A line indented under a
-  list, such as `gitrebaseall`'s indented `🔴 Failed on <branch>`, needs no name.
-- **A declined prompt or a cancelled picker** is a ⏭️ line, such as `⏭️ Aborted.`, not a
-  ⚠️ one: nothing is wrong. A function may also end without a line, as `cdr` does.
-- **An unknown option or argument** is a 🔴 line, such as `🔴 sysup: unknown step: pins`,
-  followed by `pprint "Run '<function> --help' for usage." "$fgYellow" >&2`. The usage line
-  belongs to the help: printed on its own, it does not say what was wrong.
-- **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
-  says, rather than with a 🔴 line of the function's own. `cdr`, which takes either `fd` or
-  `fdfind`, is the exception.

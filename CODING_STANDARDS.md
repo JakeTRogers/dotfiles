@@ -17,7 +17,7 @@ Each status line the Installer prints starts with one status marker. Continuatio
 
 ⚠️ is the only warning marker. Don't use 🟡 or other markers for warnings.
 
-These rules cover Installer output only: the `echo` lines in `install.sh`, in each Tool's `install.sh` and `configure.sh`, and the lines the `bin/dotfiles` runner prints. The omz functions follow their own `pprint` conventions, written in [Status lines](omz/README.md#status-lines), where 🔵 means general information, so don't flag those against this table.
+These rules cover Installer output only: the `echo` lines in `install.sh`, in each Tool's `install.sh` and `configure.sh`, and the lines the `bin/dotfiles` runner prints. The omz functions follow their own `pprint` conventions, written in [Status lines](omz/CONVENTIONS.md#status-lines), where 🔵 means general information, so don't flag those against this table.
 
 ## Glossary terms
 

@@ -17,9 +17,10 @@ set -euo pipefail
 # ~/.claude/CLAUDE.md when chat.useClaudeMdFile is on:
 #   https://code.visualstudio.com/docs/copilot/customization/custom-instructions
 instructions="${DOTFILES_LOCATION}/agents/instructions.md"
+copilot_home="${COPILOT_HOME:-${HOME}/.copilot}"
 targets=(
   "${HOME}/.claude/CLAUDE.md"
-  "${COPILOT_HOME:-${HOME}/.copilot}/copilot-instructions.md"
+  "${copilot_home}/copilot-instructions.md"
 )
 
 # A file with the marker, the first line of the instruction file, is a copy from
@@ -43,6 +44,20 @@ for target in "${targets[@]}"; do
   mkdir -p "${target%/*}"
   cp -- "${instructions}" "${target}"
 done
+
+# Give Copilot the hook that refuses `gh issue view` and `gh pr view` with
+# --comments, the same script Claude Code gets below. Copilot CLI and VS Code's
+# Copilot sessions run every *.json file in this directory, so ours is a file of
+# its own, and needs no jq to merge it:
+#   https://docs.github.com/en/copilot/reference/hooks-reference
+#   https://code.visualstudio.com/docs/agent-customization/hooks
+# Copilot refuses every shell command when the hook itself fails, so the
+# registered command checks that the script is there first. It finds the script
+# through the same variables as above, as COPILOT_HOOK_DIR is not set in every
+# Copilot CLI version.
+mkdir -p "${copilot_home}/hooks/dotfiles"
+install -m 755 "${DOTFILES_LOCATION}/agents/hooks/gh_view_comments.sh" "${copilot_home}/hooks/dotfiles"
+install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}/hooks/dotfiles.json"
 
 # Make Claude Code create its worktrees at <repo root>/.worktrees/<name>, on a
 # new branch from the current HEAD. No setting moves them out of

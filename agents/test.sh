@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the agents Tool's Claude Code hooks, its Configure step and its
+# Check the agents Tool's agent hooks, its Configure step and its
 # bin/dotfiles run. The agents-test pre-commit hook runs it when agents/,
 # bin/dotfiles or the Tool list changes; by hand, from the Checkout:
 #
@@ -298,14 +298,18 @@ issue_json='gh issue view <n> --json number,title,body,labels,comments'
 pr_json='gh pr view <n> --json number,title,body,comments,reviews'
 
 # expect_refused WHAT JSON_COMMAND COMMAND: the hook exits 2, the only status
-# that stops the command, and gives JSON_COMMAND on stderr, which Claude reads
+# that stops the command in both agents, and gives JSON_COMMAND on stderr, which
+# Claude reads, and the same message as JSON on stdout, which Copilot's model reads
 expect_refused() {
-  local out status=0
+  local out reason status=0
   out="$(bash_input "${3}" | "${gh_view}" 2>"${work}/err")" || status=$?
-  if [ "${status}" -ne 2 ] || [ -n "${out}" ]; then
+  if [ "${status}" -ne 2 ]; then
     fail "gh view hook did not refuse ${1}: status ${status}, ${out} $(cat "${work}/err")"
   elif ! grep -qF -- "${2}" "${work}/err"; then
     fail "gh view hook's message for ${1} does not give '${2}': $(cat "${work}/err")"
+  elif ! reason="$(jq -er 'select(.permissionDecision == "deny").permissionDecisionReason' <<<"${out}" 2>&1)" ||
+    [ "${reason}" != "$(cat "${work}/err")" ]; then
+    fail "gh view hook's JSON for ${1} does not deny it with the message: ${out}"
   else
     pass "gh view hook refuses ${1}"
   fi
@@ -397,14 +401,17 @@ expect_input_let_through "input that is not JSON" 'gh issue view 12 --comments'
 expect_input_let_through "empty input" ''
 expect_input_let_through "input without a command" '{"tool_input": {"note": "gh issue view 12 --comments"}}'
 mkdir "${work}/no_jq"
-ln -s "$(command -v bash)" "$(command -v cat)" "${work}/no_jq"
+for tool in bash cat cp grep head install mkdir readlink rm; do
+  ln -s "$(command -v "${tool}")" "${work}/no_jq/${tool}"
+done
 PATH="${work}/no_jq" expect_input_let_through "a command without jq" "$(bash_input 'gh issue view 12 --comments')"
 
 ###
 # Configure step: copy the instruction file
 ###
+# configure [COPILOT_HOME]: run it in the throwaway home
 configure() {
-  HOME="${work}/home" DOTFILES_LOCATION="${here%/*}" COPILOT_HOME='' "${here}/configure.sh"
+  HOME="${work}/home" DOTFILES_LOCATION="${here%/*}" COPILOT_HOME="${1-}" "${here}/configure.sh"
 }
 instructions="${here}/instructions.md"
 claude_md="${work}/home/.claude/CLAUDE.md"
@@ -609,6 +616,105 @@ if configure >"${work}/out" 2>&1 && grep -q '⚠️' "${work}/out" &&
   pass "Configure step leaves invalid settings alone: $(grep '⚠️' "${work}/out")"
 else
   fail "Configure step on invalid settings: $(cat "${work}/out")"
+fi
+
+###
+# Configure step: install the gh view hook for Copilot
+###
+# Where Copilot looks when COPILOT_HOME is not set
+copilot_dir="${work}/home/.copilot"
+
+# run_copilot_hook COPILOT_HOME COMMAND: give the registered command the input
+# for COMMAND, as Copilot does, which sends Claude Code's fields to a hook
+# registered under Claude Code's event name. Not through a pipe, since without
+# its script the command exits before it reads. Leaves its status in ${status},
+# its stdout in ${out} and its stderr in ${work}/err.
+run_copilot_hook() {
+  local registered
+  registered="$(jq -r '.hooks.PreToolUse[0].command' "${1:-${copilot_dir}}/hooks/dotfiles.json")"
+  status=0
+  out="$(HOME="${work}/home" COPILOT_HOME="${1}" sh -c "${registered}" <<<"$(bash_input "${2}")" 2>"${work}/err")" || status=$?
+}
+
+# was_let_through: the command run_copilot_hook last ran exited 0 and printed
+# nothing
+was_let_through() { [ "${status}" -eq 0 ] && [ -z "${out}" ] && [ ! -s "${work}/err" ]; }
+
+# expect_copilot_hook WHAT COPILOT_HOME: the script and its registration are
+# installed there, or under ~/.copilot when it is empty, and the registered
+# command refuses gh issue view --comments and nothing else
+expect_copilot_hook() {
+  local hooks="${2:-${copilot_dir}}/hooks"
+  if [ -L "${hooks}/dotfiles/gh_view_comments.sh" ] || ! cmp "${hooks}/dotfiles/gh_view_comments.sh" "${gh_view}" 2>"${work}/err"; then
+    fail "Configure step did not copy the Copilot hook's script ${1}: $(cat "${work}/err" "${work}/out")"
+    return
+  elif [ -L "${hooks}/dotfiles.json" ] ||
+    [ "$(jq -c '[.version, (.hooks | map_values(map([.type, .matcher])))]' "${hooks}/dotfiles.json" 2>"${work}/err")" != '[1,{"PreToolUse":[["command","Bash"]]}]' ]; then
+    fail "Configure step did not register the Copilot hook ${1}: $(cat "${work}/err" "${work}/out")"
+    return
+  fi
+  run_copilot_hook "${2}" 'gh issue view 12 --comments'
+  if [ "${status}" -ne 2 ] ||
+    ! jq -e --arg json "${issue_json}" '.permissionDecision == "deny" and (.permissionDecisionReason | contains($json))' <<<"${out}" >/dev/null 2>&1; then
+    fail "the registered command did not refuse gh issue view --comments ${1}: status ${status}, ${out} $(cat "${work}/err")"
+    return
+  fi
+  run_copilot_hook "${2}" 'echo hi'
+  if ! was_let_through; then
+    fail "the registered command did not let echo hi through ${1}: status ${status}, ${out} $(cat "${work}/err")"
+  else
+    pass "Configure step installs a working Copilot hook ${1}"
+  fi
+}
+
+rm -rf -- "${copilot_dir}" "${work}/home/.claude/settings.json"
+configure >"${work}/out" 2>&1 || fail "Configure step failed: $(cat "${work}/out")"
+expect_copilot_hook "under ~/.copilot" ''
+
+# With COPILOT_HOME set, even to a path that needs quoting, only there
+rm -rf -- "${copilot_dir}"
+other_copilot="${work}/Jake's copilot"
+configure "${other_copilot}" >"${work}/out" 2>&1 || fail "Configure step failed with COPILOT_HOME: $(cat "${work}/out")"
+expect_copilot_hook "under COPILOT_HOME" "${other_copilot}"
+if [ -e "${copilot_dir}" ]; then
+  fail "Configure step wrote to ~/.copilot with COPILOT_HOME set"
+else
+  pass "Configure step leaves ~/.copilot alone with COPILOT_HOME set"
+fi
+
+# What keeps the Configure step from Claude Code's settings does not keep it
+# from installing this hook
+if ! PATH="${work}/no_jq" configure >"${work}/out" 2>&1 || ! grep -q '⚠️ jq is missing' "${work}/out"; then
+  fail "Configure step without jq: $(cat "${work}/out")"
+fi
+expect_copilot_hook "without jq" ''
+rm -rf -- "${copilot_dir}"
+printf '{ "model": ' >"${work}/home/.claude/settings.json"
+if ! configure >"${work}/out" 2>&1 || ! grep -q '⚠️ .* is not valid JSON' "${work}/out"; then
+  fail "Configure step on invalid settings, for the Copilot hook: $(cat "${work}/out")"
+fi
+expect_copilot_hook "when Claude Code's settings are not valid JSON" ''
+
+# A second run leaves the same files, and the user's own as they were
+echo '{"version": 1, "hooks": {"preToolUse": [{"type": "command", "bash": "true"}]}}' >"${copilot_dir}/hooks/mine.json"
+echo 'echo mine' >"${copilot_dir}/hooks/dotfiles/mine.sh"
+echo '{"model":"gpt", "hooks": {}}' >"${copilot_dir}/settings.json"
+cp -R "${copilot_dir}" "${work}/copilot_before"
+if ! configure >"${work}/out" 2>&1; then
+  fail "Configure step failed on a second run: $(cat "${work}/out")"
+elif ! diff -r "${work}/copilot_before" "${copilot_dir}" >"${work}/out" 2>&1; then
+  fail "Configure step changed ~/.copilot on a second run: $(cat "${work}/out")"
+else
+  pass "Configure step leaves ~/.copilot as it was on a second run, with the user's own hooks and settings"
+fi
+
+# Copilot refuses every command when a hook fails, so a missing script must not
+rm -- "${copilot_dir}/hooks/dotfiles/gh_view_comments.sh"
+run_copilot_hook '' 'gh issue view 12 --comments'
+if ! was_let_through; then
+  fail "the registered command without its script: status ${status}, ${out} $(cat "${work}/err")"
+else
+  pass "Copilot's registered command lets every command through without its script"
 fi
 
 ###

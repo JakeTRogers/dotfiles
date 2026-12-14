@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Claude Code PreToolUse hook for the Bash tool: refuse `gh issue view` and
-# `gh pr view` with --comments and without --json.
+# Claude Code and Copilot PreToolUse hook for the Bash tool: refuse
+# `gh issue view` and `gh pr view` with --comments and without --json.
 #
 # When its output is not a terminal, gh then prints only the comments. The title
 # and body are left out, and with no comments it prints nothing and exits 0, so
 # an agent can take a ticket as read without having seen it.
 #
-# Claude Code sends JSON on stdin with the command in `tool_input.command`. Exit
-# status 2 stops the command and gives Claude the hook's stderr, which names the
-# command to run instead:
+# Both agents send JSON on stdin with the command in `tool_input.command`, and
+# both stop the command on exit status 2. The message names the command to run
+# instead, and each agent reads it from a different place: Claude Code gives
+# Claude the hook's stderr, and Copilot gives its model the JSON on stdout:
 #   https://code.claude.com/docs/en/hooks#exit-code-2-behavior
+#   https://docs.github.com/en/copilot/reference/hooks-reference
 #
 # The hook runs before every Bash command, so one without gh, view and -c in it
-# never reaches jq. It must not stop a command because of its own failure, so
-# only a match exits 2: input that is not JSON, a missing jq and a jq error,
-# whose own status may be 2, all exit 0.
+# never reaches jq. It must not stop a command because of its own failure, and
+# Copilot stops one on any status but 0, so only a match exits 2: input that is
+# not JSON, a missing jq and a jq error, whose own status may be 2, all exit 0.
 
 input="$(cat)"
 [[ "${input}" == *gh*view*-c* ]] || exit 0
@@ -47,8 +49,8 @@ filter='
 instead="$(jq -r "${filter}" <<<"${input}" 2>/dev/null)"
 [ -n "${instead}" ] || exit 0
 
-{
-  echo "With --comments, gh prints only the comments here: no title or body, and nothing when there are no comments. Run this instead:"
-  printf '%s\n' "${instead}"
-} >&2
+message="With --comments, gh prints only the comments here: no title or body, and nothing when there are no comments. Run this instead:
+${instead}"
+printf '%s\n' "${message}" >&2
+jq -n --arg reason "${message}" '{permissionDecision: "deny", permissionDecisionReason: $reason}'
 exit 2

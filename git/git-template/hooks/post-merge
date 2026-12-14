@@ -6,6 +6,10 @@
 # commitizen repo, print one line naming czt when the version in .cz.yaml or
 # pyproject.toml has no tag on this branch yet. It reads only local refs, which
 # a pull has just updated, and never fails the merge.
+#
+# A command that pulls partway through its output, as ghm does, can set
+# CZT_REMINDER_FILE: the line then goes to that file, for the command to show
+# when it is done.
 
 branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
@@ -74,5 +78,10 @@ version=$(get version)
 
 # A tag left on a bump commit that was later rebased is not on this branch
 git merge-base --is-ancestor "refs/tags/$tag" HEAD 2>/dev/null && exit 0
-echo "🏷️ $tag is not tagged on $branch yet: run czt to tag it and push it"
+reminder="🏷️ $tag is not tagged on $branch yet: run czt to tag it and push it"
+if [ -n "$CZT_REMINDER_FILE" ]; then
+  echo "$reminder" > "$CZT_REMINDER_FILE"
+else
+  echo "$reminder"
+fi
 exit 0

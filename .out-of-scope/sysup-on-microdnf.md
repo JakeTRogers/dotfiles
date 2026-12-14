@@ -1,7 +1,7 @@
 # sysup on machines with only microdnf
 
 `sysup` does not upgrade OS packages with `microdnf`. On a machine where that is
-the only package manager, its `os` step is left out, with a line that says why.
+the only package manager, `sysup os` leaves that step out and says why.
 
 ## Why this is out of scope
 

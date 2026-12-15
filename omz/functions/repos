@@ -1,19 +1,21 @@
 #######################################
 # repos - Show which git repositories under ~/gitrepos need attention, and why
 # Arguments:
-#   -h, --help  Show help
+#   -g, --github  Add what waits on GitHub
+#   -h, --help    Show help
 # Outputs:
 #   A row for each repository with a reason, "<marker> <path> <branch>
 #   <reasons>", most severe first, then a line that counts the others
 # Returns:
-#   0 normally, 1 if fd is not installed or for an unknown argument
+#   0 normally, 1 if fd, or a program that --github needs, is not installed, for
+#   an unknown argument, or when GitHub did not answer about every repository
 #######################################
 
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
-Usage: repos
+Usage: repos [--github]
 Show the state of every git repository under ~/gitrepos: a row for each one that needs attention, with every reason why, and a line that counts the rest. The most severe come first.
 
 It changes nothing and never fetches, so what a remote has is as of the last fetch. It needs fd, which Debian and Ubuntu name fdfind. To go to a repository, use cdr, which shows the same state in its preview.
@@ -32,21 +34,41 @@ Reasons, most severe first:
   2 worktrees        Linked worktrees
   v1.2.3 not tagged  The version on the default branch has no tag there, which czt makes
 
+With --github, a repository that the user signed in to gh can push to may also have:
+  checks failed      The checks of the newest commit on the default branch failed
+  2 pull requests    Open pull requests
+  3 to triage        Open issues labeled needs-triage
+
+The repository on GitHub is the one that origin names or, when origin is elsewhere, the first remote that names one. These reasons are as of now, though nothing is fetched. When GitHub does not answer, the table has the other reasons, and a line below it says why.
+
 Options:
-  -h, --help  Show this help
+  -g, --github  Add what waits on GitHub, which needs gh, signed in, and jq
+  -h, --help    Show this help
 EOF
   return 0
 fi
 
-if (( $# )); then
-  pprint "🔴 repos: unknown argument: $1" "$fgRed" >&2
-  pprint "Run 'repos --help' for usage." "$fgYellow" >&2
-  return 1
+integer github
+while (( $# )); do
+  case $1 in
+    # The guard above only sees the first argument
+    -h|--help)   repos --help; return 0 ;;
+    -g|--github) github=1 ;;
+    *)
+      pprint "🔴 repos: unknown argument: $1" "$fgRed" >&2
+      pprint "Run 'repos --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+  esac
+  shift
+done
+if (( github )); then
+  _require gh jq || return 1
 fi
 
-local root=$HOME/gitrepos dir git_dir line state marker bold cyan green reset
-local -a dirs shared batch fds reasons names branches texts rows reply color
-local -A repo_at states
+local root=$HOME/gitrepos dir git_dir line branch marker missing bold cyan green reset
+local -a dirs shared batch fds github_fds names branches texts rows reply color
+local -A repo_at states on_github
 integer fd i clean name_width branch_width
 
 if _use_color; then
@@ -92,6 +114,17 @@ if (( ! ${#dirs} )); then
   return 0
 fi
 
+# --- Ask GitHub --------------------------------------------------------------
+# Before the states are read, so that the two run side by side. Each answer
+# numbers the repositories of its own request.
+integer per_request=20
+if (( github )); then
+  for (( i = 1; i <= ${#dirs}; i += per_request )); do
+    exec {fd}< <(_repo_github "${(@)dirs[i,i+per_request-1]}")
+    github_fds+=($fd)
+  done
+fi
+
 # --- Read their states -------------------------------------------------------
 # Several at a time, as each runs a dozen programs or more
 for (( i = 1; i <= ${#dirs}; i += 16 )); do
@@ -102,28 +135,39 @@ for (( i = 1; i <= ${#dirs}; i += 16 )); do
     fds+=($fd)
   done
   for dir fd in "${(@)batch:^fds}"; do
-    IFS= read -r -d '' -u $fd state
+    # read -d '' would take it all at once, but changes the terminal's mode
+    while IFS= read -r -u $fd line; do
+      states[$dir]+=$line$'\n'
+    done
     exec {fd}<&-
-    states[$dir]=${state:-🔴 git cannot read it}
   done
 done
 
+# --- Add what GitHub said ----------------------------------------------------
+i=0
+for fd in "${github_fds[@]}"; do
+  while IFS= read -r -u $fd line; do
+    if [[ $line == 'error '* ]]; then
+      missing=${missing:-${line#error }}
+    else
+      on_github[${dirs[i+${line%% *}]}]+=${line#* }$'\n'
+    fi
+  done
+  exec {fd}<&-
+  (( i += per_request ))
+done
+
 # --- Print the table ---------------------------------------------------------
-# A reason found elsewhere needs only a "<marker> <reason>" line of its own in
-# ${states[$dir]} by now
 for dir in "${dirs[@]}"; do
-  reasons=("${(@f)states[$dir]}")
-  reasons=("${(@)reasons:#}")
-  line=${${(M)reasons:#branch *}#branch }
-  _by_severity "${color[@]}" "${(@)reasons:#branch *}"
+  _repo_reasons "${color[@]}" "${states[$dir]}" "${on_github[$dir]}"
   if (( ! ${#reply} )); then
     (( ++clean ))
     continue
   fi
-  names+=("${dir#$root/}") branches+=("$line")
+  names+=("${dir#$root/}") branches+=("$branch")
   texts+=("${reply[1]%% *}" "${(j:, :)${(@)reply#* }}")
   (( ${(m)#names[-1]} > name_width )) && name_width=${(m)#names[-1]}
-  (( ${(m)#line} > branch_width )) && branch_width=${(m)#line}
+  (( ${(m)#branch} > branch_width )) && branch_width=${(m)#branch}
 done
 i=0
 for marker line in "${texts[@]}"; do
@@ -137,4 +181,8 @@ _by_severity "${rows[@]}"
 (( ${#reply} )) && print -rl -- "${reply[@]}"
 if (( clean )); then
   print -r -- "✅ $green$clean repositor$( (( clean == 1 )) && print -n y || print -n ies) with nothing to do$reset"
+fi
+if [[ -n $missing ]]; then
+  pprint "🔴 repos: could not read everything from GitHub: $missing" "$fgRed" >&2
+  return 1
 fi

@@ -3,15 +3,39 @@
 # repos prints a row for each repository under ~/gitrepos that needs attention,
 # from what _repo_state says of it. Every check runs in a throwaway HOME of its
 # own, $sandbox/<home>, whose repositories are clones of the bare $up, all of
-# whose commits are someone else's. fd is a stand-in, since the Lint workflow's
-# runner has none.
+# whose commits are someone else's. fd is a stand-in, and gh is one too, so that
+# no check contacts GitHub.
 local up="$sandbox/up.git" repos_bin="$sandbox/bin"
 mkdir -p "$repos_bin"
-print -r -- '#!/bin/sh
-# Lists the .git directories, with a slash, and the .git files, as fd does
-for root; do :; done
-exec find "$root" -name .git \( -type d -printf "%p/\n" -o -type f -print \)' > "$repos_bin/fd"
-chmod +x "$repos_bin/fd"
+_fd_stub "$repos_bin/fd"
+# Answers a query as GitHub does: for each "<alias>: repository(owner: "<owner>",
+# name: "<name>")" in it with what $GH_ANSWERS holds for <owner>/<name>, where
+# "refused" is an error in its place, or that there is no such repository.
+# $GH_LOG gets a line as it starts and as it ends, $GH_WAIT seconds later. With
+# $GH_FAILS it only runs that.
+cat > "$repos_bin/gh" <<'SH'
+#!/bin/sh
+echo start >> "$GH_LOG"
+[ -z "$GH_FAILS" ] || eval "$GH_FAILS"
+for arg; do case $arg in query=*) query=${arg#query=} ;; esac; done
+answer=$(jq -nc --arg query "$query" --argjson answers "$GH_ANSWERS" '
+  [$query | scan("(\\w+): repository\\(owner: \"([^\"]+)\", name: \"([^\"]+)\"\\)")
+    | (.[1] + "/" + .[2]) as $repo | {key: .[0], answer: $answers[$repo]}
+    | if .answer == null then
+        .error = {type: "NOT_FOUND", message: "Could not resolve to a Repository with the name \u0027\($repo)\u0027."}
+      elif .answer.refused then .error = {type: "FORBIDDEN", message: .answer.refused}
+      else .value = .answer end]
+  | {data: map({key, value}) | from_entries} + ([.[].error // empty] | if . == [] then {} else {errors: .} end)')
+sleep "${GH_WAIT:-0}"
+printf %s "$answer"
+echo end >> "$GH_LOG"
+case $answer in *'"errors"'*)
+  printf %s "$answer" | jq -r '"gh: " + .errors[0].message' >&2
+  exit 1 ;;
+esac
+SH
+chmod +x "$repos_bin/gh"
+local gh_log="$sandbox/gh.log" gh_answers='{}'
 
 _repos_commit() {  # _repos_commit <dir> [<git commit option>...]: an empty commit there
   _fixture_git -C "$1" commit -q --allow-empty -m C "${@:2}"
@@ -23,7 +47,7 @@ _repos_clone() {  # _repos_clone <home>/<repository>: a clone of $up, ready to c
 }
 _repos_run() {  # _repos_run <home> [<snippet>]: the output of repos, stderr included
   HOME="$sandbox/$1" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
-    PATH="$repos_bin:$PATH" _isolated "{ ${2:-repos} } 2>&1"
+    PATH="$repos_bin:$PATH" GH_LOG="$gh_log" GH_ANSWERS="$gh_answers" _isolated "{ ${2:-repos} } 2>&1"
 }
 
 _fixture_git init -q --bare -b main "$up"
@@ -175,6 +199,19 @@ expect "repos shows a bare repository with its worktrees, and does not guess wha
 🔵 layout        (bare)   1 worktree
 ✅ 1 repository with nothing to do' "$(_repos_run bare)"
 
+# --- A .git that is a symlink ---
+# The git directory of one is elsewhere, and that of other is the one of work
+_repos_clone symlinks/elsewhere
+mv "$sandbox/symlinks/gitrepos/elsewhere/.git" "$sandbox/symlinks/git-dir"
+ln -s "$sandbox/symlinks/git-dir" "$sandbox/symlinks/gitrepos/elsewhere/.git"
+_repos_clone symlinks/work
+touch "$sandbox/symlinks/gitrepos"/{elsewhere,work}/new
+mkdir "$sandbox/symlinks/gitrepos"/{a-copy,z-copy}
+ln -s ../work/.git "$sandbox/symlinks/gitrepos/a-copy/.git"
+ln -s ../work/.git "$sandbox/symlinks/gitrepos/z-copy/.git"
+expect "repos shows a repository whose .git is a symlink, and one that several lead to once, at its own path" \
+  $'⚠️ elsewhere   main   1 file\n⚠️ work        main   1 file' "$(_repos_run symlinks)"
+
 # --- Versions with no tag ---
 # Each holds a version that its default branch, main, brought in as v1.4.0
 _repos_version() {  # _repos_version <dir> <version>: commit it there, as someone else
@@ -226,6 +263,146 @@ expect "repos writes nothing in a repository, and fetches nothing that a partial
   "$repos_before"$'\n⚠️ partial   main   1 file\n✅ 1 repository with nothing to do' \
   "$(_repos_snapshot)"$'\n'"$repos_out"
 
+# --- What waits on GitHub ---
+_repos_on_github() {  # _repos_on_github <home>/<repository> <url>: a clone with nothing to do, from that URL
+  _repos_clone "$1"
+  _fixture_git -C "$sandbox/${1%%/*}/gitrepos/${1#*/}" tag v1.4.0
+  _fixture_git -C "$sandbox/${1%%/*}/gitrepos/${1#*/}" remote set-url origin "$2"
+}
+_repos_answer() {  # _repos_answer <owner>/<name> <permission> <checks> <pull requests> <to triage>
+  gh_answers=$(jq -c --arg repo "$1" --arg permission "$2" --arg checks "$3" --argjson prs "$4" --argjson triage "$5" '
+    .[$repo] = {viewerPermission: $permission, isArchived: false,
+      defaultBranchRef: {target: {statusCheckRollup: (if $checks == "" then null else {state: $checks} end)}},
+      pullRequests: {totalCount: $prs}, issues: {totalCount: $triage}}' <<< "$gh_answers")
+}
+_repos_on_github github/broken https://github.com/me/broken.git
+_repos_answer me/broken ADMIN FAILURE 0 0
+_repos_on_github github/busy https://github.com/me/busy.git
+_repos_answer me/busy WRITE SUCCESS 2 3
+touch "$sandbox/github/gitrepos/busy/new"
+_repos_on_github github/quiet https://github.com/me/quiet.git
+_repos_answer me/quiet ADMIN '' 0 0
+expect "repos --github adds failed checks, pull requests and issues to triage to the local reasons" \
+  $'🔴 broken   main   checks failed
+⚠️ busy     main   1 file, 2 pull requests, 3 to triage
+✅ 1 repository with nothing to do' "$(_repos_run github 'repos --github')"
+
+# others/theirs is a clone of someone else's project, others/triaged is of one
+# that only lets me label its issues, and GitHub has no others/gone for me
+_repos_on_github pushable/theirs https://github.com/others/theirs.git
+_repos_answer others/theirs READ FAILURE 40 7
+touch "$sandbox/pushable/gitrepos/theirs/new"
+_repos_on_github pushable/triaged https://github.com/others/triaged.git
+_repos_answer others/triaged TRIAGE FAILURE 40 7
+_repos_on_github pushable/archived https://github.com/me/archived.git
+_repos_answer me/archived ADMIN FAILURE 1 1
+gh_answers=$(jq -c '.["me/archived"].isArchived = true' <<< "$gh_answers")
+_repos_on_github pushable/gone https://github.com/others/gone.git
+_repos_on_github pushable/team https://github.com/others/team.git
+_repos_answer others/team MAINTAIN ERROR 1 1
+expect "repos --github leaves out what waits in a repository that I cannot push to" \
+  $'🔴 team     main   checks failed, 1 pull request, 1 to triage
+⚠️ theirs   main   1 file
+✅ 3 repositories with nothing to do\nrc=0' "$(_repos_run pushable 'repos -g; print rc=$?')"
+
+_repos_on_github urls/elsewhere https://gitlab.com/me/app.git
+_repos_answer me/app ADMIN FAILURE 1 1
+_repos_on_github urls/lookalike https://github.com.example.com/me/app.git
+_repos_on_github urls/mirror https://example.com/github.com/me/app.git
+_repos_on_github urls/plain https://GitHub.com/Me/Plain
+_repos_answer Me/Plain ADMIN '' 1 0
+_repos_on_github urls/user https://me@github.com/me/user.git/
+_repos_answer me/user ADMIN '' 2 0
+_repos_on_github urls/scp git@github.com:me/scp.git
+_repos_answer me/scp ADMIN '' 3 0
+_repos_on_github urls/ssh ssh://git@github.com/me/ssh.js.git
+_repos_answer me/ssh.js ADMIN '' 4 0
+_repos_on_github urls/port ssh://git@ssh.github.com:443/me/port.git
+_repos_answer me/port ADMIN '' 5 0
+_repos_on_github urls/short gh:me/short.git
+_repos_answer me/short ADMIN '' 6 0
+_fixture_git -C "$sandbox/urls/gitrepos/short" config url.https://github.com/.insteadOf gh:
+# My fork of a project that I can push to as well, and a repository that only
+# its second remote has on GitHub
+_repos_on_github urls/fork https://github.com/me/fork.git
+_fixture_git -C "$sandbox/urls/gitrepos/fork" remote add a-parent https://github.com/team/fork.git
+_repos_answer me/fork ADMIN '' 7 0
+_repos_answer team/fork ADMIN '' 70 0
+_repos_on_github urls/second https://gitlab.com/me/second.git
+_fixture_git -C "$sandbox/urls/gitrepos/second" remote add github https://github.com/me/second.git
+_repos_answer me/second ADMIN '' 8 0
+expect "repos --github takes the repository from each form of a GitHub URL, of origin before any other remote" \
+  $'🔵 fork     main   7 pull requests
+🔵 plain    main   1 pull request
+🔵 port     main   5 pull requests
+🔵 scp      main   3 pull requests
+🔵 second   main   8 pull requests
+🔵 short    main   6 pull requests
+🔵 ssh      main   4 pull requests
+🔵 user     main   2 pull requests
+✅ 3 repositories with nothing to do' "$(_repos_run urls 'repos --github')"
+
+# What gh and GitHub say when they give no answer, and the status of gh
+_repos_unanswered() {  # _repos_unanswered <shell commands that gh runs>: repos --github, with its status
+  GH_FAILS=$1 _repos_run github 'repos --github; print rc=$?'
+}
+local repos_local=$'⚠️ busy   main   1 file\n✅ 2 repositories with nothing to do\n'
+expect "repos --github prints the local table, then says that GitHub cannot be reached" \
+  "$repos_local"$'🔴 repos: could not read everything from GitHub: error connecting to api.github.com\nrc=1' \
+  "$(_repos_unanswered 'echo "error connecting to api.github.com
+check your internet connection or https://githubstatus.com" >&2; exit 1')"
+expect "and that gh is not signed in" \
+  "$repos_local"$'🔴 repos: could not read everything from GitHub: gh is not signed in, run gh auth login\nrc=1' \
+  "$(_repos_unanswered 'echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4')"
+expect "and that GitHub refuses its token" \
+  "$repos_local"$'🔴 repos: could not read everything from GitHub: Bad credentials (HTTP 401), run gh auth login\nrc=1' \
+  "$(_repos_unanswered 'echo "{\"message\": \"Bad credentials\", \"status\": \"401\"}"
+echo "gh: Bad credentials (HTTP 401)" >&2; exit 1')"
+expect "and that GitHub had a fault of its own" \
+  "$repos_local"$'🔴 repos: could not read everything from GitHub: HTTP 502\nrc=1' \
+  "$(_repos_unanswered 'echo "<html>502 Bad Gateway</html>"; echo "gh: HTTP 502" >&2; exit 1')"
+expect "and that GitHub refused the query" \
+  "$repos_local"$'🔴 repos: could not read everything from GitHub: API rate limit exceeded\nrc=1' \
+  "$(_repos_unanswered 'echo "{\"errors\":[{\"type\":\"RATE_LIMITED\",\"message\":\"API rate limit exceeded\"}]}"
+echo "gh: API rate limit exceeded" >&2; exit 1')"
+
+# GitHub answers about the others when it knows no such repository, or an
+# organization wants the token authorized first
+_repos_on_github partly/a-gone https://github.com/me/gone.git
+_repos_on_github partly/b-refused https://github.com/team/refused.git
+gh_answers=$(jq -c '.["team/refused"].refused = "Resource protected by organization SAML enforcement."' <<< "$gh_answers")
+_repos_on_github partly/busy https://github.com/me/busy.git
+expect "repos --github shows what GitHub did answer before it says what is wrong with the rest" \
+  $'🔵 busy   main   2 pull requests, 3 to triage
+✅ 2 repositories with nothing to do
+🔴 repos: could not read everything from GitHub: Resource protected by organization SAML enforcement.\nrc=1' \
+  "$(_repos_run partly 'repos --github; print rc=$?')"
+# git remote reads this one, and git status does not
+_repos_on_github unreadable/busy https://github.com/me/busy.git
+print broken > "$sandbox/unreadable/gitrepos/busy/.git/index"
+expect "repos --github says that git cannot read a repository beside what waits in it on GitHub" \
+  '🔴 busy   git cannot read it, 2 pull requests, 3 to triage' "$(_repos_run unreadable 'repos --github')"
+
+# Each has as many pull requests as its name says
+local -a many=({1..45})
+for n in $many; do
+  _fixture_git init -q -b main "$sandbox/many/gitrepos/$n"
+  _fixture_git -C "$sandbox/many/gitrepos/$n" remote add origin "https://github.com/many/$n.git"
+done
+gh_answers=$(jq -c 'reduce range(1; 46) as $n (.; .["many/\($n)"] = {viewerPermission: "ADMIN", isArchived: false,
+  defaultBranchRef: null, pullRequests: {totalCount: $n}, issues: {totalCount: 0}})' <<< "$gh_answers")
+: > "$gh_log"
+local many_out="$(GH_WAIT=1 _repos_run many 'repos --github')"
+expect "repos --github asks about many repositories at the same time, and mixes none up" \
+  $'start\nend\n45' \
+  "$(uniq "$gh_log"; print -r -- "$many_out" | awk '$(NF-2) == $2 && $(NF-1) == "pull"' | wc -l)"
+
+expect "repos --github without gh names it, and prints no table" \
+  $'🔴 repos: gh is required, but not found.\nrc=1' \
+  "$(_repos_run github 'command() { [[ $2 != gh ]] && builtin command "$@" }; repos --github; print rc=$?')"
+: > "$gh_log"
+expect "repos without --github does not run gh" "$repos_local" "$(_repos_run github)"$'\n'"$(<"$gh_log")"
+
 # --- The table, whatever is in it ---
 mkdir -p "$sandbox/none/gitrepos/folder/.git"
 expect "repos names no folder that is not in a repository, and says when there is no repository" \
@@ -238,11 +415,11 @@ print 'ref: ' > "$sandbox/broken/gitrepos/work/.git/HEAD"
 expect "repos does not count a repository that git cannot read as one with nothing to do" \
   '🔴 work   git cannot read it' "$(_repos_run broken)"
 expect "repos refuses an argument it does not know" \
-  $'🔴 repos: unknown argument: --github\nRun \'repos --help\' for usage.\nrc=1' \
-  "$(_repos_run first 'repos --github; print rc=$?')"
+  $'🔴 repos: unknown argument: --fetch\nRun \'repos --help\' for usage.\nrc=1' \
+  "$(_repos_run first 'repos --fetch; print rc=$?')"
 expect "repos without fd names it, and prints no table" $'🔴 repos: fd is required, but not found.\nrc=1' \
   "$(_repos_run first 'command() { [[ $2 != fd* ]] && builtin command "$@" }; repos; print rc=$?')"
-expect "repos --help prints the usage line first" 'Usage: repos' \
+expect "repos --help prints the usage line first" 'Usage: repos [--github]' \
   "${${(f)"$(_repos_run first 'repos --help')"}[1]}"
 
 # With its color variables set, on a terminal and not
@@ -267,4 +444,10 @@ expect "and in a dumb terminal" "$repos_plain" "$(_repos_colored "${repos_on_ter
 
 expect "repos leaves no globals behind" '' \
   "$(HOME="$sandbox/worktrees" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
-     PATH="$repos_bin:$PATH" _leak_diff repos)"
+     PATH="$repos_bin:$PATH" GH_LOG="$gh_log" GH_ANSWERS="$gh_answers" \
+     _leak_diff "repos; HOME=${(q)sandbox}/partly repos --github")"
+# repos runs this in a process of its own, which hides what it leaves
+expect "_repo_github leaves no globals behind" '' \
+  "$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$repos_bin:$PATH" GH_LOG="$gh_log" \
+     GH_ANSWERS="$gh_answers" _leak_diff "_repo_github ${(q)sandbox}/partly/gitrepos/*; GH_FAILS='exit 4' \
+       _repo_github ${(q)sandbox}/partly/gitrepos/*")"

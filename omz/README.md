@@ -56,7 +56,7 @@ lacks it, or when the list under [`functions/`](#functions) does not match the f
 - **`variables.zsh`** - Shell variables, symlinked to `$ZSH_CUSTOM/variables.zsh`
 - **`aliases.zsh`** - Shell aliases, symlinked to `$ZSH_CUSTOM/aliases.zsh`
 - **`install.sh`** - The omz Install step, which brings Oh My Zsh to its pin in place of running Oh My Zsh's own installer
-- **`configure.sh`** - The omz Configure step, which brings powerlevel10k and the plugins to their pins, installs the patched gitstatusd (see [`gitstatusd/`](#gitstatusd)), and links `zshrc`, `p10k.zsh`, `variables.zsh`, `aliases.zsh`, `functions/`, the completions and the scripts
+- **`configure.sh`** - The omz Configure step, which brings powerlevel10k and the plugins to their pins, installs the patched gitstatusd (see [`gitstatusd/`](#gitstatusd)), and links `zshrc`, `p10k.zsh`, `variables.zsh`, `aliases.zsh`, `functions/`, the completions and the scripts. When a completion came, went or changed, it also deletes zsh's cache of them, which the next shell then makes anew
 - **`configure_test.sh`** - The checks of that Configure step, which `bin/configure_test omz` runs in a throwaway home directory
 
 ### Directories

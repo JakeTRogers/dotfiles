@@ -1,6 +1,6 @@
 #compdef ccm
 
-# Completion for "ccm" - generate a Conventional Commit message via Copilot.
+# Completion for "ccm" - have Copilot commit your changes with the conventional-commit skill.
 function _ccm() {
   local -a effort_levels
   effort_levels=(
@@ -10,7 +10,8 @@ function _ccm() {
   )
 
   _arguments -s -S \
-    '(-m --model)'{-m,--model}'[Model to use for generation (default: gpt-6-luna)]:model:' \
+    '(-m --model)'{-m,--model}'[Model to use (default: claude-haiku-5.5)]:model:' \
     '(-r --reasoning-effort)'{-r,--reasoning-effort}'[Reasoning effort for supported models]:effort:(($effort_levels))' \
-    '(-h --help)'{-h,--help}'[Show help]'
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '*:extra text for Copilot: '
 }

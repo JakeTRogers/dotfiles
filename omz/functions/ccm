@@ -1,13 +1,13 @@
 #######################################
-# ccm - Generate a Conventional Commit message from staged changes via Copilot
+# ccm - Have Copilot commit your changes with the conventional-commit skill, then sign the commits
 #######################################
 
 emulate -L zsh
-setopt localoptions localtraps
 
-local model="gpt-6-luna"
-local reasoning_effort=""
+local model="claude-haiku-5.5"
+local reasoning_effort="high"
 local show_help=0
+local -a text=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -51,19 +51,18 @@ while [[ $# -gt 0 ]]; do
       shift
       break
       ;;
-    *)
-      pprint "🔴 ccm: unknown argument: $1" "$fgRed" >&2
+    -*)
+      pprint "🔴 ccm: unknown option: $1" "$fgRed" >&2
       pprint "Run 'ccm --help' for usage." "$fgYellow" >&2
       return 1
       ;;
+    *)
+      text+=("$1")
+      shift
+      ;;
   esac
 done
-
-if [[ $# -gt 0 ]]; then
-  pprint "🔴 ccm: unexpected argument: $1" "$fgRed" >&2
-  pprint "Run 'ccm --help' for usage." "$fgYellow" >&2
-  return 1
-fi
+text+=("$@")
 
 if [[ -z "${model//[[:space:]]/}" ]]; then
   pprint "🔴 ccm: --model requires a non-empty value." "$fgRed" >&2
@@ -76,24 +75,31 @@ fi
 
 if (( show_help )); then
   fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
-Usage: ccm [OPTIONS]
-Generate a Conventional Commit message from the currently staged changes using Copilot,
-then open git commit with the generated message.
+Usage: ccm [OPTIONS] [TEXT...]
+Have Copilot commit your changes with the conventional-commit skill, then sign the commits with gresign.
+
+It commits what is staged or, if nothing is, all changes, untracked files included. The skill makes one commit per purpose, so one run can make several. No editor opens.
+
+Copilot may run git add, git commit and read-only commands, so it cannot discard a change or push.
+
+Arguments:
+  TEXT                             Extra text for Copilot, such as an issue to close
 
 Options:
-  -m, --model <MODEL>                      Model to use for generation. Default: gpt-6-luna
-  -r, --reasoning-effort <EFFORT>         Optional reasoning effort for supported models.
-  -h, --help                              Show this help
+  -m, --model <MODEL>              Model to use. Default: claude-haiku-5.5
+  -r, --reasoning-effort <EFFORT>  Optional reasoning effort for supported models
+  -h, --help                       Show this help
 
 Requirements:
-  - copilot CLI in PATH
+  - copilot CLI in PATH, with the conventional-commit skill installed
   - current directory inside a git repository
-  - at least one staged change
+  - at least one change, staged or not
 
 Examples:
   ccm
-  ccm --model gpt-5.4
-  ccm --model o4-mini --reasoning-effort high
+  ccm "closes #61"
+  ccm --model gpt-6-luna
+  ccm --model gpt-6.1-sol --reasoning-effort high
 EOF
   return 0
 fi
@@ -106,70 +112,40 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   return 1
 fi
 
-if git diff --cached --quiet; then
-  pprint "🔴 ccm: no staged changes." "$fgRed" >&2
+if [[ -z "$(git status --porcelain)" ]]; then
+  pprint "🔴 ccm: nothing to commit." "$fgRed" >&2
   return 1
 fi
 
 # Local variables
-local repo_root=""
-local context=""
-local prompt=""
-local message=""
-local reason=""
-local msg_file=""
-local edited_msg_file=""
-local commit_status=0
+local repo_root="" old_head="" base="" prompt="" subcommand=""
+local -i copilot_status=0 config_count=${GIT_CONFIG_COUNT:-0}
 local -a copilot_args=()
 
 repo_root="$(git rev-parse --show-toplevel)" || {
   pprint "🔴 ccm: failed to determine the repository root." "$fgRed" >&2
   return 1
 }
+# empty in a repository without commits
+old_head="$(git rev-parse --verify --quiet HEAD)"
 
-pprint "📝 Collecting staged context..." "$fgBlue"
-if ! context="$(
-  printf '=== REPO ROOT ===\n'
-  printf '%s\n\n' "$repo_root"
+prompt="Commit the changes in this repository with the conventional-commit skill.
 
-  printf '=== GIT STATUS ===\n'
-  git status
-  printf '\n'
+You can run only git add, git commit and read-only commands. Run each git commit in a shell call of its own, with its message in a heredoc:
+git commit -F - <<'EOF'
+It is refused when another command is in the same call, such as printf or git log, or when an option comes before commit, such as -c. Signing is off already, so there is no need for -c commit.gpgsign=false or to look at git config.
+To split what is staged over several commits, name the files of each in git commit, after --. That commits their unstaged changes too, so leave a file that has both kinds for the last commit, which names no files.
+ccm, the script that started you, signs the commits afterwards and lists them. So don't mention gresign, and don't list the commits: reply only with what the user must know besides, such as why you stopped."
+if (( ${#text} )); then
+  prompt+="
 
-  printf '=== STAGED STAT ===\n'
-  git diff --cached --stat
-  printf '\n'
-
-  printf '=== STAGED FILES ===\n'
-  git diff --cached --name-status
-  printf '\n'
-
-  # fails in a repository without commits; continue without history
-  printf '=== RECENT SUBJECTS ===\n'
-  git log --no-merges --format=%s -30 --author="$(git config user.name)" --invert-grep --grep='^bump:' 2>/dev/null || true
-  printf '\n'
-
-  printf '=== STAGED DIFF ===\n'
-  git diff --cached
-)"; then
-  pprint "🔴 ccm: failed to collect staged context." "$fgRed" >&2
-  return 1
+The user adds: ${text[*]}"
 fi
 
-prompt=$(cat <<EOF
-You **MUST** use the conventional-commit skill.
-
-Create a Conventional Commit message for the staged changes.
-
-Use the skill's raw mode: output only the complete commit message as plain text, with no markdown fences, labels, notes, or commentary. If you cannot draft a message, output exactly one line: NO_COMMIT_MESSAGE: <short reason>.
-The Git context is provided below. Do not run commands. You may read repository files to clarify intent, but describe only changes that appear in the staged diff.
-Do not modify files.
-
-$context
-EOF
-)
-
-pprint "🤖 Asking Copilot for a commit message..." "$fgBlue"
+# Copilot also reads what others wrote, so it gets only what the skill needs, and
+# neither git add nor git commit changes a file. A rule covers a subcommand with
+# all its options, so allowing git reset would allow git reset --hard. Commands
+# that Copilot knows to be read-only need no rule.
 copilot_args=(
   copilot
   -p "$prompt"
@@ -177,67 +153,49 @@ copilot_args=(
   --model "$model"
   --no-ask-user
   --add-dir "$repo_root"
+  --allow-tool='shell(git add)'
+  --allow-tool='shell(git commit)'
 )
+# A deny rule also wins over an approval that the user saved for the repository
+for subcommand in push checkout switch restore reset clean stash rebase tag; do
+  copilot_args+=(--deny-tool="shell(git $subcommand)")
+done
 
 if [[ -n "$reasoning_effort" ]]; then
   copilot_args+=(--reasoning-effort "$reasoning_effort")
 fi
 
-if ! message="$("${copilot_args[@]}")"; then
-  pprint "🔴 ccm: Copilot failed to generate a commit message." "$fgRed" >&2
-  return 1
+# Copilot's shell has no terminal for a passphrase prompt, so its commits are
+# unsigned, and gresign signs them below. Copilot runs commands in bash, which
+# does not get the unsigned setting that zshrc gives agent shells.
+pprint "🤖 Asking Copilot to commit..." "$fgBlue"
+env GIT_CONFIG_COUNT=$(( config_count + 1 )) \
+  "GIT_CONFIG_KEY_$config_count=commit.gpgsign" "GIT_CONFIG_VALUE_$config_count=false" \
+  "${copilot_args[@]}"
+copilot_status=$?
+
+if (( copilot_status != 0 )); then
+  pprint "🔴 ccm: Copilot failed with status $copilot_status." "$fgRed" >&2
 fi
 
-message="${message#"${message%%[![:space:]]*}"}"
-message="${message%"${message##*[![:space:]]}"}"
-
-# the prompt asks for raw mode, but strip a fenced block in case the model
-# answers in chat mode anyway
-if [[ $message == *\`\`\`*$'\n'*$'\n'\`\`\`* ]]; then
-  message="${message#*\`\`\`}"       # drop any preface and the opening fence marker
-  message="${message#*$'\n'}"        # drop the rest of the opening fence line, e.g. "text"
-  message="${message%$'\n'\`\`\`*}"  # drop the closing fence and anything after it
+if [[ "$(git rev-parse --verify --quiet HEAD)" == "$old_head" ]]; then
+  pprint "🔴 ccm: Copilot made no commit." "$fgRed" >&2
+  return $(( copilot_status ? copilot_status : 1 ))
 fi
 
-message="${message#"${message%%[![:space:]]*}"}"
-message="${message%"${message##*[![:space:]]}"}"
-
-if [[ "$message" == NO_COMMIT_MESSAGE* ]]; then
-  reason="${${message%%$'\n'*}#NO_COMMIT_MESSAGE}"
-  reason="${reason#:}"
-  reason="${reason#"${reason%%[![:space:]]*}"}"
-  pprint "🔴 ccm: Copilot did not draft a commit message: ${reason:-no reason given}" "$fgRed" >&2
-  return 1
+# Sign the new commits, also when Copilot failed after making some. The old
+# HEAD is not among the ancestors when TEXT asked for an amend, so start at the
+# newest commit that the run left alone.
+[[ -n "$old_head" ]] && base="$(git merge-base "$old_head" HEAD)"
+if ! git diff --cached --quiet; then
+  # gresign's rebase would put these back unstaged, and the next ccm, finding
+  # nothing staged, would commit every change instead
+  pprint "🔴 ccm: Copilot left changes staged, so its commits are not signed yet; commit or unstage the rest, then run gresign." "$fgRed" >&2
+  (( copilot_status )) || copilot_status=1
+elif ! gresign --no-squash ${base:+"$base"}; then
+  pprint "🔴 ccm: the new commits are not signed; run gresign before you push." "$fgRed" >&2
+  (( copilot_status )) || copilot_status=1
 fi
+git --no-pager log --reverse --format='%h %s' "${base:+$base..}HEAD"
 
-if [[ -z "$message" || "$message" == \`\`\`* ]]; then
-  pprint "🔴 ccm: Copilot did not return a usable commit message." "$fgRed" >&2
-  return 1
-fi
-
-msg_file="$(mktemp "${TMPDIR:-/tmp}/copilot-commit-msg.XXXXXX")" || {
-  pprint "🔴 ccm: failed to create a temporary commit message file." "$fgRed" >&2
-  return 1
-}
-
-trap '[[ -n "$msg_file" ]] && rm -f -- "$msg_file"; return 130' INT
-
-printf '%s\n' "$message" > "$msg_file"
-
-pprint "🔵 Opening git commit editor..." "$fgBlue"
-git commit -S -e -F "$msg_file"
-commit_status=$?
-
-# a failed hook or signature aborts the commit; keep the generated message so
-# a retry does not need a new, different one from Copilot
-if (( commit_status != 0 )); then
-  edited_msg_file="$(git rev-parse --path-format=absolute --git-path COMMIT_EDITMSG 2>/dev/null)"
-  pprint "🔴 ccm: git commit failed; the generated message is kept in $msg_file" "$fgRed" >&2
-  pprint "Run 'git commit -S -e -F $msg_file' to retry." "$fgYellow" >&2
-  pprint "If the editor opened, your edits are in ${edited_msg_file:-.git/COMMIT_EDITMSG}" "$fgYellow" >&2
-  return $commit_status
-fi
-
-rm -f -- "$msg_file"
-
-return 0
+return $copilot_status

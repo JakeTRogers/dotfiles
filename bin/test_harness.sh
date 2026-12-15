@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# What the bash checks share. agents/test.sh, bin/installer_test,
-# bin/lint_ci_test, bin/pins_test and bin/configure_test source this file
-# first, and so does each <tool>/configure_test.sh that bin/configure_test runs,
-# through bin/configure_harness.sh. Each script of checks ends with
-# finish_checks.
+# What the bash checks share. agents/test.sh, git/pre_push_test.sh,
+# bin/installer_test, bin/lint_ci_test, bin/pins_test and bin/configure_test
+# source this file first, and so does each <tool>/configure_test.sh that
+# bin/configure_test runs, through bin/configure_harness.sh. Each script of
+# checks ends with finish_checks.
 #
 # This file runs the checks apart from the caller's terminal and environment,
 # keeps git off the caller's config and off the network, and gives the checks:

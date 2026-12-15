@@ -57,7 +57,7 @@ rm -f -- "${passed}"
 podman run --rm --security-opt label=disable -v "${copy}:/dotfiles:Z" -w /dotfiles ubuntu:26.04 sh -c '
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git zsh python3-venv \
-    bsdextrautils curl jq shellcheck xz-utils > /dev/null
+    bsdextrautils curl gnupg jq shellcheck xz-utils > /dev/null
   python3 -m venv /tmp/pre-commit
   /tmp/pre-commit/bin/pip install -q -r .github/lint/requirements.txt
   /tmp/pre-commit/bin/pre-commit run --all-files --show-diff-on-failure' < /dev/null

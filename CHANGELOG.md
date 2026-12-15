@@ -1,3 +1,16 @@
+## v6.0.0 (2026-12-15)
+
+### BREAKING CHANGE
+
+- ccm no longer opens the commit editor, and it no
+longer stops when nothing is staged: it commits all changes instead.
+
+### Feature
+
+- **git**: refuse to push unsigned commits or conflict markers
+- **omz**: have ccm commit changes itself with Copilot
+- **agents**: have agents commit new changes themselves
+
 ## v5.3.1 (2026-12-14)
 
 ### Fix

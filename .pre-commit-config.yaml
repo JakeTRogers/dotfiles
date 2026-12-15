@@ -30,9 +30,10 @@ repos:
       - id: shellcheck
         # shellcheck cannot parse zsh; zsh files are covered by the zsh-syntax hook.
         # omz/{install,configure}.sh are zsh, fzf-git.sh is vendored, and the
-        # git-template hooks listed are pre-commit-generated shims (post-merge is not)
+        # git-template hooks listed are pre-commit-generated shims (post-merge is
+        # not, and pre-push runs checks of its own before its shim)
         exclude_types: [ zsh ]
-        exclude: ^(omz/(install|configure)\.sh|fzf/fzf-git\.sh|git/git-template/hooks/(commit-msg|pre-commit|pre-push|prepare-commit-msg))$
+        exclude: ^(omz/(install|configure)\.sh|fzf/fzf-git\.sh|git/git-template/hooks/(commit-msg|pre-commit|prepare-commit-msg))$
       - id: shellcheck
         alias: shellcheck-braces
         name: shellcheck braces (Installer scripts)
@@ -131,6 +132,15 @@ repos:
         # One run with every file: it picks the Tools itself, each once
         require_serial: true
         files: ^([^/]+/configure(_test)?\.sh|bin/(configure_test|configure_harness\.sh|test_harness\.sh))$
+      - id: pre-push-test
+        name: pre-push hook checks
+        # Pushes from throwaway repos to local bare ones through the
+        # git-template's pre-push hook, with keys made for the run, so it uses
+        # no network and no key of the machine's
+        language: system
+        entry: git/pre_push_test.sh
+        pass_filenames: false
+        files: ^(git/(git-template/hooks/pre-push|pre_push_test\.sh)|bin/test_harness\.sh)$
       - id: agents-test
         name: agents Tool checks
         # Pipes Claude Code's JSON into the agents Tool's hooks in throwaway

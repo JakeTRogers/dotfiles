@@ -10,6 +10,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [.gitignore_global](https://git-scm.com/docs/gitignore)
   - [pre-commit hooks template](https://pre-commit.com/) - copied into new repositories so repo-local hook installs cannot modify the shared template
   - A `post-merge` hook in the same template: after a pull on the default branch of a commitizen repo, it names `czt` when the version in `.cz.yaml`, or in `[tool.commitizen]` in `pyproject.toml`, has no tag on that branch yet; `ghm` shows that line after the rest of its output
+  - A `pre-push` hook in the same template: before the repo's own pre-push hooks run, it refuses a push that would send a commit of yours that `gresign` has yet to sign, or a conflict marker, and names each one. It checks only commits that are on no remote yet, as far as the repo knows: a new branch pushed from a repo with no remote-tracking branch, such as a mirror clone, has its whole history checked. `git push --no-verify` skips it, and the repo's own hooks with it
 - [GnuPG](https://gnupg.org/)
   - [gpg-agent.conf](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html)
 - [Less](https://github.com/gwsw/less)
@@ -134,7 +135,7 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 
 ## Git identity
 
-Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell, which turns signing off through `GIT_CONFIG_COUNT`: Claude Code's Bash tool gets it from the agents Tool's `env` in `~/.claude/settings.json`, and a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, from [omz/zshrc](omz/zshrc). `gresign` signs those commits later. It contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
+Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell, which turns signing off through `GIT_CONFIG_COUNT`: Claude Code's Bash tool gets it from the agents Tool's `env` in `~/.claude/settings.json`, and a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, from [omz/zshrc](omz/zshrc). `gresign` signs those commits later, and the shared `pre-push` hook refuses to push one that is still unsigned. The file contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
 
 ```ini
 [user]

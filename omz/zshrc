@@ -180,7 +180,7 @@ export PAGER='less -i -F -X'
 # Agent commits are also unsigned: the maintainer signs them later with
 # gresign. Config from GIT_CONFIG_COUNT/KEY/VALUE beats the Shared Git config's
 # commit.gpgsign = true and any repo config, but -S and --gpg-sign on the
-# command line still win, so gresign and ccm keep signing. The pair is appended
+# command line still win, so gresign keeps signing. The pair is appended
 # after any the parent set; a nested shell finds it and adds no second one, and
 # a malformed count, which git rejects, is left as it is.
 if [[ -n ${AI_AGENT-} ]]; then

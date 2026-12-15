@@ -1,0 +1,33 @@
+#######################################
+# _repo_preview - show one repository's state and latest commits, for cdr's picker
+#
+# fzf runs it in a shell of its own and draws the output itself, so it is in
+# color although stdout is no terminal, unless NO_COLOR is set.
+#
+# Arguments:
+#   $1  The top of a working tree
+# Outputs:
+#   The path and the branch, a line for each reason that repos would give, and
+#   the latest commits
+#######################################
+
+emulate -L zsh
+
+local dir=$1 branch when=never bold cyan reset
+local -a reply color
+if _use_color --color; then
+  when=always color=(--color) bold=$txBold cyan=$fgCyan reset=$txReset
+fi
+
+# git exports these to hooks, and they override -C. Unexported locals hide them,
+# so a shell started from a hook still shows this repository.
+local GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+_repo_reasons "${color[@]}" "$(_repo_state "$dir")"
+(( ${#reply} )) || reply=("✅ nothing to do")
+
+print -r -- "$bold${dir#$HOME/gitrepos/}$reset${branch:+   $cyan$branch$reset}"
+print -rl -- "${reply[@]}" ''
+# A .git that git does not accept must not lead to the repository around it
+GIT_CEILING_DIRECTORIES=${dir:A:h} git -C "$dir" --no-pager log --max-count=30 --no-show-signature --color=$when \
+  --format='%C(yellow)%h%C(reset) %C(blue)%cr%C(reset) %s%C(auto)%d' 2>/dev/null

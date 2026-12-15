@@ -665,4 +665,51 @@ commit 'feat: file' -S
 path_first="${work}/pre-commit" push origin main
 check_refused 'both checks work in a repo with no .pre-commit-config.yaml' "$(short HEAD~1) feat: forgotten" 'file:1'
 
+###
+# The list that omz's repos asks for
+###
+# list_unsigned [REF...] gives the hook the one argument that git never does,
+# with REFs of ${repo} as if each was pushed to a new branch. Its output goes to
+# ${work}/out.
+list_unsigned() {
+  local ref
+  status=0
+  for ref in "$@"; do
+    echo "${ref} $(git -C "${repo}" rev-parse "${ref}") ${ref} 0"
+  done > "${work}/listed"
+  (cd "${repo}" && PATH="${work}/pre-commit:${work}/tools" "${work}/hooks/pre-push" --list-unsigned) \
+    < "${work}/listed" > "${work}/out" 2>&1 || status=$?
+}
+
+# check_listed NAME LINE... passes when the hook printed the LINEs, in any order,
+# and no more, and left the repo's own hooks alone
+check_listed() {
+  local name="${1}" expected=''
+  shift
+  [ "$#" -eq 0 ] || expected="$(printf '%s\n' "$@" | sort)"
+  if [ "${status}" -ne 0 ] || [ "$(sort "${work}/out")" != "${expected}" ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ -e "${work}/args" ]; then
+    fail "${name}: the repo's own hooks ran"
+  else
+    pass "${name}"
+  fi
+}
+
+new_hooked_repo
+commit 'feat: forgotten'
+git -C "${repo}" switch -q -c topic
+add file "${ours} HEAD"
+commit 'feat: signed' -S
+commit 'feat: forgotten too'
+list_unsigned main topic
+check_listed '--list-unsigned prints the commits that a push would be refused for, and nothing else' \
+  "  $(short HEAD) feat: forgotten too (unsigned)" "  $(short HEAD~2) feat: forgotten (unsigned)"
+
+list_unsigned HEAD~3
+check_listed 'and nothing when there is none'
+
+list_unsigned
+check_listed 'or when it is given no ref'
+
 finish_checks 'pre-push'

@@ -132,6 +132,18 @@ echo "stub: ${0##*/} failed" >&2
 exit 1' > "$1"
   chmod +x "$1"
 }
+_fd_stub() {  # _fd_stub <path>: put an fd there, which the Lint workflow's runner lacks
+  print -r -- '#!/bin/sh
+# fd <option>... --glob <name> <directory>: the files of each --type in the
+# options, one per line, with a slash after a directory
+types=
+while [ $# -gt 2 ]; do
+  [ "$1" = --type ] && types=$types${types:+,}$2
+  shift
+done
+exec find "$2" -name "$1" -type "$types" \( -type d -printf "%p/\n" -o -print \)' > "$1"
+  chmod +x "$1"
+}
 
 # The globals a snippet leaves behind, one per line. Autoloaded functions run
 # in the caller's scope, so a name they forget to declare local outlives them.

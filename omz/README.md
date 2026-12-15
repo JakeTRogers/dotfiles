@@ -66,7 +66,7 @@ lacks it, or when the list under [`functions/`](#functions) does not match the f
 Individual function files that are autoloaded on-demand. Each file contains a single function. Files prefixed with `_` are internal helpers used by the other functions:
 
 - **`ccm`** - Have the `copilot` CLI commit what is staged, or all changes when nothing is, with the `conventional-commit` skill, then sign the new commits with `gresign`; extra text, such as `ccm "closes #61"`, is passed on to Copilot
-- **`cdr`** - Fuzzy-select a git repository under `~/gitrepos` and `cd` into it
+- **`cdr`** - Fuzzy-select a git repository under `~/gitrepos` and `cd` into it; the preview shows the state that `repos` reads, and the latest commits
 - **`cheat`** - Searchable reference for every key binding, alias, and function below (see [Cheatsheet](#cheatsheet))
 - **`copipe`** - Pipe stdin or a file to the `copilot` CLI with a prompt
 - **`countdown`** - Timer countdown utility
@@ -108,6 +108,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`log_cmd`** - Command logging utility (default log: `~/command.log`, override with `CMD_LOG_FILE`)
 - **`log_cmd_d`** - Command logging utility to a unique timestamped file under `$TMPDIR`
 - **`pprint`** - Pretty print utility
+- **`repos`** - Show which git repositories under `~/gitrepos` need attention, one row each with every reason, most severe first: no commits or no remote; changed files, or a checked-out branch with no upstream or behind it; commits that no remote has, those of them still to sign, and linked worktrees; a version whose tag `czt` has yet to make. The rest are only counted. It changes nothing and never fetches, so it is as of the last fetch; what needs a signature or a tag comes from the shared `pre-push` and `post-merge` hooks
 - **`rgd`** - Search with `rg` and show the matches through delta; without delta, when piped, or with a flag delta cannot show (such as `-o` or `-r`), it is plain `rg`
 - **`rgf`** - Fuzzy-find a file containing a pattern and open it at the match in `$EDITOR`
 - **`sysup`** - Bring the machine's software to its newest versions, one step each, all of them but `os` when none is named, since an OS upgrade can call for a reboot: `os` refreshes and upgrades the OS packages with the first of `apt-get`, `dnf`, `yum` or `zypper` the machine has, with `sudo` unless root (not `microdnf`: a machine with nothing else is a container, whose OS packages a Rebuild on a newer image upgrades); `release` is the Tool upgrade of the getRelease Tools (`getRelease upgrade --all`); `skills` runs `gh skill update --all`; `uv` runs `uv tool upgrade --all`. A step whose program is missing is left out with a line saying so, a step that fails does not stop the others, and it ends with a summary line per step, which says how long the step took, or how to run `os` when no step was named, and fails when any step failed (`--dry-run` supported). It leaves the pins alone (see [Pinned Oh My Zsh](#pinned-oh-my-zsh))

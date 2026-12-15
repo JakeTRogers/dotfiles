@@ -1,0 +1,28 @@
+#######################################
+# _repo_dirs - list the git working trees under ~/gitrepos, linked worktrees included
+#
+# Arguments:
+#   --check  Only check that fd is installed, for a caller that pipes the list
+#            into a picker and must not open one without it
+# Outputs:
+#   The directory that each .git is in, one per line, as fd finds them
+# Returns:
+#   0 normally, 1 with a 🔴 line on stderr when fd is not installed
+#######################################
+
+emulate -L zsh
+
+local fd_cmd
+# The function that needs the list: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+# debian/ubuntu package fd as fdfind
+fd_cmd=$(command -v fd || command -v fdfind) || {
+  pprint "🔴 $caller: fd is required, but not found." "$fgRed" >&2
+  return 1
+}
+[[ $1 == --check ]] && return 0
+
+# A linked worktree's .git is a *file* pointing at the main repo, so matching
+# directories alone would hide every worktree. A symlink is a third kind.
+"$fd_cmd" --unrestricted --type d --type f --type l --glob '.git' "$HOME/gitrepos" 2>/dev/null |
+  sed 's#/.git/\?$##'

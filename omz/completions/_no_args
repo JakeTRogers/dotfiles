@@ -1,10 +1,10 @@
-#compdef cdr ff gaf gcof gswt gundo
+#compdef cdr ff gaf gcof gswt gundo repos
 
 # Completion for the functions that take no arguments at all.
 #
 # Without this, zsh falls back to completing filenames for them, which is
-# always wrong: each of these either picks its own target through fzf or
-# operates on the current repo. Follows the _fp_simple precedent of covering
+# always wrong: each of these picks its own target through fzf, operates on the
+# current repo, or covers every repo. Follows the _fp_simple precedent of covering
 # several commands from one file.
 _no_args() {
   _message -r 'no arguments'

@@ -79,10 +79,15 @@ usage line stands in for a 🔴 line; which marker fits a message is left to rev
 
 📦, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
 installed (`install_it`, `install_kubectl`), 🤖 for `ccm`'s call to Copilot, 🗑️ for a tag
-deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`). Bare ⚠,
-without the variation selector that makes ⚠️, is not a status marker: it flags a sharp edge
-at the start of a docstring summary, an alias comment or a cheatsheet entry, which `cheat`
-highlights, and in the help that explains that edge.
+deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`) or missing
+(`repos`). Bare ⚠, without the variation selector that makes ⚠️, is not a status marker: it
+flags a sharp edge at the start of a docstring summary, an alias comment or a cheatsheet
+entry, which `cheat` highlights, and in the help that explains that edge.
+
+`repos` starts each row of its table, and the preview of `cdr` each reason, with the marker of
+what a repository needs: 🔴, ⚠️, 🔵 or 🏷️, from most to least severe, or ✅ for nothing. Those
+report no action of the function, so they are not status lines: a 🔴 one goes to stdout with
+the rest, and names no function. `_by_severity` holds their order and colours.
 
 - **A 🔴 line goes to stderr and starts with the function's name**, as
   `🔴 <function>: <text>` or `🔴 <function> <subcommand>: <text>`. Functions call one
@@ -96,8 +101,8 @@ highlights, and in the help that explains that edge.
   followed by `pprint "Run '<function> --help' for usage." "$fgYellow" >&2`. The usage line
   belongs to the help: printed on its own, it does not say what was wrong.
 - **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
-  says, rather than with a 🔴 line of the function's own. `cdr`, which takes either `fd` or
-  `fdfind`, is the exception.
+  says, rather than with a 🔴 line of the function's own. `_repo_dirs`, which lists the
+  repositories for `cdr` and `repos` and takes either `fd` or `fdfind`, is the exception.
 
 ## Completions
 

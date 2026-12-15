@@ -27,6 +27,8 @@ setopt no_nomatch pipe_fail
 local test_file="${1:?usage: harness.zsh <test file>}"
 local repo="${0:A:h:h:h}"
 local functions_dir="$repo/omz/functions"
+# A check that wants no colour in a terminal sets it
+unset NO_COLOR
 
 integer failures=0
 fail() { print -r -- "  🔴 $*"; (( failures++ )) }
@@ -63,10 +65,7 @@ ln -s fzf "$no_fzf/fzf-tmux"
 # stdin comes from /dev/null: the filter functions (_cheat_render, _cheat_fzf)
 # read their input from stdin, so invoking them with an inherited terminal makes
 # them block forever rather than fail.
-_isolated() {
-  local snippet="$1"; shift
-  ( cd -- "${TESTCWD:-$scratch}" || return 1
-  PATH="$no_fzf:$PATH" zsh -f -c '
+local isolated_zsh='
     fdir=$1; snippet=$2; shift 2
     fpath=($fdir $fpath)
     for v in fgBlack fgRed fgGreen fgYellow fgBlue fgMagenta fgCyan fgWhite \
@@ -80,7 +79,38 @@ _isolated() {
     local fn
     for fn in $(ls -- "$fdir"); do autoload -Uz -- "$fn"; done
     eval "$snippet"
-  ' zsh "$functions_dir" "$snippet" "$@" < /dev/null )
+  '
+_isolated() {
+  local snippet="$1"; shift
+  ( cd -- "${TESTCWD:-$scratch}" || return 1
+  PATH="$no_fzf:$PATH" zsh -f -c "$isolated_zsh" zsh "$functions_dir" "$snippet" "$@" < /dev/null )
+}
+
+# Run a snippet as _isolated does, but on a pseudo-terminal of its own, which
+# stdout and stderr both go to.
+_isolated_terminal() {
+  local snippet="$1"; shift
+  local -a run=(zsh -f -c "$isolated_zsh" zsh "$functions_dir" "$snippet" "$@")
+  ( cd -- "${TESTCWD:-$scratch}" || return 1
+  PATH="$no_fzf:$PATH" TERM=xterm-256color SHELL=/bin/sh \
+    script -qec "${(j: :)${(@qq)run}}" /dev/null < /dev/null )
+}
+
+# A start for a snippet: the colour variables as an interactive shell exports
+# them, for a check of where a function prints colour. _isolated leaves them
+# empty.
+local with_colours='
+  fgRed=$'"'\e[31m'"' fgGreen=$'"'\e[32m'"' fgYellow=$'"'\e[33m'"' fgBlue=$'"'\e[34m'"'
+  txBold=$'"'\e[1m'"' txReset=$'"'\e[0m'"'
+  '
+
+# Name each style in what a check compares, as in "<red>text<reset>", and show
+# any other escape character as ^[, so that plain text in an expected value
+# means no escape sequence. It also drops the carriage returns of a terminal.
+_name_styles() {
+  sed $'s/\r$//
+    s/\e\\[31m/<red>/g; s/\e\\[32m/<green>/g; s/\e\\[33m/<yellow>/g; s/\e\\[34m/<blue>/g
+    s/\e\\[1m/<bold>/g; s/\e\\[0m/<reset>/g; s/\e/^[/g'
 }
 
 # Run a call as _isolated does and print its stdout, then "stderr: " and its

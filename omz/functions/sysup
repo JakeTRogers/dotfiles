@@ -7,8 +7,8 @@
 # Outputs:
 #   Each command before it runs, and its own output. A step whose program is
 #   missing is left out with a line saying so. Ends with a summary line per
-#   step, and one for os when no step is named. The steps always run in the
-#   order above.
+#   step, with the time that a step which ran took, and one for os when no step
+#   is named. The steps always run in the order above.
 # Returns:
 #   0 when no step failed, 1 when one did or on a usage error
 #######################################
@@ -48,8 +48,9 @@ EOF
   return 0
 fi
 
-local arg step cmd left_out
-integer dry_run=0 cmd_status failed=0
+local arg step cmd left_out took heading reset
+integer dry_run=0 cmd_status failed=0 started seconds
+local -A colours
 local -a chosen steps cmds summary
 for arg in "$@"; do
   case $arg in
@@ -146,25 +147,33 @@ for step in "${steps[@]}"; do
 
   # A command that fails ends its step: an upgrade does not follow a refresh
   # that failed
-  cmd_status=0
+  cmd_status=0 started=SECONDS
   for cmd in "${cmds[@]}"; do
     pprint "🔵 sysup: $step: $cmd" "$fgBlue"
     command ${=cmd}
     cmd_status=$?
     (( cmd_status )) && break
   done
+  (( seconds = SECONDS - started ))
+  took="${seconds}s"
+  (( seconds >= 60 )) && took="$(( seconds / 60 ))m $(( seconds % 60 ))s"
   if (( cmd_status )); then
     pprint "🔴 sysup: $step: $cmd failed with status $cmd_status" "$fgRed" >&2
-    summary+=("🔴 $step: $cmd failed with status $cmd_status")
+    summary+=("🔴 $step: $cmd failed with status $cmd_status ($took)")
     failed=1
   else
-    summary+=("✅ $step: done")
+    summary+=("✅ $step: done ($took)")
   fi
 done
 
+if _use_color; then
+  heading=$txBold reset=$txReset
+  colours=(🔴 "$fgRed" ✅ "$fgGreen" 🔵 "$fgBlue" ⏭️ "$fgYellow")
+fi
 print
-pprint "sysup summary:" "$txBold"
+print -r -- "${heading}sysup summary:$reset"
 for arg in "${summary[@]}"; do
-  print -r -- "  $arg"
+  # Each line's colour is its marker's, the first word
+  print -r -- "  ${colours[${arg%% *}]}$arg$reset"
 done
 return $failed

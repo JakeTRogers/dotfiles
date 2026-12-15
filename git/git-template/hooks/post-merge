@@ -8,8 +8,9 @@
 # a pull has just updated, and never fails the merge.
 #
 # A command that pulls partway through its output, as ghm does, can set
-# CZT_REMINDER_FILE: the line then goes to that file, for the command to show
-# when it is done.
+# CZT_REMINDER_FILE: the line then goes to that file as plain text, for the
+# command to colour and show when it is done. Otherwise the hook colours it when
+# its output, which git sends to stderr, is a terminal.
 
 branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
@@ -81,6 +82,9 @@ git merge-base --is-ancestor "refs/tags/$tag" HEAD 2>/dev/null && exit 0
 reminder="🏷️ $tag is not tagged on $branch yet: run czt to tag it and push it"
 if [ -n "$CZT_REMINDER_FILE" ]; then
   echo "$reminder" > "$CZT_REMINDER_FILE"
+elif [ -t 1 ] && [ -z "$NO_COLOR" ] && [ "${TERM:-dumb}" != dumb ]; then
+  green=$'\e[32m' bold=$'\e[1m' reset=$'\e[0m'
+  echo "$green${reminder/: run czt /: run ${bold}czt$reset$green }$reset"
 else
   echo "$reminder"
 fi

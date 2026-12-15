@@ -5,6 +5,11 @@
 # nothing. gh answers the `skill --help` probe, unlogged, and fails it when
 # $SYSUP_GH_NO_SKILL is set, as a gh without the command does. Run as root,
 # sysup leaves sudo out, so the expected log does too.
+#
+# The line that is $SYSUP_SLOW takes $SYSUP_SECONDS seconds by the shell's clock
+# and none of the check's: the stand-in signals the shell, which moves its
+# SECONDS on. A real second can end during a run, so each check of a time allows
+# for a few more.
 local sysup_standin="$sandbox/sysup-standin" sysup_log="$sandbox/sysup.log"
 cat > "$sysup_standin" <<'SH'
 #!/bin/sh
@@ -15,6 +20,7 @@ if [ "$line" = "gh skill --help" ]; then
   exit 1
 fi
 echo "$line" >> "$SYSUP_LOG"
+[ "$line" = "$SYSUP_SLOW" ] && kill -USR1 "$PPID"
 [ "$line" = "$SYSUP_FAIL" ] && exit 1
 exit 0
 SH
@@ -36,17 +42,26 @@ _sysup_bin() {  # _sysup_bin <program...>: a new directory holding a stand-in fo
 }
 _sysup_run() {  # _sysup_run <programs> [sysup argument...]: its status, then the log; its output goes to $sysup_out
   local bin
+  integer rc
   bin="$(_sysup_bin ${=1})"
   : > "$sysup_log"
-  SYSUP_LOG="$sysup_log" _isolated 'PATH=$1; shift; sysup "$@"' "$bin" "${@:2}" > "$sysup_out" 2>&1
-  print -r -- "status $?"
+  SYSUP_LOG="$sysup_log" ${sysup_isolated:-_isolated} "$with_colours"'
+    TRAPUSR1() { (( SECONDS += SYSUP_SECONDS )) }
+    PATH=$1; shift; sysup "$@"' "$bin" "${@:2}" > "$sysup_out.raw" 2>&1
+  rc=$?
+  _name_styles < "$sysup_out.raw" > "$sysup_out"
+  print -r -- "status $rc"
   cat -- "$sysup_log"
+}
+_sysup_run_in_terminal() {  # the same on a terminal
+  local sysup_isolated=_isolated_terminal
+  _sysup_run "$@"
 }
 _sysup_said() {  # _sysup_said <text>: how many lines of the last run's output have it
   grep -cF -- "$1" "$sysup_out"
 }
-_sysup_summary() {  # the summary lines of the last run, from its heading on
-  sed -n '/^sysup summary:$/,$p' "$sysup_out"
+_sysup_summary() {  # the summary lines of the last run, from its heading on, with each time under 10 s as 0s
+  sed -n '/sysup summary:/,$p' "$sysup_out" | sed 's/([0-9]s)/(0s)/'
 }
 local sysup_out="$sandbox/sysup.out" every='apt-get sudo getRelease gh uv'
 local os_line="  ⏭️ os: left out, run 'sysup os' to upgrade the OS packages"  # os's summary line when no step is named
@@ -57,9 +72,9 @@ expect "sysup runs every step but os, in order, when none is named" \
 expect "sysup's summary starts with a line that says how to run os" \
   "sysup summary:
 ${os_line}
-  ✅ release: done
-  ✅ skills: done
-  ✅ uv: done" "$(_sysup_summary)"
+  ✅ release: done (0s)
+  ✅ skills: done (0s)
+  ✅ uv: done (0s)" "$(_sysup_summary)"
 expect "sysup says it left os out in the summary only" 1 "$(_sysup_said 'left out')"
 
 # Every step named, in order, each command once
@@ -71,7 +86,7 @@ getRelease upgrade --all
 gh skill update --all
 uv tool upgrade --all" "$(_sysup_run "$every" os release skills uv)"
 expect "sysup ends with a summary line per step named, os included" \
-  $'sysup summary:\n  ✅ os: done\n  ✅ release: done\n  ✅ skills: done\n  ✅ uv: done' "$(_sysup_summary)"
+  $'sysup summary:\n  ✅ os: done (0s)\n  ✅ release: done (0s)\n  ✅ skills: done (0s)\n  ✅ uv: done (0s)' "$(_sysup_summary)"
 expect "sysup names each command before it runs it" 1 \
   "$(_sysup_said "🔵 sysup: os: ${sudo_}apt-get upgrade")"
 
@@ -79,7 +94,7 @@ expect "sysup names each command before it runs it" 1 \
 expect "sysup runs the steps named, in its own order" \
   $'status 0\ngetRelease upgrade --all\nuv tool upgrade --all' "$(_sysup_run "$every" uv release uv)"
 expect "sysup's summary has only the steps named" \
-  $'sysup summary:\n  ✅ release: done\n  ✅ uv: done' "$(_sysup_summary)"
+  $'sysup summary:\n  ✅ release: done (0s)\n  ✅ uv: done (0s)' "$(_sysup_summary)"
 
 # os: whichever package manager the machine has
 expect "sysup os refreshes and upgrades with dnf" \
@@ -133,12 +148,45 @@ uv tool upgrade --all" "$(SYSUP_FAIL='getRelease upgrade --all' _sysup_run "$eve
 expect "sysup's summary names the step that failed" \
   "sysup summary:
 ${os_line}
-  🔴 release: getRelease upgrade --all failed with status 1
-  ✅ skills: done
-  ✅ uv: done" "$(_sysup_summary)"
+  🔴 release: getRelease upgrade --all failed with status 1 (0s)
+  ✅ skills: done (0s)
+  ✅ uv: done (0s)" "$(_sysup_summary)"
 expect "sysup does not upgrade after a refresh that fails" \
   "status 1
 ${sudo_}apt-get update" "$(SYSUP_FAIL="${sudo_}apt-get update" _sysup_run "$every" os)"
+
+# The summary's times: each step has its own, and a step that fails has one too
+_sysup_took() {  # _sysup_took <step> <pattern>: yes when the last summary gives the step such a time, or else its line
+  local line="$(grep "^  [^ ]* $1: " "$sysup_out")"
+  [[ $line == *"("${~2}")" ]] && print yes || print -r -- "$line"
+}
+SYSUP_SLOW='gh skill update --all' SYSUP_SECONDS=12 _sysup_run "$every" >/dev/null
+expect "sysup says how long a step took" yes "$(_sysup_took skills '1[2-9]s')"
+expect "sysup does not add the time of one step to the next" yes "$(_sysup_took uv '[0-9]s')"
+SYSUP_SLOW="${sudo_}apt-get update" SYSUP_SECONDS=725 _sysup_run "$every" os >/dev/null
+expect "sysup gives a time of a minute or more in minutes and seconds" yes "$(_sysup_took os '12m <5-15>s')"
+SYSUP_SLOW='uv tool upgrade --all' SYSUP_FAIL='uv tool upgrade --all' SYSUP_SECONDS=12 _sysup_run "$every" >/dev/null
+expect "sysup says how long a step that failed took" yes "$(_sysup_took uv '1[2-9]s')"
+
+# In a terminal each summary line has its marker's colour. The checks above have
+# the same colour variables and no terminal, so they show that a file gets none.
+SYSUP_FAIL='getRelease upgrade --all' _sysup_run_in_terminal 'getRelease gh' >/dev/null
+expect "sysup colours each summary line after its marker in a terminal" \
+  "<bold>sysup summary:<reset>
+  <yellow>${os_line#  }<reset>
+  <red>🔴 release: getRelease upgrade --all failed with status 1 (0s)<reset>
+  <green>✅ skills: done (0s)<reset>
+  <yellow>⏭️ uv: left out, uv is not installed<reset>" "$(_sysup_summary)"
+_sysup_run_in_terminal uv --dry-run uv >/dev/null
+expect "sysup --dry-run has a blue summary line in a terminal" \
+  $'<bold>sysup summary:<reset>\n  <blue>🔵 uv: dry run, nothing ran<reset>' "$(_sysup_summary)"
+NO_COLOR=1 _sysup_run_in_terminal uv >/dev/null
+expect "sysup leaves the summary plain with NO_COLOR" \
+  "sysup summary:
+${os_line}
+  ⏭️ release: left out, getRelease is not installed
+  ⏭️ skills: left out, gh is not installed
+  ✅ uv: done (0s)" "$(_sysup_summary)"
 
 # --dry-run prints the commands and runs none
 expect "sysup --dry-run runs nothing" 'status 0' "$(_sysup_run "$every" --dry-run)"
@@ -154,7 +202,7 @@ ${os_line}
 expect "sysup --dry-run os runs nothing" 'status 0' "$(_sysup_run "$every" --dry-run os)"
 expect "sysup --dry-run os prints the refresh and the upgrade" \
   "🔵 sysup: os would run: ${sudo_}apt-get update
-🔵 sysup: os would run: ${sudo_}apt-get upgrade" "$(grep -F 'would run: ' "$sysup_out")"
+🔵 sysup: os would run: ${sudo_}apt-get upgrade" "$(grep -o '🔵 .* would run: [^<]*' "$sysup_out")"
 
 # Usage errors run nothing
 expect "sysup refuses an unknown step and runs nothing" 'status 1' "$(_sysup_run "$every" os pins)"

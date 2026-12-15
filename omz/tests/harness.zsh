@@ -147,10 +147,10 @@ exec find "$2" -name "$1" -type "$types" \( -type d -printf "%p/\n" -o -print \)
 
 # The globals a snippet leaves behind, one per line. Autoloaded functions run
 # in the caller's scope, so a name they forget to declare local outlives them.
-# Ignored: names the shell itself updates on any command, funcstack, which the
-# zsh/parameter module defines the first time a helper reads it to name its
-# caller, and _isolated's own.
-local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste|funcstack)$'
+# Ignored: names the shell itself updates on any command, funcstack and
+# commands, which the zsh/parameter module defines the first time a function
+# reads them, and _isolated's own.
+local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste|funcstack|commands)$'
 _leak_diff() {  # $1 = snippet
   _isolated '
     __before=$(typeset +g | sort)

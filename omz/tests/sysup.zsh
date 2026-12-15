@@ -169,13 +169,13 @@ expect "sysup says how long a step that failed took" yes "$(_sysup_took uv '1[2-
 SYSUP_FAIL='getRelease upgrade --all' _sysup_run_in_terminal 'getRelease gh' >/dev/null
 expect "sysup colours each summary line after its marker in a terminal" \
   "<bold>sysup summary:<reset>
-  <yellow>${os_line#  }<reset>
-  <red>🔴 release: getRelease upgrade --all failed with status 1 (0s)<reset>
-  <green>✅ skills: done (0s)<reset>
-  <yellow>⏭️ uv: left out, uv is not installed<reset>" "$(_sysup_summary)"
+<yellow>${os_line}<reset>
+<red>  🔴 release: getRelease upgrade --all failed with status 1 (0s)<reset>
+<green>  ✅ skills: done (0s)<reset>
+<yellow>  ⏭️ uv: left out, uv is not installed<reset>" "$(_sysup_summary)"
 _sysup_run_in_terminal uv --dry-run uv >/dev/null
 expect "sysup --dry-run has a blue summary line in a terminal" \
-  $'<bold>sysup summary:<reset>\n  <blue>🔵 uv: dry run, nothing ran<reset>' "$(_sysup_summary)"
+  $'<bold>sysup summary:<reset>\n<blue>  🔵 uv: dry run, nothing ran<reset>' "$(_sysup_summary)"
 NO_COLOR=1 _sysup_run_in_terminal uv >/dev/null
 expect "sysup leaves the summary plain with NO_COLOR" \
   "sysup summary:

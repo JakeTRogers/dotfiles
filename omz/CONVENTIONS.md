@@ -126,6 +126,10 @@ what a repository needs: 🔴, ⚠️, 🔵 or 🏷️, from most to least sever
 report no action of the function, so they are not status lines: a 🔴 one goes to stdout with
 the rest, and names no function. `_by_severity` holds their order and colours.
 
+- **`pprint` prints the color only where `_use_color` allows it**: in a terminal that shows
+  color, and without `NO_COLOR`. So give it the color and do not test for this yourself, and
+  expect plain text from `$(pprint ...)`. A function that prints color without `pprint` asks
+  `_use_color` first, as `repos` does for its table.
 - **A 🔴 line goes to stderr and starts with the function's name**, as
   `🔴 <function>: <text>` or `🔴 <function> <subcommand>: <text>`. Functions call one
   another, as `czbnt` calls `git_delete_head_semver_tags`, and the name says which one

@@ -6,7 +6,7 @@ emulate -L zsh
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
   _print_help <<'EOF'
 Usage: pprint [-n] <text> [styles]
-Pretty print a string with color or text decorations. The text is written to stdout with the styles applied.
+Pretty print a string with color or text decorations. The text is written to stdout, with the styles applied in a terminal. Anywhere else, as in a pipe or a file, and with NO_COLOR set, the same text has no styles.
 
 The styles are optional escape sequences stored in environment variables that begin with "bg" or "fg" followed by a color, or "tx" follow by a text decoration. For example, "$fgRed" sets the foreground color to red, "$bgBlue" sets the background color to blue, and "$txBold" sets the text to bold.
 
@@ -33,9 +33,10 @@ while (( $# )); do
 done
 
 # handle arguments
-local text="$1"
+local text="$1" reset="$txReset"
 shift
 local styles="$*"
+_use_color || styles='' reset=''
 
 # Print with or without newline
-printf '%b%b%b%b' "${styles// /}" "$text" "$txReset" "$newline"
+printf '%b%b%b%b' "${styles// /}" "$text" "$reset" "$newline"

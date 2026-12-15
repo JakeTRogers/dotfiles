@@ -47,9 +47,9 @@ EOF
   return 0
 fi
 
-local arg step cmd left_out took heading reset
+local arg step cmd left_out took
 integer dry_run=0 cmd_status failed=0 started seconds
-local -A colours
+local -A colours=(🔴 "$fgRed" ✅ "$fgGreen" 🔵 "$fgBlue" ⏭️ "$fgYellow")
 local -a chosen steps cmds summary
 for arg in "$@"; do
   case $arg in
@@ -165,14 +165,10 @@ for step in "${steps[@]}"; do
   fi
 done
 
-if _use_color; then
-  heading=$txBold reset=$txReset
-  colours=(🔴 "$fgRed" ✅ "$fgGreen" 🔵 "$fgBlue" ⏭️ "$fgYellow")
-fi
 print
-print -r -- "${heading}sysup summary:$reset"
+pprint "sysup summary:" "$txBold"
 for arg in "${summary[@]}"; do
   # Each line's colour is its marker's, the first word
-  print -r -- "  ${colours[${arg%% *}]}$arg$reset"
+  pprint "  $arg" "${colours[${arg%% *}]}"
 done
 return $failed

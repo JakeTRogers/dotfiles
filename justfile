@@ -28,6 +28,10 @@ test-agents:
 test-configure *tools:
     bin/configure_test {{ tools }}
 
+# Run the checks of the shared pre-push hook, which use local repositories and throwaway keys
+test-pre-push:
+    git/pre_push_test.sh
+
 # Run the plugin pin checks, which use local fixture repositories and no network
 test-pins:
     bin/pins_test

@@ -135,7 +135,9 @@ fi
 # Start at the oldest commit that must change, so the signed commits before
 # it keep their SHAs: the oldest without a good signature (G, or U for a key
 # of unknown trust), or the oldest fixup target, which the fixup itself, being
-# unsigned, would otherwise come after.
+# unsigned, would otherwise come after. check_signatures in the shared pre-push
+# hook, git/git-template/hooks/pre-push, refuses commits by the same rule, so
+# change them together.
 oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" && $1 != "U" { print $2; exit }') || return 1
 # The plan comes from a probe, an autostashing rebase, which would unstage
 # staged edits, so it runs only when a subject in the range has an autosquash

@@ -49,7 +49,7 @@ lacks it, or when the list under [`functions/`](#functions) does not match the f
 
 ### Core Configuration Files
 
-- **`zshrc`** - Main Zsh configuration file, symlinked to `~/.zshrc`. In an agent shell, one with `AI_AGENT` set, it sets `GIT_PAGER` and `GH_PAGER` to `cat`, since no agent presses a key to leave a pager, and makes commits unsigned for `gresign` to sign later; `-S` and `--gpg-sign` still sign
+- **`zshrc`** - Main Zsh configuration file, symlinked to `~/.zshrc`. In an agent shell, one with `AI_AGENT` set, it sets `GIT_PAGER` and `GH_PAGER` to `cat`, since no agent presses a key to leave a pager, and makes commits unsigned for `gresign` to sign later; `-S` and `--gpg-sign` still sign. It saves 25,000 history entries, where Oh My Zsh stops at 10,000
 - **`p10k.zsh`** - Powerlevel10k theme configuration, symlinked to `~/.p10k.zsh`. It turns on the instant prompt, which `zshrc` draws near its top, so nothing below that point in `zshrc` may print or read from the terminal
 - **`checkout_reminder.zsh`** - Sourced by `zshrc` at shell start. On the Checkout's default branch, it prints one line naming the command to run when the Checkout is behind origin or has changed since `install.sh` last ran. It never waits on the network: a background fetch runs at most once a day
 - **`pins`** - The commits that Oh My Zsh, powerlevel10k and the plugins Oh My Zsh does not ship (zsh-syntax-highlighting, zsh-autosuggestions, fzf-tab) are pinned to, one `name url commit` line each. The Install step brings Oh My Zsh to its pin and the Configure step the others, on a first run and on a Re-run. [Plugin pins](../README.md#plugin-pins) says how the pins move

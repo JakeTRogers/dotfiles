@@ -170,6 +170,11 @@ fi
 ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(bracketed-paste)
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 
+# Save 25,000 history entries: Oh My Zsh stops at 10,000, which a machine in
+# daily use reaches. Set below oh-my-zsh.sh, so it holds whatever that loads.
+# HISTSIZE, the entries a shell holds, stays at the 50,000 Oh My Zsh sets.
+SAVEHIST=25000
+
 # export MANPATH="/usr/local/man:$MANPATH"
 
 umask 022

@@ -49,6 +49,14 @@ for c in getRelease bat fd fzf rg delta; do
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
 excluded zsh omz || TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
+# zshrc saves more history than Oh My Zsh does, and Oh My Zsh sets how much a
+# shell holds. Only here does the real Oh My Zsh load, with its plugins and the
+# files in its custom directory, any of which could set either one.
+if ! excluded zsh omz; then
+  history_sizes="$(TERM=xterm-256color zsh -ic 'echo "SAVEHIST=$SAVEHIST HISTSIZE=$HISTSIZE"' || true)"
+  printf '%s\n' "$history_sizes" | grep -qx 'SAVEHIST=25000 HISTSIZE=50000' ||
+    { echo "history sizes: expected 'SAVEHIST=25000 HISTSIZE=50000', got '$history_sizes'"; exit 1; }
+fi
 # zshrc sets the language only to a locale the machine has, so perl and locale
 # run without a warning about one it lacks
 if command -v locale > /dev/null && ! excluded zsh omz; then

@@ -59,6 +59,17 @@ expect "zshrc leaves a malformed GIT_CONFIG_COUNT alone" 'x =' \
 expect "zshrc keeps Oh My Zsh's update reminder off" 'disabled' \
   "$(_zshrc_signing 'zstyle -s :omz:update mode mode; print -r -- "$mode"')"
 
+# Oh My Zsh saves at most 10,000 history entries, which a machine in daily use
+# reaches. zshrc raises that and leaves HISTSIZE, the entries a shell holds, as
+# Oh My Zsh sets it. The stub sets both, as Oh My Zsh does; bin/smoke_verify
+# checks them with the real one.
+local history_home="$scratch/history-home"
+mkdir -p "$history_home/.oh-my-zsh"
+print -r -- 'HISTSIZE=50000 SAVEHIST=10000' > "$history_home/.oh-my-zsh/oh-my-zsh.sh"
+ln -s "$repo/omz/zshrc" "$history_home/.zshrc"
+expect "zshrc saves 25,000 history entries, whatever Oh My Zsh set" 'SAVEHIST=25000 HISTSIZE=50000' \
+  "$(_zshrc_signing 'print -r -- "SAVEHIST=$SAVEHIST HISTSIZE=$HISTSIZE"' HOME="$history_home")"
+
 # The gpg-agent plugin asks gpgconf at every start, and hooks a
 # gpg-connect-agent before every command, unless a style says whether
 # gpg-agent is the ssh agent. That is so only when gpg-agent.conf turns

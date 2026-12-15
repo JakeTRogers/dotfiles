@@ -6,7 +6,7 @@
 # Every check is a real `git push` from a throwaway repo to a bare one next to
 # it, through a copy of the hook in this Checkout. HOME, gpg's home directory
 # and the keys are made for the run, so no key of yours is touched. Needs git,
-# gpg and ssh-keygen.
+# gpg, ssh-keygen and script, which gives a push a terminal.
 
 set -euo pipefail
 
@@ -78,13 +78,19 @@ rewrite() {
 # short REV prints the short SHA of a commit in ${repo}
 short() { git -C "${repo}" rev-parse --short "${1}"; }
 
-# push [ARG...] pushes from ${repo}. The output goes to ${work}/out, the exit
-# status to ${status}, and ${moved} is empty when no ref of ${remote} changed.
+# push [ARG...] pushes from ${repo}, on a terminal when ${term} holds its type.
+# The output goes to ${work}/out, the exit status to ${status}, and ${moved} is
+# empty when no ref of ${remote} changed.
 push() {
-  local before
+  local before typed run=(git -C "${repo}" -c color.push=never push "$@")
   before="$(git -C "${remote}" for-each-ref)"
+  if [ -n "${term-}" ]; then
+    printf -v typed '%q ' "${run[@]}"
+    run=("$(command -v script)" -qec "${typed}" /dev/null)
+  fi
   status=0
-  PATH="${path_first:+${path_first}:}${work}/tools" git -C "${repo}" push "$@" > "${work}/out" 2>&1 || status=$?
+  PATH="${path_first:+${path_first}:}${work}/tools" TERM="${term:-dumb}" SHELL="${BASH}" \
+    "${run[@]}" > "${work}/out" 2>&1 || status=$?
   moved=yes
   [ "$(git -C "${remote}" for-each-ref)" != "${before}" ] || moved=''
 }
@@ -550,6 +556,44 @@ check_refused 'a tag does not carry an unsigned commit past the check' "$(short 
 commit 'feat: signed' -S
 push origin 'HEAD^{/feat: signed}:refs/heads/subject'
 check_refused 'a commit named by its subject is checked too' "$(short HEAD~1) feat: forgotten"
+
+###
+# Colour
+###
+red=$'\e[31m' yellow=$'\e[33m' reset=$'\e[0m'
+new_repo
+commit 'feat: forgotten'
+add file "${ours} HEAD"
+commit 'feat: file' -S # both checks refuse this push
+term=xterm-256color push origin main
+check_refused 'in a terminal a refusal is red, and the commits and files it names are yellow' \
+  "${red}🔴 These commits of yours need your signature. Run gresign, then push again:${reset}" \
+  "  ${yellow}$(short HEAD~1) feat: forgotten${reset} (unsigned)" \
+  "${red}🔴 These lines are left over from a conflict:${reset}" \
+  "  ${yellow}file:1${reset} ($(short HEAD) feat: file)" \
+  '  Each commit is checked, so a later one that removes a line does not help:'
+
+# check_plain NAME passes when the last push was refused, with the same lines
+# and no escape sequence
+check_plain() {
+  check_refused "${1}" '🔴 These commits of yours need your signature. Run gresign, then push again:' \
+    "  $(short HEAD~1) feat: forgotten (unsigned)" '🔴 These lines are left over from a conflict:' \
+    "  file:1 ($(short HEAD) feat: file)"
+  if grep -qF $'\e' "${work}/out"; then
+    fail "${1}, but the output has an escape sequence: $(cat -v "${work}/out")"
+  fi
+}
+push origin main
+check_plain 'without a terminal a refusal is plain'
+NO_COLOR=1 term=xterm-256color push origin main
+check_plain 'with NO_COLOR a refusal is plain in a terminal too'
+term=dumb push origin main
+check_plain 'and so it is in a dumb terminal'
+
+bad_signature
+term=xterm-256color push origin main
+check_refused 'a commit with a bad signature is yellow as well' \
+  "  ${yellow}$(short HEAD) feat: tampered${reset} (bad signature)"
 
 ###
 # The repo's own pre-push hooks, which pre-commit runs

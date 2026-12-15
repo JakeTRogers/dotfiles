@@ -40,6 +40,13 @@ while IFS= read -r line; do
   [ -z "${old//0/}" ] || revs+=("^$old")
 done
 
+# The checks print to stderr. In a terminal, each refusal is red and the commits
+# and files it names are yellow; elsewhere the same text has no escape sequence.
+red='' yellow='' reset=''
+if [ -t 2 ] && [ -z "${NO_COLOR-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+  red=$'\e[31m' yellow=$'\e[33m' reset=$'\e[0m'
+fi
+
 # Lists the commits by the Git identity that gresign would still sign: those
 # without a good signature, by whichever key. One that only lacks its public key
 # here passes, unless it is certain that user.signingkey did not make it. When
@@ -78,7 +85,7 @@ check_signatures() {
 
   if [ -n "$unsigned" ]; then
     problems=$(git -c log.showSignature=false log --no-walk=unsorted --stdin \
-      --format='  %h %s (unsigned)' <<< "$unsigned")$'\n' || return 1
+      --format="  $yellow%h %s$reset (unsigned)" <<< "$unsigned")$'\n' || return 1
   fi
   if [ -n "$signed" ]; then
     gpg=$(git config --path gpg.openpgp.program || git config --path gpg.program) || gpg=gpg
@@ -109,12 +116,12 @@ check_signatures() {
           ;;
         *) continue ;; # G or U, or N when git could not check it at all
       esac
-      problems+="  $commit ($why)"$'\n'
+      problems+="  $yellow$commit$reset ($why)"$'\n'
     done <<< "${signed%$'\n'}"
   fi
 
   [ -n "$problems" ] || return 0
-  echo '🔴 These commits of yours need your signature. Run gresign, then push again:'
+  echo "${red}🔴 These commits of yours need your signature. Run gresign, then push again:$reset"
   printf '%s' "$problems"
   [ -n "$author" ] ||
     echo "  No user.email is set, so every commit counts as yours. Set it if one of these is someone else's."
@@ -178,7 +185,7 @@ check_markers() {
         # git leaves no marker in a binary file, so one there is on purpose
         if [[ ${line#+} =~ $marker ]] && ! is_binary "$blob"; then
           # A merge commit adds only a line that each of its parents lacks
-          at="  $file:$number ($commit)"$'\n'
+          at="  $yellow$file:$number$reset ($commit)"$'\n'
           [ "${#seen[$at]}" -lt "${#others}" ] || markers+=$at
           seen[$at]+=.
         fi
@@ -188,7 +195,7 @@ check_markers() {
   done <<< "$diffs"
 
   [ -n "$markers" ] || return 0
-  echo '🔴 These lines are left over from a conflict:'
+  echo "${red}🔴 These lines are left over from a conflict:$reset"
   printf '%s' "$markers"
   echo '  Each commit is checked, so a later one that removes a line does not help:'
   echo '  fold each fix into the commit that added the line, then push again.'

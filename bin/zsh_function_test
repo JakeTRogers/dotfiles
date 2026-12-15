@@ -185,7 +185,7 @@ done
 # caller. An unknown option or argument is followed by the line that points to
 # --help. The usage line is help, so a pprint of it, which has no marker, stands
 # in for a 🔴 line that is missing. Which marker fits a message is left to review.
-local -a status_markers=(🔴 ⚠️ ✅ 🔵 🔄 ⏭️ 📦 📝 🤖 🗑️ 🏷️)
+local -a status_markers=(🔴 ⚠️ ✅ 🔵 🔄 ⏭️ 📦 🤖 🗑️ 🏷️)
 _status_lint() {  # _status_lint <function file>
   setopt local_options extended_glob
   local file="$1" name="${1:t}" line rest text indent marker m run_line

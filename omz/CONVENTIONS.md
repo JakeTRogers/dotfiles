@@ -77,8 +77,8 @@ usage line stands in for a 🔴 line; which marker fits a message is left to rev
 | 🔄     | `$fgBlue`   | A step that takes a while, starting                              |
 | ⏭️     | `$fgYellow` | A step left out that is not a failure, such as a missing program |
 
-📦, 📝, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
-installed (`install_it`, `install_kubectl`), 📝 and 🤖 for `ccm`'s steps, 🗑️ for a tag
+📦, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
+installed (`install_it`, `install_kubectl`), 🤖 for `ccm`'s call to Copilot, 🗑️ for a tag
 deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`). Bare ⚠,
 without the variation selector that makes ⚠️, is not a status marker: it flags a sharp edge
 at the start of a docstring summary, an alias comment or a cheatsheet entry, which `cheat`

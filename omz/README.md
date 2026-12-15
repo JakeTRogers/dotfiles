@@ -65,7 +65,7 @@ lacks it, or when the list under [`functions/`](#functions) does not match the f
 
 Individual function files that are autoloaded on-demand. Each file contains a single function. Files prefixed with `_` are internal helpers used by the other functions:
 
-- **`ccm`** - Generate a commit message for staged changes with the `copilot` CLI, then commit with it
+- **`ccm`** - Have the `copilot` CLI commit what is staged, or all changes when nothing is, with the `conventional-commit` skill, then sign the new commits with `gresign`; extra text, such as `ccm "closes #61"`, is passed on to Copilot
 - **`cdr`** - Fuzzy-select a git repository under `~/gitrepos` and `cd` into it
 - **`cheat`** - Searchable reference for every key binding, alias, and function below (see [Cheatsheet](#cheatsheet))
 - **`copipe`** - Pipe stdin or a file to the `copilot` CLI with a prompt
@@ -174,7 +174,8 @@ A few commands are deliberately powerful — know what they do before running th
 - **`update_git_mirrors_in_subdirs`** - runs `git push --mirror` in every subdirectory repo, which **deletes remote refs that don't exist locally**
 - **`sssh` / `sscp`** (aliases) - ssh/scp with host-key checking disabled (`StrictHostKeyChecking=no`, throwaway known_hosts); convenient for ephemeral hosts, but offers no MITM protection
 - **`grsw`** (alias) - `git restore --staged --worktree`: **throws away the staged and unstaged changes** to the paths given; git refuses it without a path
-- **`ccm` / `copipe`** - send staged diffs / arbitrary input to GitHub Copilot, i.e. off the machine
+- **`ccm`** - sends your changes to GitHub Copilot, i.e. off the machine, and commits them without asking: with nothing staged, that is **every change, untracked files included**
+- **`copipe`** - sends arbitrary input to GitHub Copilot, i.e. off the machine
 
 The first three list what they are about to do and ask before touching a remote; `--dry-run`
 shows the plan and stops, `--yes` skips the prompt for scripted use.

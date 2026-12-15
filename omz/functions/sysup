@@ -15,11 +15,10 @@
 
 emulate -L zsh
 
-local usage="Usage: sysup [--dry-run] [<step>...]"
 local -a all_steps=(os release skills uv)
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
-$usage
+  _print_help <<'EOF'
+Usage: sysup [--dry-run] [<step>...]
 Bring this machine's software to its newest versions, one step each, and end with a summary line per step. With no step named, every step but os runs. The steps always run in this order:
 
   os       Refresh the package lists, then upgrade the OS packages, with the first of apt-get, dnf, yum or zypper that the machine has, through sudo unless the shell is root. The package manager asks before it changes anything. Runs only when named, since an OS upgrade can call for a reboot.

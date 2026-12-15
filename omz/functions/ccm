@@ -74,7 +74,7 @@ if [[ -z "${reasoning_effort//[[:space:]]/}" ]]; then
 fi
 
 if (( show_help )); then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: ccm [OPTIONS] [TEXT...]
 Have Copilot commit your changes with the conventional-commit skill, then sign the commits with gresign.
 

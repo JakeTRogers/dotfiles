@@ -300,11 +300,11 @@ expect "gpushstack leaves the branches named like the start of theirs alone" \
   "$push_before" "$(_pushed feat/a wip)"
 rm -rf "$sandbox/names"
 
-# Usage. fold wants a width from tput, which needs a terminal type.
-push_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gpushstack --help' 2>&1)"; push_rc=$?
+# Usage
+push_out="$(TESTCWD="$scratch" _isolated 'gpushstack --help' 2>&1)"; push_rc=$?
 expect "gpushstack --help succeeds, even outside a repository" 0 "$push_rc"
 expect "gpushstack --help shows its usage" 1 "$(print -r -- "$push_out" | grep -c '^Usage: gpushstack ')"
-push_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gpushstack --dry-run --help' 2>&1)"; push_rc=$?
+push_out="$(TESTCWD="$scratch" _isolated 'gpushstack --dry-run --help' 2>&1)"; push_rc=$?
 expect "gpushstack shows help whichever argument asks for it" 1 \
   "$(print -r -- "$push_out" | grep -c '^Usage: gpushstack ')"
 push_out="$(TESTCWD="$scratch" _isolated 'gpushstack --yes' 2>&1)"; push_rc=$?

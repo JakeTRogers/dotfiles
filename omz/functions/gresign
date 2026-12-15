@@ -50,7 +50,7 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: gresign [--dry-run] [--no-squash] [<ref>]
 Sign the commits after the Rewrite boundary, or after <ref>, folding fixup!, squash! and amend! commits into their targets in the same pass. Each commit keeps its tree and message, and uncommitted changes are autostashed around the rebase.
 

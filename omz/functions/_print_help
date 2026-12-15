@@ -1,0 +1,99 @@
+#######################################
+# _print_help - Print a function's help, in color and wrapped to the terminal
+#
+# Every function that has help of its own prints it through this, from a heredoc
+# that starts with _print_help <<'EOF'. The preview of cheat's picker finds that
+# heredoc in the function's source, and prints it through this too.
+#
+# Style and wrapping follow from the layout, which omz/CONVENTIONS.md describes:
+#   usage     "Usage: ", and the lines indented under it
+#   heading   ends in a colon, with a deeper line right below it
+#   entry     indented: a name, two or more spaces, then its text
+#   example   under a heading that starts with "Example": a command, or the
+#             description of the command that is indented deeper right below it
+# Anything else is text. A wrapped line continues under the start of its text:
+# after "Usage: ", after an entry's name, or after a list item's "- " or "1. ".
+#
+# Arguments:
+#   --color  Print in color although stdout is no terminal, as in a preview
+# Inputs:
+#   The help on stdin
+# Outputs:
+#   The help, as wide as the terminal, or 80 columns where that is not known, in
+#   color where _use_color allows it
+#######################################
+
+emulate -L zsh
+setopt local_options extended_glob
+
+local usage heading name command reset
+if _use_color "$1"; then
+  usage=$txBold heading=$txBold$fgCyan name=$fgGreen command=$fgBlue reset=$txReset
+fi
+
+# zsh finds the terminal's width whatever the help is redirected to, and gives 0
+# without one, as under cron. tput cols would see no terminal here, where stdin
+# is the help.
+integer width=$COLUMNS
+(( width > 0 )) || width=80
+
+local line label style rest word section
+local -a lines out match mbegin mend
+integer i indent hang deeper
+while IFS= read -r line; do
+  lines+=("$line")
+done
+
+for (( i = 1; i <= $#lines; i++ )); do
+  line=$lines[i]
+  indent=${#${(M)line##[ ]#}} hang=indent deeper=0 label='' style=''
+  [[ $lines[i+1] == ${(l:indent+1:)}* ]] && deeper=1
+
+  # The usage ends at any line in the first column, the examples at one with text
+  if [[ $line == 'Usage: '* ]]; then
+    section=usage
+  elif (( ! indent )) && [[ -n $line || $section == usage ]]; then
+    section=''
+  fi
+
+  if [[ $section == usage ]]; then
+    style=$usage hang=7  # as long as "Usage: "
+  elif [[ $line == ' '#(#b)((-|<->.)' ')* ]]; then
+    hang+=$#match[1]
+  elif [[ $section == examples ]] && (( deeper )); then
+    :  # The description of the command below it
+  elif [[ $line == ' '##(#b)([^ ]##(' '[^ ]##)#)(' '(#c2,))* ]]; then
+    label=$match[1] style=$name
+    [[ $section == examples ]] && style=$command
+    hang+=$(( $#match[1] + $#match[3] ))
+  elif [[ $section == examples && -n $line ]]; then
+    style=$command
+  elif [[ $line == *: ]] && (( deeper )); then
+    style=$heading
+    [[ $line == Example* ]] && section=examples
+  fi
+
+  out=("${(l:indent:)}$label")
+  rest=${line:$#out[1]}
+  # A name that leaves its text too little room has it on the lines below
+  if [[ -n $label ]] && (( width - hang < 20 && ${(m)#line} > width )); then
+    hang=$(( indent + 2 )) rest=${rest##' '#}
+    out+=("${(l:hang:)}")
+  fi
+  while word=${(M)rest##[ ]#[^ ]##}; [[ -n $word ]]; do
+    rest=${rest:$#word}
+    if (( ${(m)#out[-1]} + ${(m)#word} > width )) && [[ $out[-1] == *[^\ ]* ]]; then
+      out+=("${(l:hang:)}${word##[ ]#}")
+    else
+      out[-1]+=$word
+    fi
+  done
+
+  # The style of an entry is its name's, and any other is the whole line's
+  if [[ -n $label ]]; then
+    out[1]="${(l:indent:)}$style$label$reset${out[1]:$(( indent + $#label ))}"
+  elif [[ -n $style ]]; then
+    out=("${(@)out/(#b)([ ]#)(*)/$match[1]$style$match[2]$reset}")
+  fi
+  print -rl -- "${out[@]}"
+done

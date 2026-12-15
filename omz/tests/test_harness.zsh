@@ -27,3 +27,11 @@ expect "the harness fails a test file that stops at a bad assignment" \
 expect "the harness counts only the failed check in a test file that reaches its end" \
   $'1\n  🔴 last' \
   "$(_harness_run reaches-end 'print -r -- "a line that stops nothing" >/dev/null')"
+
+# The tests can run on a terminal of any size, as in a push, and zsh can take
+# its width over the COLUMNS that it is started with, once it has rows as well
+print -r -- 'expect "width" "80 44" "$(_isolated "print \$COLUMNS") $(COLUMNS=44 _isolated "print \$COLUMNS")"' \
+  > "$harness_cases/width.zsh"
+expect "a check runs at the width that COLUMNS says, whatever the terminal's is" '  ✅ width' \
+  "$(SHELL=/bin/sh script -qec "stty cols 200 rows 50; unset LINES
+      zsh -f ${(qq)repo}/omz/tests/harness.zsh ${(qq)harness_cases}/width.zsh" /dev/null < /dev/null | tr -d '\r' | tail -n +2)"

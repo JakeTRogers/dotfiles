@@ -14,7 +14,7 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: repos [--github]
 Show the state of every git repository under ~/gitrepos: a row for each one that needs attention, with every reason why, and a line that counts the rest. The most severe come first.
 

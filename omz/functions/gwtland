@@ -23,7 +23,7 @@
 
 emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: gwtland [--dry-run] [<start branch>]
 Land the branch of the linked worktree you are in on the branch it started from, the way the agent instructions land a worktree, then remove the worktree. Run it from anywhere inside the worktree.
 

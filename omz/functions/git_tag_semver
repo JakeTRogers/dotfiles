@@ -20,7 +20,7 @@ emulate -L zsh
 local MATCH MBEGIN MEND
 local -a match mbegin mend
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: git_tag_semver [major|minor|patch] [--float] [<commit>] [--dry-run] [--yes]
 Tag release versions with signed annotated tags and push them to origin. czt is an alias for it.
 

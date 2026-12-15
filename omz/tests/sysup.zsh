@@ -28,15 +28,11 @@ chmod +x "$sysup_standin"
 local sudo_='sudo '
 (( EUID == 0 )) && sudo_=''
 
-_sysup_bin() {  # _sysup_bin <program...>: a new directory holding a stand-in for each, or the real one for real:<program>
+_sysup_bin() {  # _sysup_bin <program...>: a new directory holding a stand-in for each
   local bin name
   bin="$(mktemp -d "$sandbox/bin.XXXXXX")"
   for name in "$@"; do
-    if [[ $name == real:* ]]; then
-      ln -s "${commands[${name#real:}]}" "$bin/${name#real:}"
-    else
-      ln -s "$sysup_standin" "$bin/$name"
-    fi
+    ln -s "$sysup_standin" "$bin/$name"
   done
   print -r -- "$bin"
 }
@@ -209,7 +205,7 @@ expect "sysup refuses an unknown step and runs nothing" 'status 1' "$(_sysup_run
 expect "sysup names the unknown step and the steps it knows" 1 \
   "$(_sysup_said '🔴 sysup: unknown step: pins (steps: os release skills uv)')"
 expect "sysup refuses an unknown option and runs nothing" 'status 1' "$(_sysup_run "$every" --yes)"
-expect "sysup --help runs nothing" 'status 0' "$(_sysup_run "$every real:fold real:tput" --help)"
+expect "sysup --help runs nothing" 'status 0' "$(_sysup_run "$every" --help)"
 expect "sysup --help shows the usage" 1 "$(_sysup_said 'Usage: sysup [--dry-run] [<step>...]')"
 
 expect "sysup leaves no globals behind" '' \

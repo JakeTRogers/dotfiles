@@ -17,8 +17,10 @@ emulate -L zsh
 
 case "$1" in
   -h|--help)
-    print -r -- "Usage: delta_toggle [line-numbers|side-by-side|keep-plus-minus-markers|reset]"
-    print -r -- "A view can be shortened to its start: l, s, k or r. With no argument, shows what is on."
+    _print_help <<'EOF'
+Usage: delta_toggle [line-numbers|side-by-side|keep-plus-minus-markers|reset]
+A view can be shortened to its start: l, s, k or r. With no argument, shows what is on.
+EOF
     return 0
     ;;
 esac

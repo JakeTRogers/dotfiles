@@ -12,7 +12,7 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: grias [<ref>]
 Run git rebase --interactive --autosquash from the Rewrite boundary, or from <ref>, so the fixup! commits gcfuh made are folded into their targets. Uncommitted changes are autostashed around the rebase.
 

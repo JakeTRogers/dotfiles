@@ -47,7 +47,7 @@ _repos_clone() {  # _repos_clone <home>/<repository>: a clone of $up, ready to c
 }
 _repos_run() {  # _repos_run <home> [<snippet>]: the output of repos, stderr included
   HOME="$sandbox/$1" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
-    PATH="$repos_bin:$PATH" GH_LOG="$gh_log" GH_ANSWERS="$gh_answers" _isolated "{ ${2:-repos} } 2>&1"
+    PATH="$repos_bin:$PATH" GH_LOG="$gh_log" GH_ANSWERS="$gh_answers" ${repos_isolated:-_isolated} "{ ${2:-repos} } 2>&1"
 }
 
 _fixture_git init -q --bare -b main "$up"
@@ -422,25 +422,20 @@ expect "repos without fd names it, and prints no table" $'🔴 repos: fd is requ
 expect "repos --help prints the usage line first" 'Usage: repos [--github]' \
   "${${(f)"$(_repos_run first 'repos --help')"}[1]}"
 
-# With its color variables set, on a terminal and not
-_repos_colored() {  # _repos_colored <command>: its output with a ~ for each escape
-  _repos_run first '
-    fgBlue=$'"'\e[34m'"' fgCyan=$'"'\e[36m'"' fgGreen=$'"'\e[32m'"' txBold=$'"'\e[1m'"' txReset=$'"'\e[0m'"'
-    zmodload zsh/zpty
-    '"$1"'' | tr -d '\r' | tr '\033' '~'
+# With the color variables set, on a terminal and not
+_repos_colored() {  # _repos_colored <isolated runner> <home> [<snippet>]: the output of repos, its styles named
+  local repos_isolated=$1
+  _repos_run "$2" "$with_colours${3:-repos}" | _name_styles
 }
-local repos_on_terminal='TERM=xterm-256color; zpty table repos; while zpty -r table; do :; done'
 expect "repos colors its table on a terminal" \
-  $'🔵 ~[1mdotfiles~[0m   ~[36mmain~[0m   ~[34m2 unpushed~[0m, ~[34m1 unsigned~[0m
-✅ ~[32m1 repository with nothing to do~[0m' "$(NO_COLOR= _repos_colored "$repos_on_terminal")"
+  $'🔵 <bold>dotfiles<reset>   <cyan>main<reset>   <blue>2 unpushed<reset>, <blue>1 unsigned<reset>
+✅ <green>1 repository with nothing to do<reset>' "$(_repos_colored _isolated_terminal first)"
 expect "repos colors the line that there is no repository as omz colors any 🔵 line" \
-  "~[34m🔵 No git repositories under $sandbox/none/gitrepos~[0m" \
-  "$(_repos_colored "HOME=${(q)sandbox}/none; $repos_on_terminal")"
+  "<blue>🔵 No git repositories under $sandbox/none/gitrepos<reset>" "$(_repos_colored _isolated_terminal none)"
 local repos_plain="$(_repos_run first)"
-expect "repos prints the same text without color when it is piped" "$repos_plain" "$(_repos_colored repos)"
-expect "and on a terminal with NO_COLOR" "$repos_plain" \
-  "$(NO_COLOR=1 _repos_colored "$repos_on_terminal")"
-expect "and in a dumb terminal" "$repos_plain" "$(_repos_colored "${repos_on_terminal/xterm-256color/dumb}")"
+expect "repos prints the same text without color when it is piped" "$repos_plain" "$(_repos_colored _isolated first)"
+expect "and on a terminal with NO_COLOR" "$repos_plain" "$(NO_COLOR=1 _repos_colored _isolated_terminal first)"
+expect "and in a dumb terminal" "$repos_plain" "$(_repos_colored _isolated_terminal first 'TERM=dumb repos')"
 
 expect "repos leaves no globals behind" '' \
   "$(HOME="$sandbox/worktrees" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \

@@ -13,7 +13,7 @@
 emulate -L zsh
 
 if (( ${argv[(Ie)--help]} || ${argv[(Ie)-h]} )); then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'HELP'
+  _print_help <<'EOF'
 Usage: ghm [<gh pr merge argument>...]
 Merge a pull request with gh pr merge -d, which then deletes its branch, local and remote. Without a pull request, it merges the current branch's.
 
@@ -29,7 +29,7 @@ Examples:
     ghm -m
   Squash and merge pull request 42
     ghm -s 42
-HELP
+EOF
   return 0
 fi
 

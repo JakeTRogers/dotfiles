@@ -29,7 +29,7 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: git_find_branch_base [-n | --name]
 Print the Branch base of HEAD: the commit where it left the default branch.
 

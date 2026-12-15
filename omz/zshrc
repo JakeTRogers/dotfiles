@@ -107,11 +107,9 @@ plugins=(
 # keeps the one kubectl alias in use, k.
 
 # Keep dedicated commit-history and Dependabot pull request completions
-# newest-first when filtering.
+# newest-first. The fzf-tab flags in fzf/fzf.zsh keep them so while filtering.
 zstyle ':completion:*:(gciaf|gcif|ghdr|ghist):*' sort false
-zstyle ':fzf-tab:complete:(gciaf|gcif|ghdr|ghist):*' fzf-flags --no-sort
 zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
-zstyle ':fzf-tab:complete:git_tag_semver:argument-[12]' fzf-flags --no-sort
 
 # gpg/gpg-agent.conf leaves enable-ssh-support off, so gpg-agent is not the
 # ssh agent. Saying so saves the gpg-agent plugin asking gpgconf at every

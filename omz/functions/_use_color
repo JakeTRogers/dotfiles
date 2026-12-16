@@ -1,0 +1,21 @@
+#######################################
+# _use_color - tell whether to print in color
+#
+# A function that prints color asks this first, so that a pipe, a file and an
+# agent get the same text without escape sequences. The git hooks and
+# checkout_reminder.zsh, which run without the functions here, ask the same
+# themselves.
+#
+# Usage:
+#   _use_color && reset=$txReset
+#
+# Arguments:
+#   --color  Stdout is no terminal, but what is printed there ends up in one, as
+#            in fzf's preview, so that only NO_COLOR counts
+# Returns:
+#   0 when stdout is a terminal that shows color and NO_COLOR is not set, 1
+#   otherwise
+#######################################
+
+emulate -L zsh
+[[ -z $NO_COLOR && ( $1 == --color || ( -t 1 && ${TERM:-dumb} != dumb ) ) ]]

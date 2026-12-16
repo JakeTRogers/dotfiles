@@ -75,6 +75,89 @@ else
 fi
 
 ###
+# omz: zsh's dump of the completions
+###
+# Where Oh My Zsh keeps the dump: in its own cache directory or, when it cannot
+# write there, in the user's. Each has a compiled copy beside it.
+omz_caches=("${home}/.oh-my-zsh/cache" "${home}/.cache/oh-my-zsh")
+# What else is in those places, which no change of a completion makes stale:
+# Oh My Zsh's other caches, and the dump of a compinit that it does not run
+omz_others=("${omz_caches[0]}/grep-alias" "${omz_caches[0]}/completions/_docker" "${home}/.zcompdump")
+
+# dumped gives a new home the files that a Configure step and the first shell
+# after it leave: the Checkout's completions and the links to them two days old,
+# and the dump of them one day
+dumped() {
+  local cache
+  new_home
+  mkdir -p "${zsh_custom}"
+  checkout="${omz_checkout}" configure omz
+  mkdir -p "${omz_caches[@]}" "${omz_caches[0]}/completions"
+  for cache in "${omz_caches[@]}"; do
+    touch -d '1 day ago' "${cache}/.zcompdump-host-5.9" "${cache}/.zcompdump-host-5.9.zwc"
+  done
+  touch -d '1 day ago' "${omz_others[@]}"
+  touch -d '2 days ago' "${zsh_custom}/completions"
+  find "${zsh_custom}/completions" -type l -exec touch --no-dereference -d '2 days ago' {} +
+  completions_dated '2 days ago'
+}
+
+# completions_dated DATE gives each completion in the Checkout, and the
+# directory they are in, that date
+completions_dated() {
+  touch -d "${1}" "${omz_checkout}"/omz/completions/* "${omz_checkout}/omz/completions"
+}
+
+# check_dumps NAME COUNT passes when the last Configure step exited 0 and left
+# COUNT of the four dump files, 4 or 0, and every other file. It says so when it
+# deleted them.
+check_dumps() {
+  local name="${1}" count="${2}" left file said=4
+  if grep -q "^🟢 deleted zsh's cache of the completions" "${work}/out"; then said=0; fi
+  left="$(find "${omz_caches[@]}" -maxdepth 1 -name '.zcompdump-*')"
+  for file in "${omz_others[@]}"; do
+    if [ ! -e "${file}" ]; then
+      fail "${name}: deleted ${file}"
+      return
+    fi
+  done
+  if [ "${status}" -ne 0 ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$(grep -c . <<<"${left}")" -ne "${count}" ]; then
+    fail "${name}: left ${left:-no dump}: $(cat "${work}/out")"
+  elif [ "${said}" -ne "${count}" ]; then
+    fail "${name}: printed $(cat "${work}/out")"
+  else
+    pass "${name}"
+  fi
+}
+
+dumped
+rm -- "${omz_checkout}/omz/completions/_linked"
+touch "${omz_checkout}/omz/completions/_in_its_place"
+checkout="${omz_checkout}" configure omz
+check_dumps "omz deletes the dump of the completions when one replaced another, so that their number is the same" 0
+dumped
+checkout="${omz_checkout}" configure omz
+check_dumps 'omz keeps the dump of the completions on a Re-run that changes none' 4
+dumped
+echo '#compdef also_linked' > "${omz_checkout}/omz/completions/_also_linked"
+touch -d '2 days ago' "${omz_checkout}/omz/completions"
+checkout="${omz_checkout}" configure omz
+check_dumps 'omz deletes the dump of the completions when one has new contents, such as a new #compdef line' 0
+# A shell started between the pull and the Re-run writes a dump newer than both
+# the completions, with the old links still in place
+dumped
+mv -- "${omz_checkout}/omz/completions/_in_its_place" "${omz_checkout}/omz/completions/_in_its_place_too"
+completions_dated '2 days ago'
+checkout="${omz_checkout}" configure omz
+check_dumps 'omz deletes a dump newer than the completions when it was made before this run linked them' 0
+dumped
+touch "${zsh_custom}/completions"
+checkout="${omz_checkout}" configure omz
+check_dumps 'omz deletes a dump that was made before an earlier run linked the completions' 0
+
+###
 # omz: the gitstatusd it fetches
 ###
 # powerlevel10k is pinned to a fixture whose gitstatus/install records that it

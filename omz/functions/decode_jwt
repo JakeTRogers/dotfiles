@@ -8,7 +8,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: decode_jwt [--json | --yaml | --raw] <JWT_FILE | JWT_STRING>
 Decodes a JWT (JSON Web Token) and formats EPOCH timestamps to ISO 8601.
 

@@ -187,6 +187,8 @@ run_start() {
 stub_shell() {
   zsh -f -c "gwtland () { builtin autoload -XUz }
 pprint () { builtin autoload -XUz }
+_print_help () { builtin autoload -XUz }
+_use_color () { builtin autoload -XUz }
 alias g=git gst='git status'
 source ${env_file@Q}
 eval ${1@Q}" 2>&1

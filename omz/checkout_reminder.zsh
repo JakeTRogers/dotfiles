@@ -65,14 +65,28 @@
   local choices=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/choices
   [[ ! -e $choices && $installed[mode] == full ]] && mode_arg=' full'
 
+  local reason rerun
   # Exit status 1 means origin's default branch is not in HEAD's history;
   # anything above 1 is an error, which says nothing about being behind.
   command git -C $checkout merge-base --is-ancestor $origin_default HEAD 2>/dev/null
   if (( $? == 1 )); then
-    print -ru2 -- "dotfiles: $checkout_display is behind $origin_default. Re-run with: dotup$mode_arg"
+    reason="is behind $origin_default. Re-run with:"
+    rerun="dotup$mode_arg"
   elif [[ $head != $installed[commit] ]]; then
     # Nothing to pull as of the last fetch. HEAD may hold commits origin
     # lacks, and a --ff-only pull would fail once origin moves on.
-    print -ru2 -- "dotfiles: $checkout_display has changed since install.sh last ran. Apply with: dotup --no-pull$mode_arg"
+    reason="has changed since install.sh last ran. Apply with:"
+    rerun="dotup --no-pull$mode_arg"
+  else
+    return 0
   fi
+
+  # The colour variables do not exist yet: variables.zsh sets them below the
+  # instant prompt. print -P would give the same escapes, but would also read
+  # a % in the path or the branch name as one.
+  local blue='' bold='' reset=''
+  if [[ -t 2 && -z $NO_COLOR && ${TERM:-dumb} != dumb ]]; then
+    blue=$'\e[34m' bold=$'\e[1m' reset=$'\e[0m'
+  fi
+  print -ru2 -- "${blue}🔵 dotfiles: $checkout_display $reason $bold$rerun$reset"
 }

@@ -49,14 +49,14 @@ lacks it, or when the list under [`functions/`](#functions) does not match the f
 
 ### Core Configuration Files
 
-- **`zshrc`** - Main Zsh configuration file, symlinked to `~/.zshrc`. In an agent shell, one with `AI_AGENT` set, it sets `GIT_PAGER` and `GH_PAGER` to `cat`, since no agent presses a key to leave a pager, and makes commits unsigned for `gresign` to sign later; `-S` and `--gpg-sign` still sign
+- **`zshrc`** - Main Zsh configuration file, symlinked to `~/.zshrc`. In an agent shell, one with `AI_AGENT` set, it sets `GIT_PAGER` and `GH_PAGER` to `cat`, since no agent presses a key to leave a pager, and makes commits unsigned for `gresign` to sign later; `-S` and `--gpg-sign` still sign. It saves 25,000 history entries, where Oh My Zsh stops at 10,000
 - **`p10k.zsh`** - Powerlevel10k theme configuration, symlinked to `~/.p10k.zsh`. It turns on the instant prompt, which `zshrc` draws near its top, so nothing below that point in `zshrc` may print or read from the terminal
 - **`checkout_reminder.zsh`** - Sourced by `zshrc` at shell start. On the Checkout's default branch, it prints one line naming the command to run when the Checkout is behind origin or has changed since `install.sh` last ran. It never waits on the network: a background fetch runs at most once a day
 - **`pins`** - The commits that Oh My Zsh, powerlevel10k and the plugins Oh My Zsh does not ship (zsh-syntax-highlighting, zsh-autosuggestions, fzf-tab) are pinned to, one `name url commit` line each. The Install step brings Oh My Zsh to its pin and the Configure step the others, on a first run and on a Re-run. [Plugin pins](../README.md#plugin-pins) says how the pins move
 - **`variables.zsh`** - Shell variables, symlinked to `$ZSH_CUSTOM/variables.zsh`
 - **`aliases.zsh`** - Shell aliases, symlinked to `$ZSH_CUSTOM/aliases.zsh`
 - **`install.sh`** - The omz Install step, which brings Oh My Zsh to its pin in place of running Oh My Zsh's own installer
-- **`configure.sh`** - The omz Configure step, which brings powerlevel10k and the plugins to their pins, installs the patched gitstatusd (see [`gitstatusd/`](#gitstatusd)), and links `zshrc`, `p10k.zsh`, `variables.zsh`, `aliases.zsh`, `functions/`, the completions and the scripts
+- **`configure.sh`** - The omz Configure step, which brings powerlevel10k and the plugins to their pins, installs the patched gitstatusd (see [`gitstatusd/`](#gitstatusd)), and links `zshrc`, `p10k.zsh`, `variables.zsh`, `aliases.zsh`, `functions/`, the completions and the scripts. When a completion came, went or changed, it also deletes zsh's cache of them, which the next shell then makes anew
 - **`configure_test.sh`** - The checks of that Configure step, which `bin/configure_test omz` runs in a throwaway home directory
 
 ### Directories
@@ -66,7 +66,7 @@ lacks it, or when the list under [`functions/`](#functions) does not match the f
 Individual function files that are autoloaded on-demand. Each file contains a single function. Files prefixed with `_` are internal helpers used by the other functions:
 
 - **`ccm`** - Have the `copilot` CLI commit what is staged, or all changes when nothing is, with the `conventional-commit` skill, then sign the new commits with `gresign`; extra text, such as `ccm "closes #61"`, is passed on to Copilot
-- **`cdr`** - Fuzzy-select a git repository under `~/gitrepos` and `cd` into it
+- **`cdr`** - Fuzzy-select a git repository under `~/gitrepos` and `cd` into it; the preview shows the state that `repos` reads, and the latest commits
 - **`cheat`** - Searchable reference for every key binding, alias, and function below (see [Cheatsheet](#cheatsheet))
 - **`copipe`** - Pipe stdin or a file to the `copilot` CLI with a prompt
 - **`countdown`** - Timer countdown utility
@@ -92,7 +92,6 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`ghm`** - `gh pr merge -d`: merge a pull request, the current branch's by default, and delete its branch; the `post-merge` hook's reminder to run `czt`, which would appear in the middle of `gh`'s output, comes last, below a blank line
 - **`git_delete_head_semver_tags`** - Delete local semver tags pointing at HEAD (e.g. the one `cz bump` creates)
 - **`git_find_branch_base`** - Find the base branch name or merge-base commit (main/master/develop/...)
-- **`git_pr_check`** - Check subdirectories for GitHub pull requests
 - **`git_tag_semver`** (alias `czt`) - Tag release versions with signed tags and push them after showing the plan (`--dry-run` and `--yes` supported). In a commitizen repo (configured in `.cz.yaml`, `cz.yaml` or the `[tool.commitizen]` table of `pyproject.toml`), every version `cz bump` wrote on the default branch since its newest version tag is tagged on the commit that brought it in, usually the pull request's merge, so it works with `czbnt` and catches a forgotten tag; elsewhere it counts up `major`/`minor`/`patch` from the newest tag. A version origin has tagged on an ancestor of that commit, such as the bump commit plain `cz bump` tags, counts as tagged; a tag on any other commit stops it; a local one origin lacks is pushed or moved. `--float` also moves the floating major and minor tags
 - **`gitrebaseall`** - ⚠ Fetch origin (no prompts, 30-second limit; a failed fetch stops the run), rebase every local branch onto `origin/<default>`, and push each with `--force-with-lease --force-if-includes`; the default branch and the trunk names are never rebased, and a branch deleted on origin is skipped rather than recreated (`--dry-run` supported)
 - **`gpushstack`** - ⚠ Push every local branch in the current stack (the branches between the Branch base and `HEAD`, as a rebase with `--update-refs` or `rebase.updateRefs`, off by default, moves them) with `--force-with-lease --force-if-includes`, to its upstream (never a local or trunk branch) or the same-named branch on origin; lists the branches and what each push would do, then asks (`--dry-run` and `--yes` supported); refuses on the default branch or another trunk branch, with a detached `HEAD`, or mid-rebase
@@ -108,9 +107,10 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`log_cmd`** - Command logging utility (default log: `~/command.log`, override with `CMD_LOG_FILE`)
 - **`log_cmd_d`** - Command logging utility to a unique timestamped file under `$TMPDIR`
 - **`pprint`** - Pretty print utility
+- **`repos`** - Show which git repositories under `~/gitrepos` need attention, one row each with every reason, most severe first: no commits or no remote; changed files, or a checked-out branch with no upstream or behind it; commits that no remote has, those of the checked-out branch first, then those that only other branches or worktrees hold, with the name of the branch or how many there are; how many of all those are still to sign; linked worktrees; a version whose tag `czt` has yet to make. The rest are only counted. It changes nothing and never fetches, so it is as of the last fetch; what needs a signature or a tag comes from the shared `pre-push` and `post-merge` hooks. `--github` (`-g`) adds what waits on GitHub, through `gh` and still without a fetch, for each repository that the user signed in to `gh` can push to: failed checks of the newest commit on the default branch, open pull requests, and open issues labeled `needs-triage`; when GitHub does not answer, it prints the local table, then why, and fails
 - **`rgd`** - Search with `rg` and show the matches through delta; without delta, when piped, or with a flag delta cannot show (such as `-o` or `-r`), it is plain `rg`
 - **`rgf`** - Fuzzy-find a file containing a pattern and open it at the match in `$EDITOR`
-- **`sysup`** - Bring the machine's software to its newest versions, one step each, all of them but `os` when none is named, since an OS upgrade can call for a reboot: `os` refreshes and upgrades the OS packages with the first of `apt-get`, `dnf`, `yum` or `zypper` the machine has, with `sudo` unless root (not `microdnf`: a machine with nothing else is a container, whose OS packages a Rebuild on a newer image upgrades); `release` is the Tool upgrade of the getRelease Tools (`getRelease upgrade --all`); `skills` runs `gh skill update --all`; `uv` runs `uv tool upgrade --all`. A step whose program is missing is left out with a line saying so, a step that fails does not stop the others, and it ends with a summary line per step, which says how to run `os` when no step was named, and fails when any step failed (`--dry-run` supported). It leaves the pins alone (see [Pinned Oh My Zsh](#pinned-oh-my-zsh))
+- **`sysup`** - Bring the machine's software to its newest versions, one step each, all of them but `os` when none is named, since an OS upgrade can call for a reboot: `os` refreshes and upgrades the OS packages with the first of `apt-get`, `dnf`, `yum` or `zypper` the machine has, with `sudo` unless root (not `microdnf`: a machine with nothing else is a container, whose OS packages a Rebuild on a newer image upgrades); `release` is the Tool upgrade of the getRelease Tools (`getRelease upgrade --all`); `skills` runs `gh skill update --all`; `uv` runs `uv tool upgrade --all`. A step whose program is missing is left out with a line saying so, a step that fails does not stop the others, and it ends with a summary line per step, which says how long the step took, or how to run `os` when no step was named, and fails when any step failed (`--dry-run` supported). It leaves the pins alone (see [Pinned Oh My Zsh](#pinned-oh-my-zsh))
 - **`update_git_mirrors_in_subdirs`** - ⚠ Fetch and mirror-push every git repo in the current directory's subdirectories (`--dry-run` supported)
 - **`wd`** - Warp to a directory saved as a warp point (`wd help` lists the commands). It loads Oh My Zsh's wd plugin the first time it runs, which zshrc leaves out of `plugins` because it runs its whole script at every shell start; its completion, `_wd`, loads the plugin's own
 
@@ -132,6 +132,14 @@ newest-first commit hashes.
 newest-first order that `gh pr list` gives. With no open Dependabot pull requests it says
 so and inserts nothing; outside a GitHub repo, or when `gh` is not logged in, it offers
 nothing.
+
+While a Git branch, tag or commit is completed, fzf-tab previews the highlighted one: the recent
+commits of a branch or tag, or the diff of a commit, through delta where it is installed. This
+covers Git's own commands and the functions here that complete one, such as `gciaf`, `ghist`,
+`grias` and `gcfuh --base`. An entry that is neither, such as a file or an option, has an empty
+preview. A list without one has none, such as the subcommands of `git stash` or the remotes of
+`git push`, as has `git -C <path>`. `functions/_git_ref_preview` prints the preview, and
+`fzf/fzf.zsh` sets it.
 
 The `ghist` and `git hist` displays, Oh My Zsh's Git log aliases, and the fzf commit
 picker (`CTRL-G CTRL-H`) already show newest-first history. The stash picker

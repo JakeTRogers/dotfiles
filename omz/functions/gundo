@@ -14,7 +14,7 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: gundo
 Undo the last commit with git reset --soft HEAD~1: the commit is gone, and its changes stay staged.
 

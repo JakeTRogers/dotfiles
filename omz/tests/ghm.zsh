@@ -29,7 +29,12 @@ _ghm_clone() {  # _ghm_clone <dir>: a clone of origin as it is now, with this re
 }
 _ghm_run() {  # _ghm_run <dir> <snippet>: its output, stderr included, then its status
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TMPDIR="$ghm_tmp" \
-    PATH="$ghm_bin:$PATH" TESTCWD="$1" _isolated "{ $2 } 2>&1"'; print -r -- "status $?"'
+    PATH="$ghm_bin:$PATH" TESTCWD="$1" \
+    ${ghm_isolated:-_isolated} "$with_colours { $2 } 2>&1"'; print -r -- "status $?"' | _name_styles
+}
+_ghm_run_in_terminal() {  # the same on a terminal
+  local ghm_isolated=_isolated_terminal
+  _ghm_run "$@"
 }
 
 _fixture_git init -q --bare -b main "$sandbox/up.git"
@@ -37,7 +42,7 @@ _fixture_git init -q -b main "$sandbox/seed"
 _fixture_identity "$sandbox/seed"
 _ghm_version 1.0.0
 local ghm_clone
-for ghm_clone in merge failed pull leak; do _ghm_clone "$sandbox/$ghm_clone"; done
+for ghm_clone in merge failed pull leak merge-{colour,plain,dumb} pull-{colour,plain,dumb}; do _ghm_clone "$sandbox/$ghm_clone"; done
 _ghm_version 1.1.0
 
 expect "ghm passes its arguments on, and ends with the tag reminder below a blank line" \
@@ -55,6 +60,29 @@ expect "ghm leaves no temporary file behind" '' "$(ls -A -- "$ghm_tmp")"
 expect "a plain git pull still prints the reminder itself" \
   "$ghm_reminder"$'\nstatus 0' \
   "$(_ghm_run "$sandbox/pull" 'git pull -q --ff-only origin main')"
+
+# In a terminal the line is green, as omz prints 🏷️ lines, and czt bold. The
+# checks above have the same colour variables and no terminal.
+local ghm_coloured='<green>🏷️ v1.1.0 is not tagged on main yet: run <bold>czt<reset><green> to tag it and push it<reset>'
+expect "ghm colours the reminder in a terminal" \
+  $'gh pr merge -d\n✓ Deleted remote branch\n\n'"$ghm_coloured"$'\nstatus 0' \
+  "$(_ghm_run_in_terminal "$sandbox/merge-colour" ghm)"
+expect "ghm leaves the reminder plain with NO_COLOR" \
+  $'gh pr merge -d\n✓ Deleted remote branch\n\n'"$ghm_reminder"$'\nstatus 0' \
+  "$(NO_COLOR=1 _ghm_run_in_terminal "$sandbox/merge-plain" ghm)"
+expect "ghm leaves the reminder plain in a dumb terminal" \
+  $'gh pr merge -d\n✓ Deleted remote branch\n\n'"$ghm_reminder"$'\nstatus 0' \
+  "$(_ghm_run_in_terminal "$sandbox/merge-dumb" 'TERM=dumb ghm')"
+expect "a plain git pull colours the reminder the same way in a terminal" \
+  "$ghm_coloured"$'\nstatus 0' \
+  "$(_ghm_run_in_terminal "$sandbox/pull-colour" 'git pull -q --ff-only origin main')"
+expect "a plain git pull leaves the reminder plain with NO_COLOR" \
+  "$ghm_reminder"$'\nstatus 0' \
+  "$(NO_COLOR=1 _ghm_run_in_terminal "$sandbox/pull-plain" 'git pull -q --ff-only origin main')"
+expect "a plain git pull leaves the reminder plain in a dumb terminal" \
+  "$ghm_reminder"$'\nstatus 0' \
+  "$(_ghm_run_in_terminal "$sandbox/pull-dumb" 'TERM=dumb git pull -q --ff-only origin main')"
+
 expect "ghm --help after another argument shows its usage and runs no gh" \
   'Usage: ghm [<gh pr merge argument>...]' \
   "${${(f)"$(_ghm_run "$sandbox/merge" 'ghm 42 --help')"}[1]}"

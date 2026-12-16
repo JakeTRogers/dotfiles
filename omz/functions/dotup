@@ -21,10 +21,9 @@
 
 emulate -L zsh
 
-local usage="Usage: dotup [--no-pull] [--no-reload] [<Installer argument>...]"
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
-$usage
+  _print_help <<'EOF'
+Usage: dotup [--no-pull] [--no-reload] [<Installer argument>...]
 Re-run the Installer from any directory: pull the Checkout, run its install.sh with the arguments given, then replace this shell with a new zsh, so the config the Installer wrote is live.
 
 The Checkout is the one ~/.zshrc links into. It is pulled with git pull --ff-only only when it is on its default branch, as origin/HEAD names it, with no changes to tracked files; on any other branch, with a detached HEAD or with local changes, the pull is left out, with a line saying so, and the Installer runs on the Checkout as it is. A pull that fails stops dotup before the Installer runs.

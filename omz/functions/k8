@@ -5,10 +5,9 @@
 emulate -L zsh
 
 if [[ $# -eq 0 || $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: k8 <subcommand> [-n NAMESPACE] [--context CONTEXT]
-Read-only triage queries against a Kubernetes cluster. Everything is formatted
-as a table; nothing here modifies the cluster.
+Read-only triage queries against a Kubernetes cluster. Everything is formatted as a table; nothing here modifies the cluster.
 
 Subcommands:
   bad          Pods that are neither Running nor Succeeded
@@ -22,8 +21,7 @@ Subcommands:
   top mem      Pods by memory usage
 
 Options:
-  -n, --namespace NS    Limit to one namespace. Default: all namespaces.
-                        Ignored by "nodes", which is cluster-scoped.
+  -n, --namespace NS    Limit to one namespace. Default: all namespaces. Ignored by "nodes", which is cluster-scoped.
   --context CONTEXT     kubectl context to use. Default: the current context.
   -h, --help            Show this help
 

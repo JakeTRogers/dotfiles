@@ -6,7 +6,7 @@
 # Every check is a real `git push` from a throwaway repo to a bare one next to
 # it, through a copy of the hook in this Checkout. HOME, gpg's home directory
 # and the keys are made for the run, so no key of yours is touched. Needs git,
-# gpg and ssh-keygen.
+# gpg, ssh-keygen and script, which gives a push a terminal.
 
 set -euo pipefail
 
@@ -78,13 +78,19 @@ rewrite() {
 # short REV prints the short SHA of a commit in ${repo}
 short() { git -C "${repo}" rev-parse --short "${1}"; }
 
-# push [ARG...] pushes from ${repo}. The output goes to ${work}/out, the exit
-# status to ${status}, and ${moved} is empty when no ref of ${remote} changed.
+# push [ARG...] pushes from ${repo}, on a terminal when ${term} holds its type.
+# The output goes to ${work}/out, the exit status to ${status}, and ${moved} is
+# empty when no ref of ${remote} changed.
 push() {
-  local before
+  local before typed run=(git -C "${repo}" -c color.push=never push "$@")
   before="$(git -C "${remote}" for-each-ref)"
+  if [ -n "${term-}" ]; then
+    printf -v typed '%q ' "${run[@]}"
+    run=("$(command -v script)" -qec "${typed}" /dev/null)
+  fi
   status=0
-  PATH="${path_first:+${path_first}:}${work}/tools" git -C "${repo}" push "$@" > "${work}/out" 2>&1 || status=$?
+  PATH="${path_first:+${path_first}:}${work}/tools" TERM="${term:-dumb}" SHELL="${BASH}" \
+    "${run[@]}" > "${work}/out" 2>&1 || status=$?
   moved=yes
   [ "$(git -C "${remote}" for-each-ref)" != "${before}" ] || moved=''
 }
@@ -552,6 +558,44 @@ push origin 'HEAD^{/feat: signed}:refs/heads/subject'
 check_refused 'a commit named by its subject is checked too' "$(short HEAD~1) feat: forgotten"
 
 ###
+# Colour
+###
+red=$'\e[31m' yellow=$'\e[33m' reset=$'\e[0m'
+new_repo
+commit 'feat: forgotten'
+add file "${ours} HEAD"
+commit 'feat: file' -S # both checks refuse this push
+term=xterm-256color push origin main
+check_refused 'in a terminal a refusal is red, and the commits and files it names are yellow' \
+  "${red}🔴 These commits of yours need your signature. Run gresign, then push again:${reset}" \
+  "  ${yellow}$(short HEAD~1) feat: forgotten${reset} (unsigned)" \
+  "${red}🔴 These lines are left over from a conflict:${reset}" \
+  "  ${yellow}file:1${reset} ($(short HEAD) feat: file)" \
+  '  Each commit is checked, so a later one that removes a line does not help:'
+
+# check_plain NAME passes when the last push was refused, with the same lines
+# and no escape sequence
+check_plain() {
+  check_refused "${1}" '🔴 These commits of yours need your signature. Run gresign, then push again:' \
+    "  $(short HEAD~1) feat: forgotten (unsigned)" '🔴 These lines are left over from a conflict:' \
+    "  file:1 ($(short HEAD) feat: file)"
+  if grep -qF $'\e' "${work}/out"; then
+    fail "${1}, but the output has an escape sequence: $(cat -v "${work}/out")"
+  fi
+}
+push origin main
+check_plain 'without a terminal a refusal is plain'
+NO_COLOR=1 term=xterm-256color push origin main
+check_plain 'with NO_COLOR a refusal is plain in a terminal too'
+term=dumb push origin main
+check_plain 'and so it is in a dumb terminal'
+
+bad_signature
+term=xterm-256color push origin main
+check_refused 'a commit with a bad signature is yellow as well' \
+  "  ${yellow}$(short HEAD) feat: tampered${reset} (bad signature)"
+
+###
 # The repo's own pre-push hooks, which pre-commit runs
 ###
 # A stand-in for pre-commit that records its arguments and the refs it reads,
@@ -620,5 +664,52 @@ add file "${ours} HEAD"
 commit 'feat: file' -S
 path_first="${work}/pre-commit" push origin main
 check_refused 'both checks work in a repo with no .pre-commit-config.yaml' "$(short HEAD~1) feat: forgotten" 'file:1'
+
+###
+# The list that omz's repos asks for
+###
+# list_unsigned [REF...] gives the hook the one argument that git never does,
+# with REFs of ${repo} as if each was pushed to a new branch. Its output goes to
+# ${work}/out.
+list_unsigned() {
+  local ref
+  status=0
+  for ref in "$@"; do
+    echo "${ref} $(git -C "${repo}" rev-parse "${ref}") ${ref} 0"
+  done > "${work}/listed"
+  (cd "${repo}" && PATH="${work}/pre-commit:${work}/tools" "${work}/hooks/pre-push" --list-unsigned) \
+    < "${work}/listed" > "${work}/out" 2>&1 || status=$?
+}
+
+# check_listed NAME LINE... passes when the hook printed the LINEs, in any order,
+# and no more, and left the repo's own hooks alone
+check_listed() {
+  local name="${1}" expected=''
+  shift
+  [ "$#" -eq 0 ] || expected="$(printf '%s\n' "$@" | sort)"
+  if [ "${status}" -ne 0 ] || [ "$(sort "${work}/out")" != "${expected}" ]; then
+    fail "${name}: exit status ${status}: $(cat "${work}/out")"
+  elif [ -e "${work}/args" ]; then
+    fail "${name}: the repo's own hooks ran"
+  else
+    pass "${name}"
+  fi
+}
+
+new_hooked_repo
+commit 'feat: forgotten'
+git -C "${repo}" switch -q -c topic
+add file "${ours} HEAD"
+commit 'feat: signed' -S
+commit 'feat: forgotten too'
+list_unsigned main topic
+check_listed '--list-unsigned prints the commits that a push would be refused for, and nothing else' \
+  "  $(short HEAD) feat: forgotten too (unsigned)" "  $(short HEAD~2) feat: forgotten (unsigned)"
+
+list_unsigned HEAD~3
+check_listed 'and nothing when there is none'
+
+list_unsigned
+check_listed 'or when it is given no ref'
 
 finish_checks 'pre-push'

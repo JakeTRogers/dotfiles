@@ -1,0 +1,79 @@
+#######################################
+# _repo_github - read what waits on GitHub in several of its repositories
+#
+# One request asks about all of them, so a few more hardly take longer. The
+# repository on GitHub is the one that origin names or, when origin is
+# elsewhere, the first remote that names one. One that the signed-in user cannot
+# push to gives no reasons, nor does one that GitHub does not know or show.
+#
+# Arguments:
+#   The directory of each repository
+# Outputs:
+#   "<number> <marker> <reason>" for each reason, such as "3 🔵 2 pull requests",
+#   where the number is the repository's place in the arguments. _by_severity
+#   orders and colors a reason without its number. Then "error <why>", when
+#   GitHub did not answer about all of them.
+#######################################
+
+emulate -L zsh
+setopt extended_glob pipe_fail
+
+local dir line query out
+local -a match mbegin mend remotes lines answer
+integer i rc
+
+for dir in "$@"; do
+  (( ++i ))
+  # "<name>\t<url> (fetch)" each. A .git that git does not accept must not lead
+  # to the repository around it.
+  remotes=("${(@f)$(GIT_CEILING_DIRECTORIES=${dir:A:h} git -C "$dir" remote -v 2>/dev/null)}")
+  remotes=("${(@)remotes:#}")
+  for line in "${(@M)remotes:#origin$'\t'*}" "${remotes[@]}"; do
+    # As in https://github.com/<owner>/<name>.git or git@github.com:<owner>/<name>
+    if [[ $line == *$'\t'(#i)([A-Za-z+]##://|)([^/@]##@|)(ssh.|www.|)github.com(:<->|)[:/]/#(#b)([A-Za-z0-9_.-]##)/([A-Za-z0-9_.-]##)/#' (fetch)'* ]]; then
+      query+=" r$i: repository(owner: \"$match[1]\", name: \"${match[2]%.git}\") { ...state }"
+      break
+    fi
+  done
+done
+[[ -n $query ]] || return 0
+
+query="query {$query } fragment state on Repository {
+  viewerPermission isArchived
+  defaultBranchRef { target { ... on Commit { statusCheckRollup { state } } } }
+  pullRequests(states: OPEN) { totalCount }
+  issues(states: OPEN, labels: [\"needs-triage\"]) { totalCount }
+}"
+# gh applies no --jq to an answer that names an error, such as a repository that
+# GitHub does not know, hence jq. Its lines start with "github", so that others
+# are what gh itself says on stderr. GitHub gives up on a query after 10 seconds.
+out=$({
+  CLICOLOR_FORCE=0 timeout -k 1 15 gh api graphql --hostname github.com -f query="$query" | jq -r '
+    (.data // {} | to_entries[] | .key[1:] as $number | .value
+      # Nobody can push to one that is archived
+      | select((.viewerPermission | IN("ADMIN", "MAINTAIN", "WRITE")) and (.isArchived | not))
+      | (select(.defaultBranchRef.target.statusCheckRollup.state | IN("FAILURE", "ERROR")) | "🔴 checks failed"),
+        (.pullRequests.totalCount | select(. > 0) | "🔵 \(.) pull request\(if . == 1 then "" else "s" end)"),
+        (.issues.totalCount | select(. > 0) | "🔵 \(.) to triage")
+      | "github \($number) \(.)"),
+    ([.errors[]? | select(.type != "NOT_FOUND")] as $errors
+      | if $errors != [] then "github error \($errors[0].message)"
+        elif .data then "github answered"
+        else empty end)' 2>/dev/null
+} 2>&1)
+rc=$?
+lines=("${(@f)out}")
+answer=("${(@M)lines:#github *}")
+if (( ${#answer} )); then
+  answer=("${(@)answer:#github answered}")
+elif (( rc == 4 )); then
+  answer=("github error gh is not signed in, run gh auth login")
+elif (( rc == 124 || rc == 137 )); then
+  answer=("github error no answer within 15 seconds")
+else
+  line=${${lines[1]#gh: }:-gh failed with status $rc}
+  [[ $line == *'(HTTP 401)' ]] && line+=', run gh auth login'
+  answer=("github error $line")
+fi
+(( ${#answer} )) && print -rl -- "${(@)answer#github }"
+return 0

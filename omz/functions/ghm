@@ -13,7 +13,7 @@
 emulate -L zsh
 
 if (( ${argv[(Ie)--help]} || ${argv[(Ie)-h]} )); then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'HELP'
+  _print_help <<'EOF'
 Usage: ghm [<gh pr merge argument>...]
 Merge a pull request with gh pr merge -d, which then deletes its branch, local and remote. Without a pull request, it merges the current branch's.
 
@@ -29,13 +29,13 @@ Examples:
     ghm -m
   Squash and merge pull request 42
     ghm -s 42
-HELP
+EOF
   return 0
 fi
 
 _require gh || return 1
 
-local reminder_file
+local reminder_file reminder
 integer rc
 # gh pulls before it deletes the branches, so the post-merge hook writes its
 # reminder to this file for later. With no file, the hook prints it as usual.
@@ -43,7 +43,13 @@ reminder_file=$(mktemp "${TMPDIR:-/tmp}/ghm.XXXXXX")
 {
   CZT_REMINDER_FILE=$reminder_file gh pr merge -d "$@"
   rc=$?
-  [[ -s $reminder_file ]] && print -r -- $'\n'"$(<$reminder_file)"
+  if [[ -s $reminder_file ]]; then
+    reminder=$(<$reminder_file)
+    # As the hook colours it. The reset that ends the bold ends the green too.
+    _use_color &&
+      reminder="$fgGreen${reminder/: run czt /: run ${txBold}czt$txReset$fgGreen }$txReset"
+    print -r -- $'\n'"$reminder"
+  fi
 } always {
   [[ -n $reminder_file ]] && rm -f -- "$reminder_file"
 }

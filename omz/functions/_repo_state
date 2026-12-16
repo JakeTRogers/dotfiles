@@ -1,0 +1,167 @@
+#######################################
+# _repo_state - read what needs attention in one git repository
+#
+# repos prints this as a row and cdr's preview as a list, so both say the same.
+# It reads what the repository holds already: it writes nothing there and
+# contacts no remote, so "behind" and "unpushed" are as of the last fetch.
+#
+# For a repository it covers the linked worktrees too, with their changed files,
+# and every local branch. The commits of HEAD that no remote has are one reason,
+# and those that only other branches or linked worktrees hold are another, which
+# says where they are. For a linked worktree it covers that one alone, with the
+# commits of its HEAD.
+#
+# Arguments:
+#   $1  The top of a working tree, or a bare repository
+# Outputs:
+#   "branch <name>", with (detached HEAD) or (bare) in place of a name, unless
+#   there are no commits. Then a line for each reason, "<marker> <reason>", such
+#   as "🔵 2 unpushed" or "🔵 2 unpushed on <branch>", which _by_severity orders
+#   and colors.
+# Returns:
+#   0 normally, 1 with no output when git cannot read the repository
+#######################################
+
+emulate -L zsh
+
+local dir=$1 hooks=${${(%):-%x}:A:h:h:h}/git/git-template/hooks
+local out line tree branch head oid behind remotes tag where
+local -a git_dirs reasons trees worktrees detached lines refs others names
+integer linked bare listed files own
+
+# Without these, git status refreshes the index, and a partial clone fetches the
+# objects that it lacks and is asked for
+local -x GIT_OPTIONAL_LOCKS=0 GIT_ALLOW_PROTOCOL=none
+# A .git that git does not accept must not lead to the repository around it
+local -x GIT_CEILING_DIRECTORIES=${dir:A:h}
+
+out=$(git -C "$dir" rev-parse --git-dir --git-common-dir 2>/dev/null) || return 1
+git_dirs=("${(@f)out}")
+[[ $git_dirs[1] == "$git_dirs[2]" ]] || linked=1
+
+# The main worktree is listed first, and a bare repository in its place
+out=$(git -C "$dir" worktree list --porcelain 2>/dev/null) || return 1
+for line in "${(@f)out}"; do
+  case $line in
+    'worktree '*)
+      (( ++listed ))
+      tree=${line#worktree }
+      # One whose directory is gone stays listed until git worktree prune
+      (( listed > 1 && ! linked )) && [[ -e $tree/.git ]] && worktrees+=("${tree:A}")
+      ;;
+    'HEAD '*) head=${line#HEAD } ;;
+    detached) (( listed > 1 && ! linked )) && detached+=("$head") ;;
+    bare) (( listed == 1 )) && bare=1 ;;
+  esac
+done
+
+if (( bare && ! linked )); then
+  branch='(bare)'
+else
+  trees=("$dir")
+fi
+for tree in "${trees[@]}" "${worktrees[@]}"; do
+  # Settings that would start a daemon, or leave out what is counted here
+  out=$(git -C "$tree" -c core.fsmonitor=false -c core.quotePath=false status --porcelain=v2 \
+    --branch --ahead-behind --untracked-files=all 2>/dev/null) || return 1
+  lines=("${(@f)out}")
+  if [[ $tree == "$dir" ]]; then
+    for line in "${lines[@]}"; do
+      case $line in
+        '# branch.oid '*)  oid=${line#\# branch.oid } ;;
+        '# branch.head '*) branch=${line#\# branch.head } ;;
+        '# branch.ab '*)   behind=${line##*-} ;;  # +<ahead> -<behind>
+      esac
+    done
+  fi
+  # git lists a linked worktree inside this one as an untracked directory
+  for line in "${worktrees[@]}"; do
+    lines=("${(@)lines:#\? ${line#${tree:A}/}/}")
+  done
+  (( files += ${#${(@)lines:#\# *}} ))
+done
+[[ $oid == '(initial)' ]] && oid=
+
+if [[ -z $oid ]] && [[ -z $(git -C "$dir" rev-list --all --max-count=1 2>/dev/null) ]]; then
+  reasons+=("🔴 no commits")
+  branch=
+fi
+remotes=$(git -C "$dir" remote 2>/dev/null) || return 1
+[[ -n $remotes ]] || reasons+=("🔴 no remote")
+
+(( files )) && reasons+=("⚠️ $files file$( (( files == 1 )) || print -n s)")
+case $branch in
+  ''|'(bare)') ;;
+  '(detached)') branch='(detached HEAD)' ;;
+  *)
+    # git leaves the counts out for an upstream that is gone, too
+    if [[ -z $behind ]]; then
+      reasons+=("⚠️ no upstream")
+    elif (( behind )); then
+      reasons+=("⚠️ $behind behind")
+    fi
+    ;;
+esac
+
+# A bare clone has no remote-tracking branches unless it is set up to, so what
+# its remote has is unknown
+if [[ -n $branch ]] &&
+   { (( ! bare )) || [[ -z $remotes || -n $(git -C "$dir" for-each-ref --count=1 refs/remotes) ]] }; then
+  if [[ -n $oid ]]; then
+    own=$(git -C "$dir" rev-list --count $oid --not --remotes 2>/dev/null) || return 1
+  fi
+  if (( ! linked )); then
+    out=$(git -C "$dir" rev-list --branches $detached --not $oid --remotes 2>/dev/null) || return 1
+    others=("${(@f)out}")
+    others=("${(@)others:#}")
+  fi
+fi
+(( own )) && reasons+=("🔵 $own unpushed")
+if (( own || ${#others} )); then
+  # As if each branch and HEAD was pushed to a branch that the remote lacks
+  (( linked )) || refs=("${(@f)$(git -C "$dir" for-each-ref --format='%(refname) %(objectname) %(refname) 0' refs/heads)}")
+  refs=("${(@)refs:#}")
+  if (( ${#others} )); then
+    # A branch holds one of them when its last commit is one
+    for line in "${refs[@]}"; do
+      (( ${others[(Ie)${${line#* }%% *}]} )) && names+=("${${line%% *}#refs/heads/}")
+    done
+    case ${#names} in
+      0) ;;
+      1) where=" on $names[1]" ;;
+      *)
+        where=" on ${#names} other branches"
+        # A bare repository has none checked out
+        [[ $branch == '(bare)' ]] && where=${where/ other/}
+        ;;
+    esac
+    # A worktree on no branch is named only for commits that no branch has
+    if (( ${#detached} )); then
+      out=$(git -C "$dir" rev-list $detached --not $oid --branches --remotes 2>/dev/null) || return 1
+      lines=("${(@f)out}")
+      case ${#${(@)detached:*lines}} in
+        0) ;;
+        1) where+="${where:+ and} in a worktree" ;;
+        *) where+="${where:+ and} in ${#${(@)detached:*lines}} worktrees" ;;
+      esac
+    fi
+    reasons+=("🔵 ${#others} unpushed$where")
+  fi
+  for head in $oid $detached; do
+    refs+=("HEAD $head HEAD 0")
+  done
+  out=$(cd -q -- "$dir" && print -rl -- "${refs[@]}" | "$hooks/pre-push" --list-unsigned 2>/dev/null) || return 1
+  lines=("${(@f)out}")
+  lines=("${(@)lines:#}")
+  (( ${#lines} )) && reasons+=("🔵 ${#lines} unsigned")
+fi
+(( ${#worktrees} )) && reasons+=("🔵 ${#worktrees} worktree$( (( ${#worktrees} == 1 )) || print -n s)")
+
+if (( ! linked )); then
+  tag=$(cd -q -- "$dir" && "$hooks/post-merge" --missing-tag 2>/dev/null)
+  [[ -n $tag ]] && reasons+=("🏷️ $tag not tagged")
+fi
+
+[[ -n $branch ]] && print -r -- "branch $branch"
+(( ${#reasons} )) && print -rl -- "${reasons[@]}"
+return 0

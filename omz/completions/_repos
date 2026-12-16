@@ -1,0 +1,11 @@
+#compdef repos
+
+# Completion for "repos" - show which repositories under ~/gitrepos need
+# attention.
+_repos() {
+  _arguments -s -S \
+    '(- *)'{-h,--help}'[Show help]' \
+    '(-g --github)'{-g,--github}'[Add what waits on GitHub]'
+}
+
+_repos "$@"

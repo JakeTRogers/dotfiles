@@ -97,8 +97,36 @@ else
   mkdir -p "${zsh_custom}/completions"
 fi
 
-# link every completion, in one ln
-ln -sf -t "${zsh_custom}/completions" "${DOTFILES_LOCATION}/omz/completions"/*
+# link every completion that is not linked yet, in one ln. A link that is there
+# is left alone, so that the directory's date is when its links last changed.
+unlinked=()
+for completion in "${DOTFILES_LOCATION}/omz/completions"/*; do
+  if [[ ! "${zsh_custom}/completions/${completion:t}" -ef "${completion}" ]]; then
+    unlinked+=("${completion}")
+  fi
+done
+if (( ${#unlinked} )); then
+  ln -sf -t "${zsh_custom}/completions" "${unlinked[@]}"
+fi
+
+# delete zsh's dump of the completions when a completion or a link to one is
+# newer, or either directory, whose date says when a file last came or went.
+# compinit reads only the dump while the number of files it would read, the zsh
+# version and Oh My Zsh's commit stay the same, so it would miss a completion
+# that took another's place or has a new #compdef line. Oh My Zsh keeps the dump
+# in its own cache directory or, when it cannot write there, in the user's, as
+# .zcompdump-<host>-<zsh version>, with a compiled copy in .zwc. The next shell
+# writes a new one.
+dumps_deleted=false
+for dump in "${HOME}/.oh-my-zsh/cache"/.zcompdump-*(N.) "${XDG_CACHE_HOME:-${HOME}/.cache}/oh-my-zsh"/.zcompdump-*(N.); do
+  if [[ -n "$(find "${DOTFILES_LOCATION}/omz/completions" "${zsh_custom}/completions" -newer "${dump}" -print -quit)" ]]; then
+    rm -f -- "${dump}"
+    dumps_deleted=true
+  fi
+done
+if [[ "${dumps_deleted}" == true ]]; then
+  echo "🟢 deleted zsh's cache of the completions, which changed: the next shell makes a new one"
+fi
 
 # link the omz scripts into ~/bin
 # remove this repo's dead symlinks from the custom scripts directory or create it if it doesn't exist

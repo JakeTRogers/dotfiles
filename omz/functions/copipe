@@ -8,7 +8,7 @@ emulate -L zsh
 # they are declared local first.
 local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: copipe [OPTIONS] [--preset PRESET] [--prompt TEXT]
 Pipe terminal input to GitHub Copilot for analysis.
 

@@ -38,3 +38,123 @@ expect "the CTRL-R preview prints the command of an entry listed without perl" \
   'git status --short' "$(_fzf_history_preview '  141* git status --short' zsh -f)"
 expect "the CTRL-R preview leaves the backslashes in a command as they are" \
   "printf 'a\\nb' | tr a-z A-Z" "$(_fzf_history_preview $'141\tprintf \'a\\nb\' | tr a-z A-Z' zsh -f)"
+
+# Every picker gets the Tokyo Night colors from FZF_DEFAULT_OPTS, but fzf-tab
+# does not read it, so Tab completion gets them from its fzf-flags style. A
+# style set for one command replaces the general one, so the commit completions,
+# which must also keep their newest-first order while filtering, need both.
+# _fzf_tab_style prints the values fzf-tab would read from one of its styles,
+# one per line, for a completion context, the command line before the word that
+# is completed, and the entries in its list, each as fzf-tab records it: the
+# text, \2, then NUL-separated keys and values, where only a file has a realdir.
+_fzf_tab_style() {  # _fzf_tab_style <style> <context> <command line> [entry...]
+  PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"
+    style=$2 context=$3 words=(${(z)4} "") CURRENT=$#words _ftb_compcap=("${(@Q)@[5,-1]}")
+    () { emulate -L zsh -o extended_glob; zstyle -a ":fzf-tab:$context" $style values }
+    print -rl -- $values' zsh "$repo/fzf/fzf.zsh" "$1" "$2" "$3" "${(@qqqq)@[4,-1]}" 2>&1
+}
+_fzf_tab_flags() { _fzf_tab_style fzf-flags "$@" }
+local fzf_ref=$'main\2<\0>\0word\0main' fzf_file=$'a.py\2<\0>\0realdir\0\0word\0a.py' fzf_option=$'--all\2<\0>\0word\0--all'
+local fzf_colors fzf_context
+fzf_opts="$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" \
+  zsh -f -c 'source "$1"; print -r -- "$FZF_DEFAULT_OPTS"' zsh "$repo/fzf/fzf.zsh" 2>&1)"
+fzf_words=(${(z)fzf_opts})
+fzf_colors=${fzf_words[(r)--color=*]}
+expect "every picker gets the night variant's colors" 'bg+:#283457 bg:#16161e fg:#c0caf5' \
+  "${(j: :)${(@M)${(@s:,:)fzf_colors#--color=}:#(bg|bg+|fg):*}}"
+for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:argument-1' 'complete:git-switch:argument-1'; do
+  expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
+    "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"
+done
+for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
+  expect "${fzf_context%:*} keeps its order while filtering" '--no-sort' \
+    "$(_fzf_tab_flags "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref" | grep -xe '--no-sort')"
+done
+
+# The lists that can hold a Git ref preview it, git's own commands and the omz
+# functions alike. git is completed by zsh's completer or by the one that comes
+# with git, which names no subcommand in its context.
+_fzf_tab_preview() {  # _fzf_tab_preview <context> <command line> [entry...]: yes or no
+  _fzf_tab_flags "$@" | grep -q '^--preview=' && print yes || print no
+}
+for fzf_context in 'git-switch:argument-1|git switch' 'git-rebase:options-argument-1|git rebase' \
+  'git-commit:option--fixup-1|git commit --fixup=' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
+  'gcif:argument-1|gcif' 'ghist:|ghist' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
+  'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
+  expect "completing a ref previews it: ${fzf_context#*|}" 'yes' \
+    "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
+done
+for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'kill:argument-rest|kill' 'gcfuh:argument-rest|gcfuh'; do
+  expect "completing anything else previews nothing: ${fzf_context#*|}" 'no' \
+    "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
+done
+for fzf_context in git-add:argument-rest git:argument-rest; do
+  expect "a list of files and options alone gets no preview ($fzf_context)" 'no' \
+    "$(_fzf_tab_preview "complete:$fzf_context" 'git add ' "$fzf_file" "$fzf_option")"
+done
+expect "completing in another repository (git -C) gets no preview" 'no' \
+  "$(_fzf_tab_preview complete:git-switch:argument-1 'git -C ../other switch ' "$fzf_ref")"
+
+# fzf-tab sizes a picker for its list alone, which leaves the preview beside it
+# a few columns in a tmux popup and cuts the entries short. A list with a
+# preview gets at least 20 rows, and a popup of at least 120 columns by 24 rows.
+_fzf_tab_size() {  # _fzf_tab_size <context> <command line> [entry...]: least rows, then a popup's columns and rows; - if unset
+  local rows popup
+  rows="$(_fzf_tab_style fzf-min-height "$@")"
+  popup="$(_fzf_tab_style popup-min-size "$@")"
+  print -r -- "${rows:--} ${${popup:--}//$'\n'/ }"
+}
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
+  'gcif:argument-1|gcif' 'ghist:|ghist' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
+  'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
+  expect "a list with a preview has room for it: ${fzf_context#*|} (${fzf_context%%:*})" '20 120 24' \
+    "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
+done
+for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh' 'git-switch:argument-1|git -C ../other switch'; do
+  expect "a list without a preview keeps its size: ${fzf_context#*|}" '- -' \
+    "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
+done
+for fzf_context in git-add:argument-rest git:argument-rest; do
+  expect "a list of files and options alone keeps its size ($fzf_context)" '- -' \
+    "$(_fzf_tab_size "complete:$fzf_context" 'git add ' "$fzf_file" "$fzf_option")"
+done
+
+# Subcommands, remotes, hosts and settings look like refs in the list, and the
+# same commands complete refs further on
+local fzf_name=$'origin\2<\0>\0word\0origin'
+for fzf_context in 'git stash' 'git bisect' 'git worktree' 'git worktree remove' 'git remote' 'git remote remove' \
+  'git fetch' 'git fetch --prune' 'git pull' 'git push' 'git push -u' 'git clone' 'git config' 'git config --get' \
+  'git help' 'git submodule update'; do
+  expect "a list that holds no ref gets no preview, and keeps its size: $fzf_context" 'no no - -' \
+    "$(_fzf_tab_preview complete:git:argument-rest "$fzf_context " "$fzf_name") $(
+      _fzf_tab_preview "complete:git-${${(z)fzf_context}[2]}:argument-1" "$fzf_context " "$fzf_name") $(
+      _fzf_tab_size complete:git:argument-rest "$fzf_context " "$fzf_name")"
+done
+for fzf_context in 'git stash drop' 'git bisect start' 'git worktree add -b topic ../topic' \
+  'git remote set-branches origin' 'git fetch origin' 'git push -u origin' 'git push origin --delete'; do
+  expect "completing a ref further on previews it: $fzf_context" 'yes' \
+    "$(_fzf_tab_preview complete:git:argument-rest "$fzf_context " "$fzf_ref")"
+done
+
+# The preview as fzf runs it: {2}, the entry's text between the NULs that
+# fzf-tab puts around it, is all that fzf fills in, in single quotes.
+local fzf_repo="$sandbox/ref-repo" fzf_ref_preview
+_root_repo "$fzf_repo" 1
+ln -s "$functions_dir" "$fzf_custom/functions"
+fzf_ref_preview="$(_fzf_tab_flags complete:git-switch:argument-1 'git switch ' "$fzf_ref" | sed -n 's/^--preview=//p')"
+expect "the preview takes nothing but the entry's text from fzf" '{2}' \
+  "$(print -r -- "$fzf_ref_preview" | grep -oE '\{[^}]*\}' | sort -u)"
+local fzf_branch
+for fzf_branch in 'feat/a&b' 'x$(id>ran)' "x';id>ran;'"; do
+  _fixture_git -C "$fzf_repo" branch "$fzf_branch"
+  expect "the preview shows the commits of the branch $fzf_branch" '1' \
+    "$(cd -- "$fzf_repo" && GIT_CONFIG_GLOBAL=/dev/null zsh -f -c "${fzf_ref_preview//\{2\}/${(qq)fzf_branch}}" 2>&1 | grep -c ' R1$')"
+done
+expect "the preview is in color as fzf runs it, and without it with NO_COLOR" 'yes no' \
+  "$(cd -- "$fzf_repo" && export GIT_CONFIG_GLOBAL=/dev/null
+     for NO_COLOR in '' 1; do
+       export NO_COLOR
+       zsh -f -c "${fzf_ref_preview//\{2\}/HEAD}" 2>&1 | grep -q $'\e' && print -n 'yes ' || print -n no
+     done)"
+expect "no branch's name was run by the preview" 'no' "$([[ -e "$fzf_repo/ran" ]] && print yes || print no)"

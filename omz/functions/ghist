@@ -15,24 +15,17 @@ emulate -L zsh
 local MATCH MBEGIN MEND
 local -a match mbegin mend
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: ghist [-N | COMMIT]
-Show git history since the freshly fetched Branch base, or recent history and
-merge status once nothing is pending.
+Show git history since the freshly fetched Branch base, or recent history and merge status once nothing is pending.
 
 Arguments:
   -N        Number of commits to show (e.g., -5, -10)
   COMMIT    Commit hash or ref to start from (e.g., HEAD~3, abc1234)
 
-With no argument, fetches the base branch (main/master/develop/development/
-production) from origin, then shows the commits on HEAD that have not landed on
-it. Commits already upstream under another hash, as after a rebase merge, are
-left out and counted. The fetch never prompts and gives up after 5 seconds;
-when it fails, the cached refs are used and the notice says how old they are.
+With no argument, fetches the base branch (main/master/develop/development/production) from origin, then shows the commits on HEAD that have not landed on it. Commits already upstream under another hash, as after a rebase merge, are left out and counted. The fetch never prompts and gives up after 5 seconds; when it fails, the cached refs are used and the notice says how old they are.
 
-When nothing is left to land, shows a graph of the last 10 commits across HEAD
-and the base, followed by a notice: up to date, behind by N, merged, or
-squash- or rebase-merged.
+When nothing is left to land, shows a graph of the last 10 commits across HEAD and the base, followed by a notice: up to date, behind by N, merged, or squash- or rebase-merged.
 
 -N and COMMIT never fetch.
 

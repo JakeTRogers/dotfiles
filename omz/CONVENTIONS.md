@@ -45,12 +45,10 @@ affect.
 - **Answer `-h` and `--help` before acting.** Every function whose name does not start with
   `_` checks for them before it does anything else, prints its help with the usage line
   first, and returns 0. One that ignored them ran anyway: `czbnt --help` deleted the tags on
-  `HEAD`, and `gundo --help` undid a commit. Fold the help with
-  `fold -w "$(tput cols 2>/dev/null || print 80)" -s`: under cron, with no `TERM` and no
-  terminal, `tput cols` fails and zsh's `COLUMNS` is 0, and a fold to either prints nothing.
-  The passthroughs `gciaf`, `gcif`, `gdu`, `gdus` and `rgd`, which hand `--help` to the
-  program they wrap, and the `wd` stub, whose help is the plugin's own (`wd help`), are
-  exempt; keep that list in step with the lint's.
+  `HEAD`, and `gundo --help` undid a commit. The passthroughs `gciaf`, `gcif`, `gdu`, `gdus`
+  and `rgd`, which hand `--help` to the program they wrap, and the `wd` stub, whose help is
+  the plugin's own (`wd help`), are exempt; keep that list in step with the lint's.
+- **Print the help with `_print_help`**, as [Help](#help) says. The same functions are exempt.
 - **`local MATCH MBEGIN MEND` before any `[[ =~ ]]`.** The match variables are written into
   the enclosing scope; declaring them local is the only way to contain them.
 - **Strip the empty element after `${(@f)$(...)}`.** Splitting empty output yields an array
@@ -59,6 +57,45 @@ affect.
 - **Split what `_push_target` prints on the space, with `(s: :)`.** Git allows `&`, `;`, `|`
   and quotes in a branch name, and `(z)` splits there as the shell would: `feat/a&b` came
   back as `feat/a`, and `gpushstack` pushed it over that branch.
+
+### Help
+
+A function prints its help with `_print_help`, from a quoted heredoc:
+
+```zsh
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: name [--dry-run] <file>
+What the function does.
+
+Arguments:
+  file  The file to read
+
+Options:
+  -n, --dry-run  Print what would change, write nothing
+  -h, --help     Show this help
+
+Examples:
+  See what would change in a file
+    name --dry-run notes.txt
+EOF
+  return 0
+fi
+```
+
+- **`_print_help` wraps the help** to the terminal, or to 80 columns without one, as under cron.
+  A wrapped line continues under the start of its text, so write a paragraph, or the text of an
+  entry, as one long line. No other function wraps its own help.
+- **The layout sets the style**, where `_use_color` allows color, so a help text holds no escape
+  sequences:
+  - the usage line, and lines indented directly under it
+  - a heading: a line that ends in a colon, directly above lines that are indented deeper
+  - an entry: an indented name, two or more spaces, then its text
+  - an example command, under `Examples:`. Put its description on the line above it, indented
+    less, or after it, behind two or more spaces
+- **The heredoc starts with exactly `_print_help <<'EOF'`** and holds fixed text. The preview of
+  `cheat`'s picker reads it out of the source, so that it never runs the function. The `fp`
+  helpers keep their help in `_fp_command_help`.
 
 ### Status lines
 
@@ -79,11 +116,20 @@ usage line stands in for a 🔴 line; which marker fits a message is left to rev
 
 📦, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
 installed (`install_it`, `install_kubectl`), 🤖 for `ccm`'s call to Copilot, 🗑️ for a tag
-deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`). Bare ⚠,
-without the variation selector that makes ⚠️, is not a status marker: it flags a sharp edge
-at the start of a docstring summary, an alias comment or a cheatsheet entry, which `cheat`
-highlights, and in the help that explains that edge.
+deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`) or missing
+(`repos`). Bare ⚠, without the variation selector that makes ⚠️, is not a status marker: it
+flags a sharp edge at the start of a docstring summary, an alias comment or a cheatsheet
+entry, which `cheat` highlights, and in the help that explains that edge.
 
+`repos` starts each row of its table, and the preview of `cdr` each reason, with the marker of
+what a repository needs: 🔴, ⚠️, 🔵 or 🏷️, from most to least severe, or ✅ for nothing. Those
+report no action of the function, so they are not status lines: a 🔴 one goes to stdout with
+the rest, and names no function. `_by_severity` holds their order and colours.
+
+- **`pprint` prints the color only where `_use_color` allows it**: in a terminal that shows
+  color, and without `NO_COLOR`. So give it the color and do not test for this yourself, and
+  expect plain text from `$(pprint ...)`. A function that prints color without `pprint` asks
+  `_use_color` first, as `repos` does for its table.
 - **A 🔴 line goes to stderr and starts with the function's name**, as
   `🔴 <function>: <text>` or `🔴 <function> <subcommand>: <text>`. Functions call one
   another, as `czbnt` calls `git_delete_head_semver_tags`, and the name says which one
@@ -96,8 +142,8 @@ highlights, and in the help that explains that edge.
   followed by `pprint "Run '<function> --help' for usage." "$fgYellow" >&2`. The usage line
   belongs to the help: printed on its own, it does not say what was wrong.
 - **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
-  says, rather than with a 🔴 line of the function's own. `cdr`, which takes either `fd` or
-  `fdfind`, is the exception.
+  says, rather than with a 🔴 line of the function's own. `_repo_dirs`, which lists the
+  repositories for `cdr` and `repos` and takes either `fd` or `fdfind`, is the exception.
 
 ## Completions
 

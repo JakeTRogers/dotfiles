@@ -1,0 +1,64 @@
+#######################################
+# _git_ref_preview - Preview the Git ref named by an entry of a completion list
+#
+# fzf-tab's picker runs this, as the styles in fzf/fzf.zsh tell it to, in a
+# shell of its own that has no other omz function than _use_color. fzf draws the
+# output itself, so it is in color although stdout is no terminal, unless
+# NO_COLOR is set.
+#
+# Arguments:
+#   $1  The entry as the list shows it: a name, or "name  -- description". The
+#       name may be quoted with backslashes, or the end of a range (main..name)
+# Outputs:
+#   For a branch or tag, its recent commits. For any other commit, its diff,
+#   through delta where it is installed and color is on, and as Git prints it
+#   otherwise. For anything else, such as an option or a file, nothing.
+#######################################
+emulate -L zsh
+setopt local_options extended_glob
+
+# More than one word without a description is a file name with spaces in it
+[[ $1 == [^[:space:]]##[[:space:]]#(|--[[:space:]]*) ]] || return 0
+local name=${1%%[[:space:]]*}
+name=${name##*..}
+# No ref's name holds a backslash, so one is zsh's quoting
+[[ $name == *\\* ]] && name=${(Q)name}
+# An option, or a name that git would read as a pattern below
+[[ $name == (|-*|*[*?\[\\]*) ]] && return 0
+
+# One call finds the refs of every kind. A pattern also matches the refs below
+# its name, as refs/remotes/origin does, so look for the whole name in them.
+# The last one finds the branch that git switch would start from a remote's.
+local ref
+local -a refs
+refs=(${(f)"$(git for-each-ref --format='%(refname)' "refs/heads/$name" "refs/tags/$name" \
+  "refs/remotes/$name" "refs/remotes/*/$name" 2>/dev/null)"})
+ref=${refs[(r)refs/(heads|tags|remotes)/${(b)name}]}
+
+local commit
+if [[ -z $ref ]]; then
+  # A remote's name also stands for its default branch, but is listed as a remote
+  [[ -n ${refs[(r)refs/remotes/${(b)name}/*]} ]] && return 0
+  commit=$(git rev-parse --verify --quiet "$name^{commit}" 2>/dev/null) ||
+    ref=${refs[(r)refs/remotes/*/${(b)name}]}
+fi
+
+local when=never
+_use_color --color && when=always
+if [[ -n $ref ]]; then
+  git log --graph --date=short --color=$when --max-count=100 \
+    --pretty='tformat:%C(auto)%cd %h%d %s' "$ref" -- 2>/dev/null
+elif [[ -n $commit ]]; then
+  # One line names the commit, so that its diff shows in a low pane too. -m
+  # with the first parent shows what a merge brought in, not only its conflicts.
+  local -a show=(git show -m --first-parent --color=$when --pretty='tformat:%C(auto)%h%d %s' "$commit" --)
+  # fzf in a tmux popup has the PATH of the tmux server, which can lack the
+  # directory that getRelease installs delta in
+  local delta=${commands[delta]:-$HOME/.local/bin/delta}
+  if [[ $when == always && -x $delta ]]; then
+    "${show[@]}" 2>/dev/null | "$delta" --paging=never --width="${FZF_PREVIEW_COLUMNS:-80}"
+  else
+    "${show[@]}" 2>/dev/null
+  fi
+fi
+return 0

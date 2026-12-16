@@ -1,5 +1,5 @@
 #######################################
-# cdr - Change directory to a git repository
+# cdr - Change directory to a git repository, with a preview of its state
 # Arguments:
 #   -h, --help  Show help
 # Outputs:
@@ -11,9 +11,11 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: cdr
 Pick a git repository under ~/gitrepos with fzf, linked worktrees included, and cd into it. It needs fd, which Debian and Ubuntu name fdfind.
+
+The preview shows the highlighted repository's state, as repos does, and its latest commits. A linked worktree is shown by itself.
 
 Options:
   -h, --help  Show this help
@@ -21,19 +23,12 @@ EOF
   return 0
 fi
 
-local repo fd_cmd
-# debian/ubuntu package fd as fdfind
-fd_cmd=$(command -v fd || command -v fdfind) || {
-  pprint "🔴 cdr: fd is required, but not found." "$fgRed" >&2
-  return 1
-}
-repo=$(
-  # A linked worktree's .git is a *file* pointing at the main repo, so matching
-  # directories alone would hide every worktree. Match both.
-  "$fd_cmd" --unrestricted --type d --type f --glob '.git' "$HOME/gitrepos" 2>/dev/null |
-    sed 's#/.git/\?$##' |
-    fzf --prompt='repo> '
-) || return 1
+_repo_dirs --check || return 1
+
+local repo functions_dir=${${(%):-%x}:A:h} preview
+# fzf runs the preview in a shell of its own, which has none of these functions
+preview="zsh -fc 'fpath=(\"\$1\" \$fpath); autoload -Uz \"\$1\"/*(:t); _repo_preview \"\$2\"' zsh ${(qq)functions_dir} {}"
+repo=$(_repo_dirs | fzf --prompt='repo> ' --preview-window='down,60%' --preview="$preview") || return 1
 [[ -n "$repo" ]] || return 1
 
 cd -- "$repo"

@@ -15,7 +15,7 @@
 emulate -L zsh
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: dutop [<directory>]
 Show the 50 largest files and directories directly in a directory, the current one by default, in MB, largest first. The first line is usually the directory's own total.
 

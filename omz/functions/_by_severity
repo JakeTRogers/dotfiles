@@ -1,0 +1,31 @@
+#######################################
+# _by_severity - order lines by their status marker, most severe first
+#
+# Lines with the same marker keep their order.
+#
+# Usage:
+#   local -a reply
+#   _by_severity --color "${reasons[@]}"
+#
+# Arguments:
+#   --color  Print the text of each line in the color of its marker
+#   The lines, "<marker> <text>" each, where the marker is 🔴, ⚠️, 🔵 or 🏷️
+# Outputs:
+#   Sets reply, an array that the caller declares, to the lines in order
+#######################################
+
+emulate -L zsh
+
+local marker line
+local -A color
+if [[ $1 == --color ]]; then
+  color=(🔴 "$fgRed" ⚠️ "$fgYellow" 🔵 "$fgBlue" 🏷️ "$fgMagenta")
+  shift
+fi
+
+reply=()
+for marker in 🔴 ⚠️ 🔵 🏷️; do
+  for line in "${(@M)argv:#$marker *}"; do
+    reply+=("$marker ${color[$marker]}${line#* }${color[$marker]:+$txReset}")
+  done
+done

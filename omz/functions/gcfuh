@@ -48,16 +48,14 @@ while [[ $# -gt 0 ]]; do
 done
 
 if (( show_help )); then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+  _print_help <<'EOF'
 Usage: gcfuh [-a] [-b REF] [FILE...]
 Interactive git commit --fixup helper using fzf.
 
 Modes:
   No arguments    Select a target commit first, then pick files to include.
-  With files      For each file, select which in-scope commit to fixup.
-                  Files sharing the same target are grouped into one fixup.
-  -a, --auto      Assign every changed file (or each FILE given) to a commit
-                  without prompting, then confirm the whole plan once.
+  With files      For each file, select which in-scope commit to fixup. Files sharing the same target are grouped into one fixup.
+  -a, --auto      Assign every changed file (or each FILE given) to a commit without prompting, then confirm the whole plan once.
 
 Options:
   -a, --auto      Automatic assignment, see "Auto mode" below
@@ -67,23 +65,18 @@ Options:
 This function helps you organize uncommitted changes into fixup commits for previous commits in scope.
 
 Scope (only commits after the Rewrite boundary can be fixup targets):
-  - On a feature branch: the Rewrite boundary is the Branch base, where it
-    left the default branch
-  - On the default branch: the Rewrite boundary is the newest tag reachable
-    from HEAD; before the first tag there is none, and the whole history (root
-    commit included) is in scope
+  - On a feature branch: the Rewrite boundary is the Branch base, where it left the default branch
+  - On the default branch: the Rewrite boundary is the newest tag reachable from HEAD; before the first tag there is none, and the whole history (root commit included) is in scope
   - With --base REF: the Rewrite boundary is REF
 
 Without arguments it provides a two-stage interactive selection:
   1. Select a target commit to fixup
-  2. Select files to include in the fixup (grouped by the commit that last
-     touched their changed lines, via git blame)
+  2. Select files to include in the fixup (grouped by the commit that last touched their changed lines, via git blame)
 
 With file arguments it provides per-file commit selection:
   - Each file is matched to the in-scope commits that touched it
   - If only one commit touched the file, it is auto-selected
-  - Otherwise the commit that last touched the changed lines (determined by
-    git blame) is suggested as the default (top) entry in the picker
+  - Otherwise the commit that last touched the changed lines (determined by git blame) is suggested as the default (top) entry in the picker
   - Files with no in-scope history can be assigned to any in-scope commit
   - Files are grouped by selected target and one fixup commit is created per target
 

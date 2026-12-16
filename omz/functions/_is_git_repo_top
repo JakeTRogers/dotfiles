@@ -3,10 +3,10 @@
 #
 # `git rev-parse --git-dir` also succeeds in every directory inside a
 # repository, so on its own it takes a repository's subdirectories for
-# repositories. update_git_mirrors_in_subdirs and git_pr_check walk the
-# subdirectories of a directory and must accept only the repositories
-# themselves: the top of a working tree, which covers a linked worktree and a
-# submodule, or a bare repository.
+# repositories. update_git_mirrors_in_subdirs walks the subdirectories of a
+# directory and must accept only the repositories themselves: the top of a
+# working tree, which covers a linked worktree and a submodule, or a bare
+# repository.
 #
 # Usage:
 #   _is_git_repo_top "$dir" || continue

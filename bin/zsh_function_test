@@ -168,14 +168,20 @@ for fn in "${targets[@]}"; do
     fail "${name} does not answer -h and --help before it acts"
 done
 
-# fold -w "$(tput cols)" prints nothing without TERM, as under cron: tput
-# fails and fold rejects the empty width. ${COLUMNS:-...} is no better, since
-# zsh sets COLUMNS to 0 where there is no terminal. Fall back to 80 columns.
+# _print_help prints every function's help. It wraps it, also without a terminal
+# and TERM, as under cron, where each function's own fold to the width that tput
+# gave printed nothing. A function gives it a quoted heredoc, which the preview
+# of cheat's picker reads the help from, and the fp helpers have theirs in
+# _fp_command_help.
 for fn in "${targets[@]}"; do
-  grep -n 'fold -w' -- "$fn" 2>/dev/null | grep -vF 'fold -w "$(tput cols 2>/dev/null || print 80)"' |
-    while IFS=: read -r line_no _; do
-      fail "${fn:t}:${line_no} folds to a width with no fallback, which prints nothing without TERM: use fold -w \"\$(tput cols 2>/dev/null || print 80)\""
-    done
+  name="${fn:t}"
+  if [[ $name != _* ]] && (( ! ${own_help_exempt[(Ie)$name]} )); then
+    grep -qE "^[[:space:]]*(_print_help <<'EOF'|_fp_command_help [[:alnum:]_]+)\$" -- "$fn" ||
+      fail "${name} prints its help without _print_help <<'EOF', which wraps it and which cheat's preview reads it from"
+  fi
+  grep -nE '^[[:space:]]*([^#[:space:]].*[^[:alnum:]_-])?(fold|fmt)[[:space:]]+[-<]' -- "$fn" 2>/dev/null | while IFS=: read -r line_no _; do
+    fail "${name}:${line_no} wraps its own text: only _print_help does, for the help of every function"
+  done
 done
 
 # Status lines, as omz/CONVENTIONS.md sets them out under Status lines: a

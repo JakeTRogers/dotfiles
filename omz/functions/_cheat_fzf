@@ -4,7 +4,9 @@
 # Reads cheatsheet TSV rows on stdin and runs them through fzf. The preview
 # pane cannot call back into autoloaded functions, because fzf spawns it in a
 # fresh shell where FPATH is not exported, so the dataset and a small POSIX
-# preview script are written to temp files and referenced by path.
+# preview script are written to temp files and referenced by path. The script
+# reads a function's help out of its source rather than running the function,
+# and prints it with _print_help, which it loads by path with what that needs.
 #
 # Selecting a function or alias prints its name on stdout, for the caller to
 # insert on the command line. Key bindings print nothing; you press them.
@@ -91,29 +93,25 @@ case $src in
     ' "$f")
     [ -n "$body" ] && printf '%s\n\n' "$body"
 
-    # Three help idioms are in use across functions/. Take the first that
-    # yields anything, and fall back to the source itself.
-    help=$(sed -n "/<<'EOF'/,/^EOF\$/p" "$f" | sed '1d;$d')
-
-    if [ -z "$help" ]; then
-      case $n in
-        fp?*)
-          help=$(awk -v n="$n" '
-            $0 == "  " n ")" { p = 1; next }
-            p && $0 == "    ;;" { exit }
-            p { print }
-          ' "$fdir/_fp_command_help" 2>/dev/null |
-            sed -e '/printf/d' \
-                -e 's/[[:space:]]*\\$//' \
-                -e "s/^[[:space:]]*'//" \
-                -e "s/'[[:space:]]*\$//")
-          ;;
-      esac
-    fi
+    # The help is the heredoc that the function gives _print_help. The fp
+    # helpers have theirs in _fp_command_help, each in the arm of its name.
+    # Without any, as for a function that wraps a program, show the source.
+    help_file=$f arm=
+    case $n in
+      fp?*) help_file="$fdir/_fp_command_help" arm="  $n)" ;;
+    esac
+    help=$(awk -v arm="$arm" '
+      arm != "" { if ($0 == arm) arm = ""; next }
+      /^ *_print_help <<.EOF.$/ { p = 1; next }
+      p && /^EOF$/ { exit }
+      p { print }
+    ' "$help_file" 2>/dev/null)
 
     if [ -n "$help" ]; then
       rule "$n --help"
-      printf '%s\n' "$help"
+      # zsh can take the terminal's width over a COLUMNS that it is started with
+      printf '%s\n' "$help" | zsh -fc 'COLUMNS=$2 fpath=("$1" $fpath)
+        autoload -Uz _print_help _use_color; _print_help --color' zsh "$fdir" "${FZF_PREVIEW_COLUMNS:-80}"
     else
       rule "source"
       sed -n '/^#######/,$p' "$f" | sed '1,/^#######/d' | head -n 60 | highlight
@@ -213,7 +211,7 @@ selected="$(
       --prompt='cheat> ' \
       --border-label=' shortcuts ' \
       --border-label-pos=2 \
-      --color='header:italic,label:blue' \
+      --color='header:italic' \
       --header="enter insert  ·  ${copy_hint}alt-a omz aliases"$'\nshift-↑↓ scroll preview  ·  ctrl-/ resize preview  ·  esc cancel' \
       --preview="${(qq)preview_script} ${(qq)data_file} ${(qq)functions_dir} ${(qq)aliases_file} {1}" \
       --preview-window='bottom,35%,border-top,wrap' \

@@ -1,0 +1,188 @@
+#######################################
+# repos - Show which git repositories under ~/gitrepos need attention, and why
+# Arguments:
+#   -g, --github  Add what waits on GitHub
+#   -h, --help    Show help
+# Outputs:
+#   A row for each repository with a reason, "<marker> <path> <branch>
+#   <reasons>", most severe first, then a line that counts the others
+# Returns:
+#   0 normally, 1 if fd, or a program that --github needs, is not installed, for
+#   an unknown argument, or when GitHub did not answer about every repository
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: repos [--github]
+Show the state of every git repository under ~/gitrepos: a row for each one that needs attention, with every reason why, and a line that counts the rest. The most severe come first.
+
+It changes nothing and never fetches, so what a remote has is as of the last fetch. It needs fd, which Debian and Ubuntu name fdfind. To go to a repository, use cdr, which shows the same state in its preview.
+
+A linked worktree counts under its repository: its changed files and its commits are in that row, and it has no row of its own. A bare repository that is not named .git has a row only when one of its worktrees is under ~/gitrepos.
+
+Reasons, most severe first:
+  no commits         Nothing is committed yet
+  no remote          The repository has no remote
+  2 files            Files with uncommitted changes, or untracked
+  no upstream        The checked-out branch has no upstream, or one that is gone
+  2 behind           Commits of its upstream that the checked-out branch lacks
+  2 unpushed         Commits of the checked-out branch, or of a detached HEAD, that no remote has
+  2 unpushed on fix  Commits that no remote has and the checked-out branch lacks: on the local branch fix, on 3 other branches, or in a worktree that is on no branch
+  2 unsigned         Those of both kinds that the shared pre-push hook refuses until gresign signs them
+  2 worktrees        Linked worktrees
+  v1.2.3 not tagged  The version on the default branch has no tag there, which czt makes
+
+With --github, a repository that the user signed in to gh can push to may also have:
+  checks failed      The checks of the newest commit on the default branch failed
+  2 pull requests    Open pull requests
+  3 to triage        Open issues labeled needs-triage
+
+The repository on GitHub is the one that origin names or, when origin is elsewhere, the first remote that names one. These reasons are as of now, though nothing is fetched. When GitHub does not answer, the table has the other reasons, and a line below it says why.
+
+Options:
+  -g, --github  Add what waits on GitHub, which needs gh, signed in, and jq
+  -h, --help    Show this help
+EOF
+  return 0
+fi
+
+integer github
+while (( $# )); do
+  case $1 in
+    # The guard above only sees the first argument
+    -h|--help)   repos --help; return 0 ;;
+    -g|--github) github=1 ;;
+    *)
+      pprint "🔴 repos: unknown argument: $1" "$fgRed" >&2
+      pprint "Run 'repos --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+  esac
+  shift
+done
+if (( github )); then
+  _require gh jq || return 1
+fi
+
+local root=$HOME/gitrepos dir git_dir line branch marker missing bold cyan green reset
+local -a dirs shared batch fds github_fds names branches texts rows reply color
+local -A repo_at states on_github
+integer fd i clean name_width branch_width
+
+if _use_color; then
+  color=(--color) bold=$txBold cyan=$fgCyan green=$fgGreen reset=$txReset
+fi
+
+# git exports these to hooks, and they override -C. Unexported locals hide them,
+# so a shell started from a hook still reads each repository here.
+local GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+# --- Find the repositories ---------------------------------------------------
+line=$(_repo_dirs) || return 1
+dirs=("${(@f)line}")
+# By git directory, which a repository shares with its linked worktrees
+for dir in "${(@)dirs:#}"; do
+  git_dir=$dir/.git
+  if [[ -f $git_dir ]]; then
+    # "gitdir: <path>", from the file's own directory unless it is absolute
+    IFS= read -r line < "$git_dir"
+    line=${line#gitdir: }
+    [[ $line == /* ]] || line=$dir/$line
+    git_dir=$line
+    if [[ -f $git_dir/commondir ]]; then
+      IFS= read -r line < "$git_dir/commondir"
+      [[ $line == /* ]] || line=$git_dir/$line
+      shared+=("${line:A}")
+      continue
+    fi
+  fi
+  # Without a HEAD it is no git directory, whatever its name
+  [[ -e $git_dir/HEAD ]] || continue
+  # A symlink can lead to the .git of another directory here, which goes first
+  [[ -L $dir/.git && -n ${repo_at[${git_dir:A}]} ]] || repo_at[${git_dir:A}]=$dir
+done
+# A bare repository by another name than .git is found by its worktrees alone
+for git_dir in "${(@u)shared}"; do
+  [[ -z ${repo_at[$git_dir]} && $git_dir == "${root:A}"/* ]] &&
+    repo_at[$git_dir]=$root/${git_dir#"${root:A}"/}
+done
+dirs=("${(@ov)repo_at}")
+if (( ! ${#dirs} )); then
+  pprint "🔵 No git repositories under $root" "$fgBlue"
+  return 0
+fi
+
+# --- Ask GitHub --------------------------------------------------------------
+# Before the states are read, so that the two run side by side. Each answer
+# numbers the repositories of its own request.
+integer per_request=20
+if (( github )); then
+  for (( i = 1; i <= ${#dirs}; i += per_request )); do
+    exec {fd}< <(_repo_github "${(@)dirs[i,i+per_request-1]}")
+    github_fds+=($fd)
+  done
+fi
+
+# --- Read their states -------------------------------------------------------
+# Several at a time, as each runs a dozen programs or more
+for (( i = 1; i <= ${#dirs}; i += 16 )); do
+  batch=("${(@)dirs[i,i+15]}")
+  fds=()
+  for dir in "${batch[@]}"; do
+    exec {fd}< <(_repo_state "$dir")
+    fds+=($fd)
+  done
+  for dir fd in "${(@)batch:^fds}"; do
+    # read -d '' would take it all at once, but changes the terminal's mode
+    while IFS= read -r -u $fd line; do
+      states[$dir]+=$line$'\n'
+    done
+    exec {fd}<&-
+  done
+done
+
+# --- Add what GitHub said ----------------------------------------------------
+i=0
+for fd in "${github_fds[@]}"; do
+  while IFS= read -r -u $fd line; do
+    if [[ $line == 'error '* ]]; then
+      missing=${missing:-${line#error }}
+    else
+      on_github[${dirs[i+${line%% *}]}]+=${line#* }$'\n'
+    fi
+  done
+  exec {fd}<&-
+  (( i += per_request ))
+done
+
+# --- Print the table ---------------------------------------------------------
+for dir in "${dirs[@]}"; do
+  _repo_reasons "${color[@]}" "${states[$dir]}" "${on_github[$dir]}"
+  if (( ! ${#reply} )); then
+    (( ++clean ))
+    continue
+  fi
+  names+=("${dir#$root/}") branches+=("$branch")
+  texts+=("${reply[1]%% *}" "${(j:, :)${(@)reply#* }}")
+  (( ${(m)#names[-1]} > name_width )) && name_width=${(m)#names[-1]}
+  (( ${(m)#branch} > branch_width )) && branch_width=${(m)#branch}
+done
+i=0
+for marker line in "${texts[@]}"; do
+  (( ++i ))
+  # With no commits there is no branch to name, and the reasons take its place
+  [[ -n ${branches[i]} ]] &&
+    line="$cyan${(mr:branch_width:)branches[i]}$reset   $line"
+  rows+=("$marker $bold${(mr:name_width:)names[i]}$reset   $line")
+done
+_by_severity "${rows[@]}"
+(( ${#reply} )) && print -rl -- "${reply[@]}"
+if (( clean )); then
+  print -r -- "✅ $green$clean repositor$( (( clean == 1 )) && print -n y || print -n ies) with nothing to do$reset"
+fi
+if [[ -n $missing ]]; then
+  pprint "🔴 repos: could not read everything from GitHub: $missing" "$fgRed" >&2
+  return 1
+fi

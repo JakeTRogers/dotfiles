@@ -107,11 +107,9 @@ plugins=(
 # keeps the one kubectl alias in use, k.
 
 # Keep dedicated commit-history and Dependabot pull request completions
-# newest-first when filtering.
+# newest-first. The fzf-tab flags in fzf/fzf.zsh keep them so while filtering.
 zstyle ':completion:*:(gciaf|gcif|ghdr|ghist):*' sort false
-zstyle ':fzf-tab:complete:(gciaf|gcif|ghdr|ghist):*' fzf-flags --no-sort
 zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
-zstyle ':fzf-tab:complete:git_tag_semver:argument-[12]' fzf-flags --no-sort
 
 # gpg/gpg-agent.conf leaves enable-ssh-support off, so gpg-agent is not the
 # ssh agent. Saying so saves the gpg-agent plugin asking gpgconf at every
@@ -169,6 +167,11 @@ fi
 # prevents issue with paste + autosuggestions appending text unexpectedly
 ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(bracketed-paste)
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+
+# Save 25,000 history entries: Oh My Zsh stops at 10,000, which a machine in
+# daily use reaches. Set below oh-my-zsh.sh, so it holds whatever that loads.
+# HISTSIZE, the entries a shell holds, stays at the 50,000 Oh My Zsh sets.
+SAVEHIST=25000
 
 # export MANPATH="/usr/local/man:$MANPATH"
 

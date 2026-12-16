@@ -408,7 +408,7 @@ expect "gwtland leaves no globals behind" '' \
 expect "gwtland landed the branch in the leak check" ' ' "$(_gwl_kept)"
 
 # Usage
-gwl_out="$(TERM=dumb TESTCWD="$scratch" _isolated 'gwtland -n --help' 2>&1)"; gwl_rc=$?
+gwl_out="$(TESTCWD="$scratch" _isolated 'gwtland -n --help' 2>&1)"; gwl_rc=$?
 expect "gwtland --help succeeds in any position, even outside a repository" \
   '0 1' "$gwl_rc $(print -r -- "$gwl_out" | grep -c '^Usage: gwtland ')"
 gwl_out="$(TESTCWD="$scratch" _isolated 'gwtland' 2>&1)"; gwl_rc=$?

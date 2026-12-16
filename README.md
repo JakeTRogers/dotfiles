@@ -44,13 +44,15 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
 - [fzf](https://github.com/junegunn/fzf) - A command-line fuzzy finder
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
+  - Every picker, Tab completion included, has the Tokyo Night colors of bat and delta
+  - Completing a Git branch, tag or commit previews it (see [omz/README.md](omz/README.md#completions))
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
   - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
   - A copy from the OS package manager, such as the bat that Fedora installs along with git, stays as it is, and the Installer still adds its own in `~/.local/bin`, which zsh finds first. The run that adds it prints one line that names the other copy. To keep only the OS package, make the Tool an Exclusion
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p`, `git add -p`, `git blame` and `git grep`
   - Linked to `delta.gitconfig` next to the XDG git config, which [git/gitconfig](git/gitconfig) includes when the file exists, so a machine without the link keeps `less -F -X` as its pager. It uses the same Tokyo Night theme as bat
-  - The diff previews in `gcfuh` and fzf-git render through delta where it is installed
+  - The diff previews in `gcfuh`, fzf-git and Tab completion render through delta where it is installed
   - [delta/gitconfig](delta/gitconfig) styles it in Tokyo Night colors. `n` and `N` jump through long output, `rgd` shows ripgrep matches through delta, and `delta_toggle` switches line numbers, side-by-side or the `+`/`-` markers for one shell
   - File names and line numbers are links that open in VS Code. Konsole opens them once its profile allows escape sequences for links and lists `vscode://` among the allowed link formats
 - [jq](https://jqlang.org/) - A command-line JSON processor, which the agents Tool needs

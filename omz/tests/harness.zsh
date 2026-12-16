@@ -27,6 +27,12 @@ setopt no_nomatch pipe_fail
 local test_file="${1:?usage: harness.zsh <test file>}"
 local repo="${0:A:h:h:h}"
 local functions_dir="$repo/omz/functions"
+# A check that wants no colour in a terminal sets it
+unset NO_COLOR
+# The width that help wraps to, the same anywhere. A zsh that a check starts can
+# take the width of the terminal the tests run in over this one, as it finds that
+# terminal even with every stream redirected, so isolated_zsh sets it again.
+export COLUMNS=80
 
 integer failures=0
 fail() { print -r -- "  🔴 $*"; (( failures++ )) }
@@ -58,16 +64,15 @@ ln -s fzf "$no_fzf/fzf-tmux"
 
 # Run a snippet in a pristine zsh with the functions autoloadable and the
 # colour variables from variables.zsh stubbed empty, so output stays plain.
-# Set TESTCWD to run somewhere other than the scratch directory.
+# Set TESTCWD to run somewhere other than the scratch directory, and COLUMNS for
+# another width.
 #
 # stdin comes from /dev/null: the filter functions (_cheat_render, _cheat_fzf)
 # read their input from stdin, so invoking them with an inherited terminal makes
 # them block forever rather than fail.
-_isolated() {
-  local snippet="$1"; shift
-  ( cd -- "${TESTCWD:-$scratch}" || return 1
-  PATH="$no_fzf:$PATH" zsh -f -c '
-    fdir=$1; snippet=$2; shift 2
+local isolated_zsh='
+    [[ -z $1 ]] || COLUMNS=$1
+    fdir=$2; snippet=$3; shift 3
     fpath=($fdir $fpath)
     for v in fgBlack fgRed fgGreen fgYellow fgBlue fgMagenta fgCyan fgWhite \
              fgPurple fgPink fgOrange fgDkGrey fgGrey fgLtGrey \
@@ -80,7 +85,38 @@ _isolated() {
     local fn
     for fn in $(ls -- "$fdir"); do autoload -Uz -- "$fn"; done
     eval "$snippet"
-  ' zsh "$functions_dir" "$snippet" "$@" < /dev/null )
+  '
+_isolated() {
+  local snippet="$1"; shift
+  ( cd -- "${TESTCWD:-$scratch}" || return 1
+  PATH="$no_fzf:$PATH" zsh -f -c "$isolated_zsh" zsh "$COLUMNS" "$functions_dir" "$snippet" "$@" < /dev/null )
+}
+
+# Run a snippet as _isolated does, but on a pseudo-terminal of its own, which
+# stdout and stderr both go to.
+_isolated_terminal() {
+  local snippet="$1"; shift
+  local -a run=(zsh -f -c "$isolated_zsh" zsh "$COLUMNS" "$functions_dir" "$snippet" "$@")
+  ( cd -- "${TESTCWD:-$scratch}" || return 1
+  PATH="$no_fzf:$PATH" TERM=xterm-256color SHELL=/bin/sh \
+    script -qec "${(j: :)${(@qq)run}}" /dev/null < /dev/null )
+}
+
+# A start for a snippet: the colour variables as an interactive shell exports
+# them, for a check of where a function prints colour. _isolated leaves them
+# empty.
+local with_colours='
+  fgRed=$'"'\e[31m'"' fgGreen=$'"'\e[32m'"' fgYellow=$'"'\e[33m'"' fgBlue=$'"'\e[34m'"'
+  fgCyan=$'"'\e[36m'"' txBold=$'"'\e[1m'"' txReset=$'"'\e[0m'"'
+  '
+
+# Name each style in what a check compares, as in "<red>text<reset>", and show
+# any other escape character as ^[, so that plain text in an expected value
+# means no escape sequence. It also drops the carriage returns of a terminal.
+_name_styles() {
+  sed $'s/\r$//
+    s/\e\\[31m/<red>/g; s/\e\\[32m/<green>/g; s/\e\\[33m/<yellow>/g; s/\e\\[34m/<blue>/g
+    s/\e\\[36m/<cyan>/g; s/\e\\[1m/<bold>/g; s/\e\\[0m/<reset>/g; s/\e/^[/g'
 }
 
 # Run a call as _isolated does and print its stdout, then "stderr: " and its
@@ -102,13 +138,25 @@ echo "stub: ${0##*/} failed" >&2
 exit 1' > "$1"
   chmod +x "$1"
 }
+_fd_stub() {  # _fd_stub <path>: put an fd there, which the Lint workflow's runner lacks
+  print -r -- '#!/bin/sh
+# fd <option>... --glob <name> <directory>: the files of each --type in the
+# options, one per line, with a slash after a directory
+types=
+while [ $# -gt 2 ]; do
+  [ "$1" = --type ] && types=$types${types:+,}$2
+  shift
+done
+exec find "$2" -name "$1" -type "$types" \( -type d -printf "%p/\n" -o -print \)' > "$1"
+  chmod +x "$1"
+}
 
 # The globals a snippet leaves behind, one per line. Autoloaded functions run
 # in the caller's scope, so a name they forget to declare local outlives them.
-# Ignored: names the shell itself updates on any command, funcstack, which the
-# zsh/parameter module defines the first time a helper reads it to name its
-# caller, and _isolated's own.
-local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste|funcstack)$'
+# Ignored: names the shell itself updates on any command, funcstack and
+# commands, which the zsh/parameter module defines the first time a function
+# reads them, and _isolated's own.
+local ignore_re='^(__before|__after|fdir|snippet|fn|v|h|p|RANDOM|SECONDS|LINENO|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OLDPWD|COLUMNS|LINES|status|pipestatus|_|\?|argv|ZSH_SUBSHELL|TTYIDLE|zle_bracketed_paste|funcstack|commands)$'
 _leak_diff() {  # $1 = snippet
   _isolated '
     __before=$(typeset +g | sort)

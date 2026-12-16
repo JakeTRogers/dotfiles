@@ -1,0 +1,27 @@
+#######################################
+# _repo_reasons - take the branch and the reasons out of what _repo_state printed
+#
+# Usage:
+#   local branch
+#   local -a reply
+#   _repo_reasons --color "$(_repo_state "$dir")"
+#
+# Arguments:
+#   --color  Print each reason in the color of its marker
+#   What _repo_state printed, which is nothing when git cannot read the
+#   repository
+#   Further reasons, one per line, such as those that _repo_github found
+# Outputs:
+#   Sets branch, empty when there is none to name, and reply, the reasons as
+#   _by_severity orders them. The caller declares both.
+#######################################
+
+emulate -L zsh
+
+local -a lines color
+[[ $1 == --color ]] && color=(--color) && shift
+
+lines=("${(@f)${1:-🔴 git cannot read it}}" "${(@f)2}")
+lines=("${(@)lines:#}")
+branch=${${(M)lines:#branch *}#branch }
+_by_severity "${color[@]}" "${(@)lines:#branch *}"

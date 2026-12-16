@@ -8,23 +8,34 @@
 # a pull has just updated, and never fails the merge.
 #
 # A command that pulls partway through its output, as ghm does, can set
-# CZT_REMINDER_FILE: the line then goes to that file, for the command to show
-# when it is done.
+# CZT_REMINDER_FILE: the line then goes to that file as plain text, for the
+# command to colour and show when it is done. Otherwise the hook colours it when
+# its output, which git sends to stderr, is a terminal.
+#
+# omz's repos runs it with --missing-tag, where git gives a 0 or a 1, to have
+# that tag and nothing else, whichever branch is checked out. It then reads the
+# default branch as origin had it at the last fetch, which is the one czt tags:
+# the local branch can be behind it, or not exist.
 
-branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
-default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
-[ "$branch" = "${default#origin/}" ] || exit 0
+branch=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || exit 0
+branch=${branch#origin/}
+if [ "$1" = --missing-tag ]; then
+  tip=refs/remotes/origin/$branch
+else
+  tip=refs/heads/$branch
+  [ "$(git symbolic-ref --quiet HEAD)" = "$tip" ] || exit 0
+fi
 
 # The committed config, as czt reads it: a pull can keep a local edit to the
 # working tree's copy, naming a version no merged commit brought in
 config=
 for name in .cz.yaml cz.yaml .cz.toml cz.toml .cz.json cz.json; do
-  git cat-file -e "HEAD:$name" 2>/dev/null && { config=$name; break; }
+  git cat-file -e "$tip:$name" 2>/dev/null && { config=$name; break; }
 done
 case $config in
   *.yaml) ;;
   '')
-    git show HEAD:pyproject.toml 2>/dev/null | grep -q '^\[tool\.commitizen\]' || exit 0
+    git show "$tip:pyproject.toml" 2>/dev/null | grep -q '^\[tool\.commitizen\]' || exit 0
     config=pyproject.toml
     ;;
   *) exit 0 ;;  # czt does not read these
@@ -36,7 +47,7 @@ get() {  # get <key>: its value in the commitizen config, unquoted
     # second block follows each value to its end, since a line inside a
     # multi-line string or an array can look like a table's header or a key.
     # \047 is a '
-    git show "HEAD:$config" | awk -v k="$1" '
+    git show "$tip:$config" | awk -v k="$1" '
       !quote && !depth {
         if (/^[ \t]*\[/) { in_cz = /^\[tool\.commitizen\]/; next }
         if (in_cz && $0 ~ "^[ \t]*" k "[ \t]*=") {
@@ -60,7 +71,7 @@ get() {  # get <key>: its value in the commitizen config, unquoted
         }
       }'
   else
-    git show "HEAD:$config" | awk -v k="$1" '$1 == k":" { v = $2; gsub(/["'\'']/, "", v); print v; exit }'
+    git show "$tip:$config" | awk -v k="$1" '$1 == k":" { v = $2; gsub(/["'\'']/, "", v); print v; exit }'
   fi
 }
 provider=$(get version_provider)
@@ -77,10 +88,17 @@ version=$(get version)
 }
 
 # A tag left on a bump commit that was later rebased is not on this branch
-git merge-base --is-ancestor "refs/tags/$tag" HEAD 2>/dev/null && exit 0
+git merge-base --is-ancestor "refs/tags/$tag" "$tip" 2>/dev/null && exit 0
+if [ "$1" = --missing-tag ]; then
+  echo "$tag"
+  exit 0
+fi
 reminder="🏷️ $tag is not tagged on $branch yet: run czt to tag it and push it"
 if [ -n "$CZT_REMINDER_FILE" ]; then
   echo "$reminder" > "$CZT_REMINDER_FILE"
+elif [ -t 1 ] && [ -z "$NO_COLOR" ] && [ "${TERM:-dumb}" != dumb ]; then
+  green=$'\e[32m' bold=$'\e[1m' reset=$'\e[0m'
+  echo "$green${reminder/: run czt /: run ${bold}czt$reset$green }$reset"
 else
   echo "$reminder"
 fi

@@ -10,106 +10,114 @@
 emulate -L zsh
 case "$1" in
   fpe)
-    printf '%s\n' \
-      'Usage: fpe [options] [query]' \
-      '' \
-      'Exec into a running podman container selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -u, --user USER       Run as specified user' \
-      '  -s, --shell SHELL     Use specified shell (default: bash, or sh if absent)' \
-      '  -w, --workdir PATH    Set working directory' \
-      '  -c, --cmd COMMAND     Execute command instead of interactive shell' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fpe [options] [query]
+
+Exec into a running podman container selected with fzf.
+
+Options:
+  -u, --user USER       Run as specified user
+  -s, --shell SHELL     Use specified shell (default: bash, or sh if absent)
+  -w, --workdir PATH    Set working directory
+  -c, --cmd COMMAND     Execute command instead of interactive shell
+  -h, --help            Show this help message
+EOF
     ;;
   fpse)
-    printf '%s\n' \
-      'Usage: fpse [options] [query]' \
-      '' \
-      'Start a podman container if needed, then exec into it.' \
-      '' \
-      'Options:' \
-      '  -u, --user USER       Run as specified user' \
-      '  -s, --shell SHELL     Use specified shell (default: bash, or sh if absent)' \
-      '  -w, --workdir PATH    Set working directory' \
-      '  -c, --cmd COMMAND     Execute command instead of interactive shell' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fpse [options] [query]
+
+Start a podman container if needed, then exec into it.
+
+Options:
+  -u, --user USER       Run as specified user
+  -s, --shell SHELL     Use specified shell (default: bash, or sh if absent)
+  -w, --workdir PATH    Set working directory
+  -c, --cmd COMMAND     Execute command instead of interactive shell
+  -h, --help            Show this help message
+EOF
     ;;
   fpa)
-    printf '%s\n' \
-      'Usage: fpa [query]' \
-      '' \
-      'Attach to a running podman container selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fpa [query]
+
+Attach to a running podman container selected with fzf.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   fpsa)
-    printf '%s\n' \
-      'Usage: fpsa [query]' \
-      '' \
-      'Start a podman container if needed, then attach to it.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fpsa [query]
+
+Start a podman container if needed, then attach to it.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   fps)
-    printf '%s\n' \
-      'Usage: fps [query]' \
-      '' \
-      'Stop running podman containers selected with fzf.' \
-      'The picker always opens, even for a single match, so nothing is stopped' \
-      'until you press Enter.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fps [query]
+
+Stop running podman containers selected with fzf. The picker always opens, even for a single match, so nothing is stopped until you press Enter.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   fprm)
-    printf '%s\n' \
-      'Usage: fprm [query]' \
-      '' \
-      'Remove podman containers selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fprm [query]
+
+Remove podman containers selected with fzf.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   fprmi)
-    printf '%s\n' \
-      'Usage: fprmi [query]' \
-      '' \
-      'Remove podman images selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fprmi [query]
+
+Remove podman images selected with fzf.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   fpl)
-    printf '%s\n' \
-      'Usage: fpl [options] [query]' \
-      '' \
-      'View logs from podman containers selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -f, --follow          Follow log output' \
-      '  -n, --lines LINES     Number of lines to show' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fpl [options] [query]
+
+View logs from podman containers selected with fzf.
+
+Options:
+  -f, --follow          Follow log output
+  -n, --lines LINES     Number of lines to show
+  -h, --help            Show this help message
+EOF
     ;;
   fpst)
-    printf '%s\n' \
-      'Usage: fpst [query]' \
-      '' \
-      'Show live stats for running podman containers selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fpst [query]
+
+Show live stats for running podman containers selected with fzf.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   fprestart)
-    printf '%s\n' \
-      'Usage: fprestart [query]' \
-      '' \
-      'Restart podman containers selected with fzf.' \
-      '' \
-      'Options:' \
-      '  -h, --help            Show this help message'
+    _print_help <<'EOF'
+Usage: fprestart [query]
+
+Restart podman containers selected with fzf.
+
+Options:
+  -h, --help            Show this help message
+EOF
     ;;
   *)
     pprint "🔴 fp: unknown command: $1" "$fgRed" >&2

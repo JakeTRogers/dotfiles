@@ -29,7 +29,7 @@ local -a filter_cats
 while (( $# )); do
   case "$1" in
     -h|--help)
-      fold -w "$(tput cols 2>/dev/null || print 80)" -s <<'EOF'
+      _print_help <<'EOF'
 Usage: cheat [TERM] [OPTIONS]
 Searchable reference for this shell's key bindings, aliases, and functions.
 
@@ -41,10 +41,7 @@ Options:
   -h, --help    Show this help
 
 Arguments:
-  TERM          A category name, or any text to match against names and
-                summaries. Categories: keys, fzf-git, picker, git, k8s,
-                podman, files, crypto, ai, install, date, general, zsh,
-                bat, misc
+  TERM          A category name, or any text to match against names and summaries. Categories: keys, fzf-git, picker, git, k8s, podman, files, crypto, ai, install, date, general, zsh, bat, misc
 
 Examples:
   cheat                 # everything, grouped and paged

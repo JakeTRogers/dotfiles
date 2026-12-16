@@ -17,10 +17,11 @@
 
 emulate -L zsh
 
-# Every label of every Label set. To add a set, add its labels here: the help,
-# --list and the completion all take the set names from this table. A color is
-# six lowercase hex digits with no "#", and GitHub takes at most 100 characters
-# of description.
+# Every label of every Label set. To add a set, add its labels here, where
+# --list and the completion take the set names from, and its name to the help,
+# which is fixed text so that cheat's preview can read it. A color is six
+# lowercase hex digits with no "#", and GitHub takes at most 100 characters of
+# description.
 local -a labels=(
   # set   label            color   description
   triage  needs-triage     fbca04  'Maintainer needs to evaluate this issue'
@@ -36,12 +37,12 @@ for set name color description in "${labels[@]}"; do
 done
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
-  fold -w "$(tput cols 2>/dev/null || print 80)" -s <<EOF
+  _print_help <<'EOF'
 Usage: ghlabels [--dry-run] [-R <repo>] <Label set>
        ghlabels --list [<Label set>]
 Give a GitHub repo's labels the colors and descriptions of a Label set. A label the repo lacks is created, and one that differs is updated. No label is renamed or deleted, and labels outside the set are left alone.
 
-Label sets: ${sets[*]}
+Label sets: triage
 
 The label names are fixed: a repo that uses other names for these labels gets new ones beside its own.
 

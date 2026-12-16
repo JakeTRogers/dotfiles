@@ -1,3 +1,28 @@
+## v7.0.0 (2026-12-15)
+
+### BREAKING CHANGE
+
+- git_pr_check is gone. Run `repos --github`, which
+counts the open pull requests of each repository under ~/gitrepos that
+you can push to, and use `gh pr list` in one to list them.
+
+### Feature
+
+- **omz**: print every function's help in color through one helper
+- **omz**: remove git_pr_check, which repos --github replaces
+- **omz**: show what waits on GitHub in repos with --github
+- **fzf**: preview Git refs in Tab completion
+- **fzf**: use the Tokyo Night colors in every picker
+- **omz**: add repos, and preview a repository's state in cdr
+- **omz**: colour the messages that ask for action, and time sysup
+- **git**: colour what the pre-push hook refuses
+- **omz**: save 25,000 history entries instead of 10,000
+
+### Fix
+
+- **omz**: print status lines without color outside a terminal
+- **omz**: delete zsh's stale completion cache in the Configure step
+
 ## v6.0.0 (2026-12-15)
 
 ### BREAKING CHANGE

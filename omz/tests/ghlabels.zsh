@@ -157,6 +157,10 @@ status 0' \
 # 100 characters, so a set that has one would stop halfway through
 expect "every label in every Label set has a color and description GitHub takes" '' \
   "$(_isolated 'ghlabels --list' | grep '^ ' | grep -vE '^  .+  [0-9a-f]{6}  .{1,100}$')"
+# The help is fixed text, so a set that is added has to be added there too
+expect "ghlabels --help names the sets ghlabels --list names" \
+  "Label sets: $(_isolated 'print -r -- ${$(ghlabels --list | grep "^[^ ]")}')" \
+  "$(_isolated 'ghlabels --help' | grep '^Label sets: ')"
 expect "the completion offers the sets ghlabels --list names" 'triage' \
   "$(_isolated '
     fpath=("${fdir:h}/completions" $fpath)

@@ -48,6 +48,10 @@ for c in getRelease bat fd fzf rg delta; do
   ! excluded "$(printf '%s\n' "$c" | sed 's/^rg$/ripgrep/')" || continue
   test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
 done
+# the maintainer's own releases skip getRelease's cooldown. A list prints as
+# one "- <owner>" line each.
+excluded getRelease || "$HOME/.local/bin/getRelease" config get trustedOwners | grep -qx -e '- JakeTRogers' ||
+  { echo "getRelease does not trust JakeTRogers"; exit 1; }
 excluded zsh omz || TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
 # zshrc saves more history than Oh My Zsh does, and Oh My Zsh sets how much a
 # shell holds. Only here does the real Oh My Zsh load, with its plugins and the

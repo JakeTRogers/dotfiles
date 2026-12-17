@@ -1,3 +1,10 @@
+## v7.1.0 (2026-12-17)
+
+### Feature
+
+- **rtm-cli**: install rtm in Full mode, with its zsh completion
+- **getRelease**: trust the maintainer's own releases
+
 ## v7.0.0 (2026-12-15)
 
 ### BREAKING CHANGE

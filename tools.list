@@ -1,5 +1,6 @@
 # The Tool list: every Tool the Installer sets up, in the order it runs them.
-# install.sh and bin/dotfiles read it through bin/tool_list.sh.
+# install.sh and bin/dotfiles read it through bin/tool_list.sh, and
+# bin/smoke_verify, which is plain sh, reads its columns itself.
 #
 # One Tool per line, in five columns separated by spaces. A line that starts
 # with # is a comment.
@@ -34,6 +35,10 @@
 # Full mode, where its Configure step fetches pathogen and the plugins.
 # neovim needs none: its Install step is the OS package, and its Configure
 # step only links its config.
+#
+# rtm-cli stays last. Its repository is private, so its Install step fails on a
+# machine that is not signed in to GitHub, and the run stops there with every
+# other Tool set up. It does not need fzf, which rtm uses only to pick tasks.
 
 # name        command       mode     repo                    needs
 curl          curl          minimal  -                       -
@@ -59,3 +64,4 @@ neovim        nvim          full     -                       -
 tmux          tmux          full     -                       git
 tmux-fingers  tmux-fingers  full     Morantron/tmux-fingers  getRelease tmux
 just          just          full     casey/just              getRelease
+rtm-cli       rtm           full     JakeTRogers/rtm-cli     getRelease

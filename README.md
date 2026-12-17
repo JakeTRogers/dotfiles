@@ -47,7 +47,8 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - Every picker, Tab completion included, has the Tokyo Night colors of bat and delta
   - Completing a Git branch, tag or commit previews it (see [omz/README.md](omz/README.md#completions))
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
-  - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers and just, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers, just and rtm-cli, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
+  - getRelease installs no release younger than its cooldown, 10 days by default, except the maintainer's own: each run adds `JakeTRogers` to its `trustedOwners`, unless it is there already, and keeps the other owners (see [ADR 0004](docs/adr/0004-getrelease-cooldown-guards-tool-binaries.md))
   - A copy from the OS package manager, such as the bat that Fedora installs along with git, stays as it is, and the Installer still adds its own in `~/.local/bin`, which zsh finds first. The run that adds it prints one line that names the other copy. To keep only the OS package, make the Tool an Exclusion
 - [ripgrep](https://github.com/BurntSushi/ripgrep) - A line-oriented search tool
 - [delta](https://github.com/dandavison/delta) - A syntax-highlighting pager for `git diff`, `git show`, `git log -p`, `git add -p`, `git blame` and `git grep`
@@ -89,6 +90,9 @@ The following are only installed in Full mode:
 - Vim configuration - `.vimrc` symlink, pathogen, and plugins (Minimal mode installs the vim package only)
 - [just](https://github.com/casey/just) - A command runner for project-specific recipes, installed by getRelease into `~/.local/bin`
   - Its upstream zsh completion completes recipe names from the nearest `justfile`
+- [rtm-cli](https://github.com/JakeTRogers/rtm-cli) - `rtm`, a command-line client for Remember The Milk, installed by getRelease into `~/.local/bin`
+  - Its repository is private, so it installs only on a machine that is signed in to GitHub (see [Installation](#installation))
+  - Its zsh completion asks `rtm` itself for the commands and flags to offer
 
 ## Installation
 
@@ -97,9 +101,10 @@ The installation process is handled by the `install.sh` script. It has 2 Install
 - `./install.sh minimal` - with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
   - curl, tar, gzip, findutils, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
-  - neovim, tmux (tmux.conf, TPM, plugins), tmux-fingers, vim configuration (vimrc, pathogen, plugins), just
+  - neovim, tmux (tmux.conf, TPM, plugins), tmux-fingers, vim configuration (vimrc, pathogen, plugins), just, rtm-cli
   - On the RHEL 9 and 10 families, such as Rocky Linux 9 and 10, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`
   - tmux-fingers has no release file for Linux on arm64, so Full mode stops at its Install step there. Leave it out the same way: `./install.sh full --exclude tmux-fingers`
+  - rtm-cli's repository is private, and the Installer does not sign in to GitHub, so on a machine that can't read it, such as a new Workstation, Full mode stops at its Install step. It is the last Tool, so every other one is set up by then. Run `gh auth login`, then a bare `./install.sh` to finish. On a machine that will never be signed in, leave it out: `./install.sh full --exclude rtm-cli`
 
 The Installer installs OS packages with apt, microdnf, yum or zypper, whichever it finds first. The oldest supported release of the RHEL family is 9.
 

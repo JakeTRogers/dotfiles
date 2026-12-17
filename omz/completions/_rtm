@@ -1,0 +1,21 @@
+#compdef rtm
+# Tab for rtm in zsh. This line in ~/.zshrc, after compinit, sets it up: source <(rtm completion zsh)
+
+_rtm() {
+  local rtm=${~${(Q)words[1]}} typed=$PREFIX line
+  local -a shown offered
+  # Inside of an open quote, zsh has already left out the quote.
+  [[ -n $QIPREFIX ]] || typed=${(Q)PREFIX}
+  while IFS= read -r line; do
+    shown+=("${line%%$'\t'*}")
+    offered+=("${line#*$'\t'}")
+  done < <("$rtm" __tab zsh "${(@Q)words[2,CURRENT-1]}" "$typed" 2>/dev/null)
+  # The names are the same to rtm in upper and lower case.
+  _describe -t rtm rtm shown offered -M 'm:{[:lower:][:upper:]}={[:upper:][:lower:]}'
+}
+
+if [[ $funcstack[1] == _rtm ]]; then
+  _rtm "$@"
+else
+  compdef _rtm rtm
+fi

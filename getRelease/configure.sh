@@ -117,6 +117,29 @@ print_entry() {
   esac
 }
 
+# trust_owner adds the owner $1 to the ones getRelease trusts, or does nothing
+# when getRelease trusts it already. `config set` replaces the whole list, so
+# it gets the owners already there too. `config get` prints those one
+# "- <owner>" per line, with quotes around one such as "123", or [] for none;
+# 1.7.0 prints a list written by hand as one string as it is. getRelease
+# ignores case when it compares owners. GETRELEASE_TRUSTEDOWNERS is left out,
+# since its owners would print in place of the saved ones.
+trust_owner() {
+  local trusted line owners=''
+
+  trusted="$(env -u GETRELEASE_TRUSTEDOWNERS getRelease config get trustedOwners)"
+  while IFS= read -r line; do
+    line="${line#- }"
+    line="${line//\"/}"
+    if [[ -n "${line}" && "${line}" != '[]' ]]; then
+      owners+="${line},"
+    fi
+  done <<< "${trusted}"
+  if [[ ",${owners,,}" != *",${1,,},"* ]]; then
+    getRelease config set trustedOwners "${owners}$1"
+  fi
+}
+
 # make sure the getRelease on PATH can relocate, without ever putting a copy at
 # ~/.local/bin/getRelease that relocate would then report as a conflict
 getrelease_path="$(command -v getRelease)"
@@ -221,6 +244,10 @@ case "${install_dir_state}" in
 esac
 
 getRelease config set installCommand "${install_command}"
+# the maintainer's own releases skip getRelease's cooldown, since they are
+# trusted as this repo is. See
+# docs/adr/0004-getrelease-cooldown-guards-tool-binaries.md.
+trust_owner JakeTRogers
 
 if [[ "${old_copies_remain}" == true ]]; then
   echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above" >&2
@@ -230,11 +257,12 @@ fi
 # The Install step downloads getRelease without getRelease, so its history
 # does not record it, and getRelease upgrade --all, which works from that
 # history, would never move it. Installing the getRelease that now runs from
-# ~/.local/bin once more, through itself, records it. The call names its own
-# release, since the cooldown would put an older one in its place, and passes
-# --cooldown 0, since a named release younger than the cooldown is refused and
-# the Install step takes the newest. From then on getRelease upgrade --all
-# moves it under the cooldown. Without a network this waits for a later run.
+# ~/.local/bin once more, through itself, records it. The call names the
+# release that runs, so that recording it changes no version, and passes
+# --cooldown 0, so that it also works where GETRELEASE_TRUSTEDOWNERS overrides
+# the saved list. From then on getRelease upgrade --all moves it, with no
+# cooldown, since its owner is trusted. Without a network this waits for a
+# later run.
 if [[ "${getrelease_recorded}" == false ]]; then
   if [[ "$(getRelease version 2> /dev/null)" =~ ${release_re} ]] &&
     record_output="$(getRelease "JakeTRogers/getRelease@v${BASH_REMATCH[1]}" --cooldown 0 2>&1)"; then

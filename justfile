@@ -67,7 +67,9 @@ smoke mode="" image="ubuntu:26.04":
     # than 2.48 rejects this Checkout's relative worktrees, so mount a fresh
     # clone for one. Every image in the Smoke workflow has a newer git.
     # GETRELEASE_TOKEN, when set, is passed in to raise getRelease's GitHub API
-    # rate limit, as the Smoke workflow does.
+    # rate limit, as the Smoke workflow does. Full mode needs one that can read
+    # rtm-cli's private repository:
+    # GETRELEASE_TOKEN="$(gh auth token)" just smoke full
     podman run --rm --security-opt label=disable -v "$PWD:/dotfiles:Z" -w /dotfiles -e GETRELEASE_TOKEN {{ image }} sh -c '
       # Bootstrap, as in .github/workflows/smoke.yml, which says why it
       # installs nothing else

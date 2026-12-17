@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check the getRelease Configure step: the binaries it moves into ~/.local/bin,
-# the old copies it removes, and its own record in getRelease's history.
+# the old copies it removes, the owner it adds to the ones getRelease trusts,
+# and its own record in getRelease's history.
 #
 #   bin/configure_test getRelease
 
@@ -18,7 +19,10 @@ source "${here%/*}/bin/configure_harness.sh"
 # otherwise, so the step neither installs nor upgrades getRelease. relocate
 # prints the report in ${work}/report.json, both in the layout of getRelease's
 # own JSON. An install of getRelease itself is recorded in ${command_log}, and
-# fails while ${work}/install.fails exists.
+# fails while ${work}/install.fails exists. config set writes the value to a
+# file named for its key in ${work}/config, replacing the one there, as
+# getRelease does. config get prints the trusted owners in ${work}/trusted,
+# or the one in GETRELEASE_TRUSTEDOWNERS, which getRelease puts before them.
 cat > "${bin}/getRelease" <<EOF
 #!/bin/sh
 case "\${1} \${2:-}" in
@@ -26,7 +30,10 @@ case "\${1} \${2:-}" in
   'history list') cat "${work}/history.json" ;;
   'history path') echo "${home}/.local/share/getRelease/history.json" ;;
   'relocate '*) cat "${work}/report.json" ;;
-  'config set') ;;
+  'config get')
+    if [ -n "\${GETRELEASE_TRUSTEDOWNERS:-}" ]; then echo "- \${GETRELEASE_TRUSTEDOWNERS}"; else cat "${work}/trusted"; fi
+    ;;
+  'config set') mkdir -p "${work}/config" && printf '%s\n' "\${4}" > "${work}/config/\${3}" ;;
   'JakeTRogers/getRelease@'*)
     echo "getRelease \$*" >> "${command_log}"
     if [ -e "${work}/install.fails" ]; then
@@ -38,6 +45,7 @@ case "\${1} \${2:-}" in
 esac
 EOF
 chmod +x "${bin}/getRelease"
+echo '[]' > "${work}/trusted"
 
 # history_records PATH... gives the stand-in getRelease a history that
 # records one binary at each PATH, or none
@@ -167,12 +175,90 @@ check_status_line install-failed "${moved_to}" 'exit status 1' false \
   "🔴 getRelease failed example/tool: installing ${moved_to}: exit status 1"
 
 ###
+# getRelease: the owner whose releases skip the cooldown
+###
+# getRelease installs no release younger than its cooldown, which is for other
+# people's. The step trusts the maintainer's own and leaves the cooldown as it
+# is for the rest. config set replaces the whole list, so the step must give it
+# the owners already there too.
+
+# trust_owner_with TRUSTED... runs the step where config get prints each
+# TRUSTED on a line of its own
+trust_owner_with() {
+  printf '%s\n' "$@" > "${work}/trusted"
+  new_home
+  rm -rf -- "${work}/config"
+  relocate_report
+  configure getRelease
+  echo '[]' > "${work}/trusted"
+}
+
+# check_left_alone NAME passes when the last Configure step exited 0 and did
+# not set the trusted owners
+check_left_alone() {
+  if [ "${status}" -ne 0 ]; then
+    fail "${1}: exit status ${status}: $(cat "${work}/out")"
+  elif [ -e "${work}/config/trustedOwners" ]; then
+    fail "${1}: set them to $(cat "${work}/config/trustedOwners")"
+  else
+    pass "${1}"
+  fi
+}
+
+trust_owner_with '[]'
+check_file 'getRelease trusts the releases of JakeTRogers, and nobody else' "${work}/config/trustedOwners" JakeTRogers
+if [ -e "${work}/config/cooldown" ]; then
+  fail "getRelease set the cooldown to $(cat "${work}/config/cooldown")"
+else
+  pass 'getRelease leaves the cooldown as it is'
+fi
+
+# YAML puts an owner that looks like a number in quotes
+trust_owner_with '- octocat' '- "123"' '- acme.ghe.com/acme'
+check_file 'getRelease keeps the owners that it already trusts' "${work}/config/trustedOwners" \
+  'octocat,123,acme.ghe.com/acme,JakeTRogers'
+
+# getRelease 1.7.0 prints a list that was written by hand as one string as it is
+trust_owner_with 'octocat,cli'
+check_file 'getRelease keeps the owners of a list written as one string' "${work}/config/trustedOwners" \
+  'octocat,cli,JakeTRogers'
+
+trust_owner_with '- JakeTRogers'
+check_left_alone 'getRelease leaves the trusted owners alone when JakeTRogers is the only one'
+trust_owner_with '- octocat' '- jaketrogers' '- cli'
+check_left_alone 'getRelease leaves the trusted owners alone when JakeTRogers is one of them, in any case'
+
+trust_owner_with '- octocat' '- JakeTRogers-fork'
+check_file 'getRelease does not take an owner whose name starts the same for JakeTRogers' "${work}/config/trustedOwners" \
+  'octocat,JakeTRogers-fork,JakeTRogers'
+
+# the variable hides the saved owners, which must not be lost, nor its own saved
+GETRELEASE_TRUSTEDOWNERS=JakeTRogers trust_owner_with '- octocat'
+check_file 'getRelease keeps the saved owners where GETRELEASE_TRUSTEDOWNERS hides them' "${work}/config/trustedOwners" \
+  'octocat,JakeTRogers'
+
+# a list that cannot be read must not be replaced
+rm -f -- "${work}/trusted"
+new_home
+rm -rf -- "${work}/config"
+relocate_report
+configure getRelease
+echo '[]' > "${work}/trusted"
+if [ "${status}" -eq 0 ]; then
+  fail "getRelease went on without the trusted owners it could not read: $(cat "${work}/out")"
+elif [ -e "${work}/config/trustedOwners" ]; then
+  fail "getRelease replaced trusted owners it could not read with $(cat "${work}/config/trustedOwners")"
+else
+  pass 'getRelease stops, and sets no trusted owners, when it cannot read them'
+fi
+
+###
 # getRelease: its own record in its history
 ###
 # The Install step downloads getRelease with curl, so its history did not
 # record it, and getRelease upgrade --all, which works from that history,
 # never moved it. Installing it once through itself records it, at the
-# release that runs: the cooldown would put an older one in its place.
+# release that runs, so that recording it changes no version.
 record='getRelease JakeTRogers/getRelease@v2.1.0 --cooldown 0'
 installs_line="🟢 getRelease installs into ${home}/.local/bin without sudo"
 mkdir -p "${work}/home_bin"

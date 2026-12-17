@@ -42,12 +42,26 @@ excluded omz || test -d "$HOME/.oh-my-zsh"
 excluded zsh || command -v zsh || { echo "missing: zsh"; exit 1; }
 # the preview of fzf's ALT-C directory picker runs tree
 excluded tree || command -v tree || { echo "missing: tree"; exit 1; }
-# getRelease and the Tools it installs belong in ~/.local/bin
-for c in getRelease bat fd fzf rg delta; do
-  # rg is the command of the ripgrep Tool; the others are named as their Tools
-  ! excluded "$(printf '%s\n' "$c" | sed 's/^rg$/ripgrep/')" || continue
-  test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
-done
+# getRelease and the Tools it installs belong in ~/.local/bin. Those Tools are
+# the ones with a repository in the Tool list, where getRelease itself has none.
+excluded getRelease || test -x "$HOME/.local/bin/getRelease" || { echo "missing from ~/.local/bin: getRelease"; exit 1; }
+getrelease_tools=0
+while read -r name tool_command tool_mode repo _; do
+  case "$name" in '' | '#'*) continue ;; esac
+  [ "$repo" != - ] || continue
+  getrelease_tools=$((getrelease_tools + 1))
+  if [ "$tool_mode" = full ] && [ "$mode" != full ]; then
+    # ~/.local/bin goes on PATH only further down, so look there too
+    if command -v "$tool_command" || [ -e "$HOME/.local/bin/$tool_command" ]; then echo "Minimal mode installed $tool_command"; exit 1; fi
+  else
+    excluded "$name" || test -x "$HOME/.local/bin/$tool_command" || { echo "missing from ~/.local/bin: $tool_command"; exit 1; }
+  fi
+done < tools.list
+[ "$getrelease_tools" -gt 0 ] || { echo "tools.list names no Tool that getRelease installs"; exit 1; }
+# the maintainer's own releases skip getRelease's cooldown. A list prints as
+# one "- <owner>" line each.
+excluded getRelease || "$HOME/.local/bin/getRelease" config get trustedOwners | grep -qx -e '- JakeTRogers' ||
+  { echo "getRelease does not trust JakeTRogers"; exit 1; }
 excluded zsh omz || TERM=xterm-256color zsh -ic 'echo SMOKE_OK' | grep -q SMOKE_OK
 # zshrc saves more history than Oh My Zsh does, and Oh My Zsh sets how much a
 # shell holds. Only here does the real Oh My Zsh load, with its plugins and the
@@ -76,11 +90,6 @@ while read -r name _ commit; do
   [ "$got" = "$commit" ] || { echo "omz pin $name: expected $commit, got '$got'"; exit 1; }
 done < omz/pins
 if [ "$mode" = full ]; then
-  # getRelease installs these Full mode Tools, so they belong there too
-  for c in tmux-fingers just; do
-    ! excluded "$c" || continue
-    test -x "$HOME/.local/bin/$c" || { echo "missing from ~/.local/bin: $c"; exit 1; }
-  done
   # each vim plugin is at the commit vim/pins records for it; pathogen is one
   # file, downloaded from the commit recorded beside it
   while read -r name _ commit; do
@@ -112,7 +121,6 @@ if [ "$mode" = full ]; then
   fi
 else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
-  if command -v just; then echo "Minimal mode installed just"; exit 1; fi
   excluded zsh omz || zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"
   if printf '%s\n' "$zsh_stderr" | grep -i tmux; then echo "zsh startup warned about tmux"; exit 1; fi
   # Minimal mode has no nvim, so Git must open vim rather than a missing editor

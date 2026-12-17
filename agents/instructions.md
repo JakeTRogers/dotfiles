@@ -29,3 +29,7 @@ Put each decision that is the maintainer's to make through the question tool, on
 - Make each question stand on its own: name the decision and the context it depends on, since the dialog can hide what you wrote before it.
 - Stop and wait for the answers before acting on them.
 - When you cannot ask (no question tool, a failed call, or nobody to answer), do not decide yourself: put the question and your recommendation in your reply, change nothing that depends on it, and stop, unless a skill says to go ahead.
+
+## GitHub
+
+Read an issue with `gh issue view <n> --json number,title,body,labels,comments`, and a pull request with `gh pr view <n> --json number,title,body,comments,reviews`. Without `--json`, `gh` leaves out either the comments or the title and body.

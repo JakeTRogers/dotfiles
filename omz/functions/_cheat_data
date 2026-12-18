@@ -41,7 +41,7 @@ local functions_dir="$zc/functions"
 # 1. Curated key bindings.
 #
 # Sourced from omz/zshrc (^space), `fzf --zsh` (^t/^r/alt-c), and the chord
-# loop plus picker --header/--bind strings in fzf/fzf-git.sh.
+# loop plus picker --header/--bind strings in fzf-git.sh, pinned in fzf/pins.
 # ---------------------------------------------------------------------------
 local -a curated
 curated=(

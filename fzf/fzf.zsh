@@ -74,12 +74,19 @@ if command -v fzf &> /dev/null; then
 
   # override fzf git integration defaults
   _fzf_git_fzf() {
+    # The stash and reflog pickers list newest first, as the commit picker
+    # does, and keep that order while filtering, which fzf-git.sh has only the
+    # commit picker do. Each runs fzf through this function.
+    local -a order
+    case ${funcstack[2]-} in
+      _fzf_git_stashes|_fzf_git_lreflogs) order=(--no-sort) ;;
+    esac
     fzf --height=80% --tmux 100%,100% \
         --layout=reverse --multi --min-height=20 --border \
         --border-label-pos=2 \
         --color='header:italic:underline' \
         --preview-window='bottom,70%,border-top' \
-        --bind='ctrl-/:change-preview-window(down,50%,border-top|hidden|)' "$@"
+        --bind='ctrl-/:change-preview-window(down,50%,border-top|hidden|)' $order "$@"
   }
 
   # gcof, gaf, and gswt live in omz/functions/ alongside every other user

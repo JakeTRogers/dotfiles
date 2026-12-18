@@ -39,6 +39,26 @@ expect "the CTRL-R preview prints the command of an entry listed without perl" \
 expect "the CTRL-R preview leaves the backslashes in a command as they are" \
   "printf 'a\\nb' | tr a-z A-Z" "$(_fzf_history_preview $'141\tprintf \'a\\nb\' | tr a-z A-Z' zsh -f)"
 
+# The stash and reflog pickers keep git's newest-first order while filtering,
+# as fzf-git.sh has only its commit picker do. Its pickers run fzf through
+# _fzf_git_fzf, which fzf.zsh redefines: stand-ins for three of them call it as
+# theirs do, in the middle of a pipeline, and a stand-in fzf says whether it
+# was told not to sort.
+_fzf_git_order() {  # _fzf_git_order <picker>: kept or sorted
+  PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"
+    fzf() { (( ${argv[(Ie)--no-sort]} )) && print kept || print sorted }
+    _fzf_git_stashes() { print "stash@{0}: WIP" | _fzf_git_fzf --border-label Stashes "$@" | cut -d: -f1 }
+    _fzf_git_lreflogs() { print "HEAD@{0} abc1234" | _fzf_git_fzf --ansi --border-label Reflogs "$@" | cat }
+    _fzf_git_files() { print "a.txt" | _fzf_git_fzf -m --border-label Files "$@" | cat }
+    $2' zsh "$repo/fzf/fzf.zsh" "$1" 2>&1
+}
+local fzf_picker
+for fzf_picker in _fzf_git_stashes _fzf_git_lreflogs; do
+  expect "$fzf_picker keeps git's newest-first order while filtering" 'kept' "$(_fzf_git_order $fzf_picker)"
+done
+expect "_fzf_git_files sorts by the best match while filtering" 'sorted' "$(_fzf_git_order _fzf_git_files)"
+
 # Every picker gets the Tokyo Night colors from FZF_DEFAULT_OPTS, but fzf-tab
 # does not read it, so Tab completion gets them from its fzf-flags style. A
 # style set for one command replaces the general one, so the commit completions,

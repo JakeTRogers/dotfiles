@@ -38,7 +38,7 @@ exist:
 | ---- | ------ |
 | Functions | The docstring header of each `functions/` file |
 | Aliases | The comment above each alias in `aliases.zsh` |
-| Key bindings | A curated table in `functions/_cheat_data` — `bindkey -L` reports widget names, not meanings, and the in-picker bindings exist only inside `--header` strings in `fzf/fzf-git.sh` |
+| Key bindings | A curated table in `functions/_cheat_data` — `bindkey -L` reports widget names, not meanings, and the in-picker bindings exist only inside `--header` strings in fzf-git.sh, which `fzf/pins` pins |
 | tmux bindings | The same curated table, transcribed from `tmux list-keys` against `tmux/tmux.conf` so the bindings that the plugins (pain-control, yank, logging, resurrect) and tmux-fingers make are included, not just the eleven written by hand |
 
 [CONVENTIONS.md](CONVENTIONS.md) says what a function and an alias need to appear here. The

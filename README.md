@@ -42,7 +42,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - bat refuses a theme cache that an older bat built, so after a Tool upgrade of bat, such as `getRelease upgrade --all`, the next zsh to start rebuilds the cache in the background
 - [fd](https://github.com/sharkdp/fd) - A simple, fast and user-friendly alternative to find
 - [fzf](https://github.com/junegunn/fzf) - A command-line fuzzy finder
-  - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
+  - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf, pinned to a specific commit in [fzf/pins](fzf/pins) to reduce supply chain risk
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
   - Every picker, Tab completion included, has the Tokyo Night colors of bat and delta
   - Completing a Git branch, tag or commit previews it (see [omz/README.md](omz/README.md#completions))

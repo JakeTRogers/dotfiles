@@ -107,3 +107,13 @@ _Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag 
 **Label set**:
 A named group of GitHub labels, such as the triage labels, with the one color and description each label has in every repository.
 _Avoid_: profile, label profile, palette, theme
+
+### Agents
+
+**Global instructions**:
+The one set of rules that every coding agent session loads, in every repo.
+_Avoid_: CLAUDE.md, custom instructions, agent instructions
+
+**Agent shell**:
+A shell that a coding agent runs commands in, set up so that the commits made there are unsigned. Not every shell an agent uses is one.
+_Avoid_: AI shell, agent terminal

@@ -71,3 +71,7 @@ alias n=nvim
 # bat stuff
 # bat with no decorations (plain output)
 alias batp='bat --plain'
+
+# just stuff
+# Pick just recipes to run with fzf, each previewed (just --choose)
+alias jc='just --choose'

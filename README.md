@@ -46,6 +46,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf, pinned to a specific commit in [fzf/pins](fzf/pins) to reduce supply chain risk
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
   - Every picker, Tab completion included, has the Tokyo Night colors of bat and delta
+  - Every picker but Tab completion has fzf's full style inside a rounded frame, with lines between its sections, and the pickers here list their keys in a footer
   - Completing a Git branch, tag or commit previews it, as does completing a file, a directory, a process, a systemd unit or an environment variable (see [omz/README.md](omz/README.md#completions))
   - `<` and `>` move between the groups of a Tab completion list
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub

@@ -2,13 +2,21 @@
 if command -v fzf &> /dev/null; then
   # The colors of every fzf picker: Tokyo Night in its "night" variant, which
   # bat and delta use too. They are the ones in folke/tokyonight.nvim's
-  # extras/fzf/tokyonight_night.sh, plus its blue for the label on a border.
+  # extras/fzf/tokyonight_night.sh, plus its blue for the label on a border
+  # and its orange of the header for the footer, where pickers list their keys.
+  #
+  # Each picker has fzf's full style inside a rounded frame: a line between the
+  # input, the list, the header, the footer and the preview, the current line
+  # highlighted across, and the count of matches on the input line. --style
+  # comes first, as --border then replaces the line it sets for the frame.
+  # The frame also keeps --tmux to a popup on tmux 3.7 and later, where fzf
+  # would otherwise open a floating pane, which is not modal.
   () {
-    local colors='--color=bg+:#283457,bg:#16161e,border:#27a1b9,fg:#c0caf5,gutter:#16161e'
+    local colors='--color=bg+:#283457,bg:#16161e,border:#27a1b9,fg:#c0caf5,footer:#ff9e64,gutter:#16161e'
     colors+=',header:#ff9e64,hl+:#2ac3de,hl:#2ac3de,info:#545c7e,label:#7aa2f7,marker:#ff007c'
     colors+=',pointer:#ff007c,prompt:#2ac3de,query:#c0caf5:regular,scrollbar:#27a1b9'
     colors+=',separator:#ff9e64,spinner:#ff007c'
-    export FZF_DEFAULT_OPTS="--height 80% --tmux 100%,100% --layout reverse --border rounded $colors"
+    export FZF_DEFAULT_OPTS="--height 80% --tmux 100%,100% --layout reverse --style full:line --border rounded $colors"
 
     # fzf-tab, which runs Tab completion, does not read FZF_DEFAULT_OPTS, as
     # some options there would break it, so it gets the colors on their own. A
@@ -131,8 +139,10 @@ if command -v fzf &> /dev/null; then
     case ${funcstack[2]-} in
       _fzf_git_stashes|_fzf_git_lreflogs) order=(--no-sort) ;;
     esac
+    # --border alone would draw the line of the full style in FZF_DEFAULT_OPTS,
+    # which also takes --tmux to a floating pane rather than a popup
     fzf --height=80% --tmux 100%,100% \
-        --layout=reverse --multi --min-height=20 --border \
+        --layout=reverse --multi --min-height=20 --border=rounded \
         --border-label-pos=2 \
         --color='header:italic:underline' \
         --preview-window='bottom,70%,border-top' \

@@ -84,6 +84,10 @@ for fzf_picker in _fzf_git_stashes _fzf_git_lreflogs; do
   expect "$fzf_picker keeps git's newest-first order while filtering" 'kept' "$(_fzf_git_order $fzf_picker)"
 done
 expect "_fzf_git_files sorts by the best match while filtering" 'sorted' "$(_fzf_git_order _fzf_git_files)"
+# A bare --border would take the line that --style full:line sets
+expect "the fzf-git pickers keep the rounded frame" '--border=rounded' \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"; fzf() { print -r -- ${(M)@:#--border(|=*)} }; _fzf_git_fzf --border-label Files' zsh "$repo/fzf/fzf.zsh" 2>&1)"
 
 # Every picker gets the Tokyo Night colors from FZF_DEFAULT_OPTS, but fzf-tab
 # does not read it, so Tab completion gets them from its fzf-flags style. A
@@ -110,6 +114,12 @@ fzf_words=(${(z)fzf_opts})
 fzf_colors=${fzf_words[(r)--color=*]}
 expect "every picker gets the night variant's colors" 'bg+:#283457 bg:#16161e fg:#c0caf5' \
   "${(j: :)${(@M)${(@s:,:)fzf_colors#--color=}:#(bg|bg+|fg):*}}"
+# --style sets a line for the frame too, so the rounded frame comes after it.
+# The frame also keeps --tmux to a popup, rather than a floating pane.
+expect "every picker has fzf's full style, with lines, inside a rounded frame" '--style full:line --border rounded' \
+  "$(print -r -- "$fzf_opts" | grep -oE -- '--(style|border) [^ ]+' | paste -sd ' ' -)"
+expect "a footer, where pickers list their keys, has the color of a header" 'footer:#ff9e64 header:#ff9e64' \
+  "${(j: :)${(@M)${(@s:,:)fzf_colors#--color=}:#(footer|header):*}}"
 for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:argument-1' 'complete:git-switch:argument-1'; do
   expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
     "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"

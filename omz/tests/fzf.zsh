@@ -124,7 +124,8 @@ for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:arg
   expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
     "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"
 done
-for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: gshp: ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
+for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: gshp: grias:argument-1 gresign:argument-1 gcfuh:option--base-1 \
+  ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
   expect "${fzf_context%:*} keeps its order while filtering" '--no-sort' \
     "$(_fzf_tab_flags "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref" | grep -xe '--no-sort')"
 done

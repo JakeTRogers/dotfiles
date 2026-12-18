@@ -8,24 +8,14 @@ function _git_tag_semver() {
     '(-n --dry-run)'{-n,--dry-run}'[print the plan, then stop]' \
     '(-y --yes)'{-y,--yes}'[skip the confirmation prompt]' \
     '1::version part or commit:__git_tag_semver_first' \
-    '2::commit:__git_tag_semver_commits'
+    '2::commit:_git_history'
 }
 
 # A commitizen repo takes a commit first; any other repo takes the version part
 function __git_tag_semver_first() {
   _alternative \
     'parts:version part (not in a commitizen repo):((major\:"increment the major version (X.0.0)" minor\:"increment the minor version (x.Y.0)" patch\:"increment the patch version (x.y.Z)"))' \
-    'commits:commit:__git_tag_semver_commits'
-}
-
-# Helper function to show recent commits
-function __git_tag_semver_commits() {
-  local -a commits
-  if git rev-parse --git-dir >/dev/null 2>&1; then
-    commits=('HEAD:Current HEAD')
-    commits+=(${(f)"$(git log --oneline --decorate -n 25 2>/dev/null | awk '{print $1":"substr($0, index($0,$2))}')"})
-  fi
-  _describe -V -t commits 'commit' commits
+    'commits:commit:_git_history'
 }
 
 _git_tag_semver "$@"

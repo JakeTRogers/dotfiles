@@ -122,12 +122,14 @@ hand for the custom functions above, and generated or vendored for other program
 [Completions](CONVENTIONS.md#completions) says which functions need one.
 
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
-`git_tag_semver` preserve `git log` order (newest first). This applies to native Zsh
-completion and fzf-tab, including when filtering: matches are not re-ranked by fuzzy
-score. `gciaf` and `gcif` exclude `fixup!` commits, and when nothing is in scope, as on
-the default branch with `HEAD` at a release tag, they say so (`no commits after v1.6.2 to
-fix up`) and insert nothing. `git_tag_semver` offers the `HEAD` shortcut first, followed by
-newest-first commit hashes.
+`gshp`, `grias`, `gresign`, `gcfuh --base` and `git_tag_semver` preserve `git log` order
+(newest first). This applies to native Zsh completion and fzf-tab, including when filtering:
+matches are not re-ranked by fuzzy score. `gshp`, `grias`, `gresign`, `gcfuh --base` and
+`git_tag_semver` offer the last 200 commits of `HEAD`, each by its subject and the refs at it,
+and the branches and tags once the start of a name is typed: `completions/_git_history` lists
+them. `gciaf` and `gcif` exclude `fixup!` commits, and when nothing is in scope, as on the
+default branch with `HEAD` at a release tag, they say so (`no commits after v1.6.2 to fix up`)
+and insert nothing.
 
 `ghdr` completes pull request numbers, each with its title, in the same unsorted
 newest-first order that `gh pr list` gives. With no open Dependabot pull requests it says

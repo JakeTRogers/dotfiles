@@ -71,14 +71,14 @@ if command -v fzf &> /dev/null; then
     # --no-sort is for the lists of commits, as above
     local order
     for context order in \
-      '(gciaf|gcif|ghist|gshp):*' --no-sort \
+      '(gciaf|gcif|ghist|gshp|grias|gresign):*' --no-sort \
       'git_tag_semver:argument-[12]' --no-sort \
-      '(grias|gresign|gwtland):*' '' \
-      'gcfuh:option-*' ''; do
+      'gcfuh:option-*' --no-sort \
+      'gwtland:*' ''; do
       zstyle ":fzf-tab:complete:$context" fzf-flags $colors $order $preview
     done
-    for context in '(gciaf|gcif|ghist|gshp):*' 'git_tag_semver:argument-[12]' '(grias|gresign|gwtland):*' \
-      'gcfuh:option-*' 'kill:*' 'systemctl-*:*' "$vars:*"; do
+    for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' 'gcfuh:option-*' \
+      'gwtland:*' 'kill:*' 'systemctl-*:*' "$vars:*"; do
       zstyle ":fzf-tab:complete:$context" fzf-min-height 20
       zstyle ":fzf-tab:complete:$context" popup-min-size 120 24
     done

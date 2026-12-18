@@ -1,0 +1,28 @@
+#!/usr/bin/env zsh
+# gwtland - the gwtland function as a command, for a shell that cannot run zsh
+# functions, such as the bash that Copilot runs every command in. In zsh the
+# function runs instead, since a function comes before a command.
+#
+# ~/bin holds a link to this file, so the functions are found where the link
+# leads, in the Checkout. It starts no zshrc, Oh My Zsh or prompt, which print
+# without a terminal, and sets only what the functions get from them: the
+# functions on fpath and the colour variables. The function gets the arguments
+# and streams as they are, and its status is this command's.
+#
+# The function's cd out of the worktree moves only this command, not the shell
+# that ran it, which is left in a directory that is gone. So when the worktree
+# it ran in no longer exists, it says where to continue: after a landing, and
+# after a failure that came once the worktree was removed, such as a branch
+# that git could not delete.
+
+omz=${0:A:h:h}
+fpath=("$omz/functions" $fpath)
+autoload -Uz -- "$omz"/functions/*(.N:t)
+source "$omz/variables.zsh"
+top=$(git rev-parse --show-toplevel 2>/dev/null)
+gwtland "$@"
+rc=$?
+if [[ -n $top && ! -d $top ]]; then
+  pprint "🔵 The worktree $top that gwtland ran in is gone: a shell or agent session that was in it must continue from $PWD" "$fgBlue"
+fi
+exit $rc

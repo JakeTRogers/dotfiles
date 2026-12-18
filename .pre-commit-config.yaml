@@ -78,20 +78,21 @@ repos:
         name: zsh syntax check (zsh -n)
         language: system
         entry: bin/zsh_syntax_check
-        files: ^(omz/(functions|completions)/[^/]+|omz/zshrc|omz/(install|configure)\.sh|.*\.zsh)$
+        files: ^(omz/(functions|completions|scripts)/[^/]+|omz/zshrc|omz/(install|configure)\.sh|.*\.zsh)$
       - id: zsh-function-test
         name: zsh function correctness checks
         # `zsh -n` above only parses. This lints the functions and runs the
         # omz/tests files that the changed files affect, which drive the
-        # functions, their completions, zshrc, the aliases, the colour
-        # variables, fzf.zsh's previews and its fzf-git.sh options, the
-        # post-merge hook and what repos reads from the pre-push hook.
+        # functions, their completions, the commands in omz/scripts, zshrc,
+        # the aliases, the colour variables, fzf.zsh's previews and its
+        # fzf-git.sh options, the post-merge hook and what repos reads from the
+        # pre-push hook.
         language: system
         entry: bin/zsh_function_test
         # One run with every file: it picks the test files itself, and runs
         # them side by side. pre-commit's own batches would each start a share.
         require_serial: true
-        files: ^(omz/(functions|completions|tests)/[^/]+|omz/zshrc|omz/(aliases|checkout_reminder|variables)\.zsh|fzf/fzf\.zsh|git/git-template/hooks/(post-merge|pre-push)|bin/zsh_function_test)$
+        files: ^(omz/(functions|completions|scripts|tests)/[^/]+|omz/zshrc|omz/(aliases|checkout_reminder|variables)\.zsh|fzf/fzf\.zsh|git/git-template/hooks/(post-merge|pre-push)|bin/zsh_function_test)$
       - id: pins-test
         name: plugin pin checks
         # Drives the pin scripts against local fixture repositories, with no

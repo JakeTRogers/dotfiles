@@ -30,7 +30,7 @@ Land the branch of the linked worktree you are in on the branch it started from,
 1. Rebase the worktree's branch onto the tip of the start branch, unsigned (git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs), when the start branch has moved on. No other branch is moved, here or in step 2.
 2. Fold the fixup!, squash! and amend! commits whose target is one of the branch's own commits, in an unsigned autosquash rebase. One whose target has already landed is kept for gresign to fold. A squash! opens your editor; without a terminal, its message is added to its target's as it is. A branch on the tip of the start branch with nothing to fold is not rewritten.
 3. Fast-forward the start branch to the rebased branch: with git merge --ff-only in the worktree that has the start branch checked out, or with git fetch . <branch>:<start branch> when none has. Neither can move the start branch anywhere but forward.
-4. cd this shell to the start branch's worktree, or to the main worktree when the start branch is not checked out, then git worktree remove the worktree and delete its branch, once it is merged into the start branch.
+4. cd this shell to the start branch's worktree, or to the main worktree when the start branch is not checked out, then git worktree remove the worktree and delete its branch, once it is merged into the start branch. Only the zsh function moves the shell that calls it: the gwtland command on PATH, which a shell without the zsh functions runs, such as bash, prints where to continue instead.
 
 The start branch is the argument, or else the branch's upstream when that is a local branch. The worktree hooks in agents/hooks set it, as does git worktree add -b <name> --track <path> <start branch>.
 

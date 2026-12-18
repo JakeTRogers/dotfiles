@@ -166,6 +166,8 @@ behavior. Rebase execution order is unchanged.
 
 Standalone scripts for specific tasks, symlinked into `~/bin`, which `zshrc` puts on `PATH`:
 
+- **`gresign`** - Runs the `gresign` function as a command, for a shell that cannot run zsh functions, such as the bash that Copilot runs every command in. It loads the functions from the Checkout and sets the colour variables, without zshrc, Oh My Zsh or the prompt, and exits with the function's status. In zsh the function runs instead, since a function comes before a command
+- **`gwtland`** - Runs the `gwtland` function the same way. A command cannot `cd` the shell that ran it, so after a landing it adds a line that names the directory to continue from, since the worktree that shell was in is gone
 - **`merge_kube_configs.zsh`** - Merge multiple kubeconfig files
 
 #### `gitstatusd/`

@@ -6,29 +6,24 @@
 # Used by git fixup-related completions (gciaf, gcif)
 function _commits_since_merge() {
   if git rev-parse --git-dir >/dev/null 2>&1; then
-    local -a commits
+    local -a commits range
     local merge_base
-    local log_output
-    local line
     local boundary_name
 
     # Same Rewrite boundary as gcfuh; empty means there is none and the whole
     # history is in scope
     merge_base=$(_gcfuh_base)
 
-    # With a Rewrite boundary, show commits since then; otherwise show recent commits
+    # With a Rewrite boundary, show commits since then; otherwise show recent
+    # commits. Each is hash:subject (refs), as _git_history lists them, and the
+    # hash, the candidate, holds no colon to escape.
     if [[ -n "$merge_base" ]]; then
-      log_output=$(git log --oneline --no-decorate --grep='^fixup! ' --invert-grep "$merge_base"..HEAD 2>/dev/null)
+      range=("$merge_base"..HEAD)
     else
-      log_output=$(git log --oneline --no-decorate --grep='^fixup! ' --invert-grep -n 25 2>/dev/null)
+      range=(-n 25)
     fi
-
-    # NF skips the blank line an empty log leaves, which would otherwise
-    # become a bare ":" candidate
-    commits=()
-    while IFS= read -r line; do
-      [[ -n "$line" ]] && commits+=("$line")
-    done < <(printf '%s\n' "$log_output" | awk 'NF {print $1":"substr($0, index($0,$2))}')
+    commits=(${(f)"$(git log --no-show-signature --format='%h:%s%d' --grep='^fixup! ' --invert-grep "${range[@]}" 2>/dev/null)"})
+    commits=("${(@)commits:#}")
 
     if [[ ${#commits[@]} -gt 0 ]]; then
       _describe -V -t commits 'commits' commits

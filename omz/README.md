@@ -127,9 +127,9 @@ Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit argume
 matches are not re-ranked by fuzzy score. `gshp`, `grias`, `gresign`, `gcfuh --base` and
 `git_tag_semver` offer the last 200 commits of `HEAD`, each by its subject and the refs at it,
 and the branches and tags once the start of a name is typed: `completions/_git_history` lists
-them. `gciaf` and `gcif` exclude `fixup!` commits, and when nothing is in scope, as on the
-default branch with `HEAD` at a release tag, they say so (`no commits after v1.6.2 to fix up`)
-and insert nothing.
+them. `gciaf` and `gcif` list the commits after the Rewrite boundary the same way, without
+the `fixup!` commits, and when nothing is in scope, as on the default branch with `HEAD` at a
+release tag, they say so (`no commits after v1.6.2 to fix up`) and insert nothing.
 
 `ghdr` completes pull request numbers, each with its title, in the same unsorted
 newest-first order that `gh pr list` gives. With no open Dependabot pull requests it says

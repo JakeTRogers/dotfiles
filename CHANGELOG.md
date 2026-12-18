@@ -1,3 +1,9 @@
+## v7.2.0 (2026-12-17)
+
+### Feature
+
+- **agents**: say which gh commands read an issue and a pull request
+
 ## v7.1.0 (2026-12-17)
 
 ### Feature

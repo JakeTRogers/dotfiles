@@ -1,25 +1,26 @@
 ################################
-# rgf - Fuzzy find a file containing a pattern and open it in the editor
+# rgf - Search files with rg as you type, and open the picked match at its line in the editor
 # Arguments:
 #   -h, --help  Show help
 #   --  End the options, so the next argument is the pattern even if it is -h
-#   $1 - The pattern to search for
+#   $1 - The pattern to start with, if any
 # Outputs:
-#   Interactive fzf selection of files containing the pattern, then opens the selected file at the matching line in the default editor
+#   Interactive fzf picker that runs rg again whenever the query changes, with a preview of the file around the match, then opens the selected file at the matching line in the default editor
 # Returns:
-#   0 on success, 1 if no selection made or pattern is empty
+#   0 on success, 1 if no selection made or rg or fzf is missing
 ################################
 
 emulate -L zsh
-setopt local_options extended_glob
 
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   _print_help <<'EOF'
-Usage: rgf [--] <pattern>
-Search the current directory with rg, pick a match with fzf, and open its file at the matching line in $EDITOR (vim when it is unset).
+Usage: rgf [--] [pattern]
+Search the current directory with rg as you type, pick a match with fzf, and open its file at the matching line in $EDITOR (vim when it is unset). The preview shows the file around the match.
+
+CTRL-T switches between rg mode, where each change of the query searches the files again, and fzf mode, where the query filters the matches rg found. Each mode keeps its own query.
 
 Arguments:
-  pattern     A regular expression, as rg reads it; it may start with -
+  pattern     The query to start with: a regular expression, as rg reads it, which may start with -. It ignores case while it has no capital letter
 
 Options:
   -h, --help  Show this help
@@ -30,24 +31,49 @@ fi
 
 # `--` ends the options: the argument after it is the pattern
 [[ $1 == -- ]] && shift
-local query="$1"
-if [[ -z "$query" ]]; then
-  pprint "🔴 rgf: a pattern must be provided" "$fgRed" >&2
-  pprint "Run 'rgf --help' for usage." "$fgYellow" >&2
-  return 1
-fi
-local file
-file=$(rg --line-number --no-heading -- "$query" | fzf --delimiter : --nth 1,2,3..) || return
-[[ -n "$file" ]] || return 1
+_require rg fzf || return 1
 
-# rg emits "path:line:text", and the path may itself contain colons, so
-# splitting on the first colon loses part of the name. Strip from the first
-# ":<digits>:" instead: "%%" removes the longest matching suffix, which is the
-# leftmost such position. <-> is zsh's "one or more digits" glob.
-local f l rest
-f=${file%%:<->:*}
-rest=${file#"$f":}
-l=${rest%%:*}
+local when=never
+_use_color --color && when=always
+
+# rg puts a NUL after the path and after the line number, where it would put a
+# colon, so no path or text can be taken for the other fields. fzf shows the
+# colons, and prints the line number, which holds no colon, before the path.
+# The preview takes the path as {s1}: {1} would lose a space at either end of a
+# file's name, as fzf trims a field it fills in. An empty query searches for
+# nothing, rather than listing every line. fzf runs this in a shell of its own,
+# with {q} filled in and quoted.
+local rg_cmd="[ -z {q} ] || rg --null --field-match-separator '\\x00' --line-number --no-heading --color=$when --smart-case -- {q} 2>/dev/null"
+
+# CTRL-T keeps the query of the mode it leaves in a file and gives back the one
+# of the mode it enters. A query is the last argument of the actions it prints,
+# after a colon, so that fzf reads it to the end as it is.
+local rg_query fzf_query
+rg_query=$(mktemp -t rgf_rg.XXXXXX) || return 1
+fzf_query=$(mktemp -t rgf_fzf.XXXXXX) || { rm -f -- "$rg_query"; return 1 }
+trap "rm -f -- ${(q)rg_query} ${(q)fzf_query}" EXIT INT TERM
+local rg_ghost='Type a pattern for rg' fzf_ghost='Type to filter the matches'
+local toggle="case \$FZF_PROMPT in
+  rg*) printf %s {q} > ${(qq)rg_query}
+    printf %s 'unbind(change)+change-prompt(fzf> )+change-ghost($fzf_ghost)+enable-search+change-query:'
+    cat ${(qq)fzf_query} ;;
+  *) printf %s {q} > ${(qq)fzf_query}
+    printf %s 'rebind(change)+change-prompt(rg> )+change-ghost($rg_ghost)+disable-search+change-query:'
+    cat ${(qq)rg_query} ;;
+esac"
+
+local pick
+pick=$(fzf --ansi --disabled --query "$1" --prompt 'rg> ' --ghost "$rg_ghost" \
+  --delimiter '\x00' --with-nth '{1}:{2}:{3..}' --accept-nth '{2}:{1}' \
+  --bind "start:reload:$rg_cmd" \
+  --bind "change:reload:sleep 0.1; $rg_cmd" \
+  --bind "ctrl-t:transform:$toggle" \
+  --footer 'CTRL-T (switch rg/fzf)' \
+  --preview "bat --color=$when --style=numbers --decorations=always --highlight-line {2} -- {s1}" \
+  --preview-window 'down,60%,+{2}/2') || return
+[[ -n "$pick" ]] || return 1
+
+local line=${pick%%:*} file=${pick#*:}
 local -a editor_cmd
 editor_cmd=( ${(z)${EDITOR:-vim}} )
-"${editor_cmd[@]}" "+${l}" -- "$f"
+"${editor_cmd[@]}" "+${line}" -- "$file"

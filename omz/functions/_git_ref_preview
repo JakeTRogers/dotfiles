@@ -10,9 +10,9 @@
 #   $1  The entry as the list shows it: a name, or "name  -- description". The
 #       name may be quoted with backslashes, or the end of a range (main..name)
 # Outputs:
-#   For a branch or tag, its recent commits. For any other commit, its diff,
-#   through delta where it is installed and color is on, and as Git prints it
-#   otherwise. For anything else, such as an option or a file, nothing.
+#   For a branch or tag, its recent commits. For any other commit, its hash,
+#   refs, author, date and message, and its diff, through delta where it is
+#   installed and color is on, and as Git prints it otherwise. For anything else, such as an option or a file, nothing.
 #######################################
 emulate -L zsh
 setopt local_options extended_glob
@@ -49,9 +49,10 @@ if [[ -n $ref ]]; then
   git log --graph --date=short --color=$when --max-count=100 \
     --pretty='tformat:%C(auto)%cd %h%d %s' "$ref" -- 2>/dev/null
 elif [[ -n $commit ]]; then
-  # One line names the commit, so that its diff shows in a low pane too. -m
-  # with the first parent shows what a merge brought in, not only its conflicts.
-  local -a show=(git show -m --first-parent --color=$when --pretty='tformat:%C(auto)%h%d %s' "$commit" --)
+  # The commit as git show prints it by default: its hash and refs, author,
+  # date and whole message, then its diff. -m with the first parent shows what
+  # a merge brought in, not only its conflicts.
+  local -a show=(git show -m --first-parent --color=$when --pretty=medium --decorate=short "$commit" --)
   # fzf in a tmux popup has the PATH of the tmux server, which can lack the
   # directory that getRelease installs delta in
   local delta=${commands[delta]:-$HOME/.local/bin/delta}

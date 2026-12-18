@@ -137,12 +137,12 @@ so and inserts nothing; outside a GitHub repo, or when `gh` is not logged in, it
 nothing.
 
 While a Git branch, tag or commit is completed, fzf-tab previews the highlighted one: the recent
-commits of a branch or tag, or the diff of a commit, through delta where it is installed. This
-covers Git's own commands and the functions here that complete one, such as `gciaf`, `ghist`,
-`grias` and `gcfuh --base`. An entry that is neither, such as a file or an option, has an empty
-preview. A list without one has none, such as the subcommands of `git stash` or the remotes of
-`git push`, as has `git -C <path>`. `functions/_git_ref_preview` prints the preview, and
-`fzf/fzf.zsh` sets it.
+commits of a branch or tag, or a commit's author, date, message and diff, through delta where it
+is installed. This covers Git's own commands and the functions here that complete one, such as
+`gciaf`, `ghist`, `grias` and `gcfuh --base`. An entry that is neither, such as a file or an
+option, has an empty preview. A list without one has none, such as the subcommands of
+`git stash` or the remotes of `git push`, as has `git -C <path>`. `functions/_git_ref_preview`
+prints the preview, and `fzf/fzf.zsh` sets it.
 
 Other lists preview their entries too, as `functions/_tab_preview` prints them: files through
 bat and directories as a tree, where all of them are in one directory, Git's lists of files

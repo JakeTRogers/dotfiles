@@ -124,7 +124,7 @@ for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:arg
   expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
     "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"
 done
-for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
+for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: gshp: ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
   expect "${fzf_context%:*} keeps its order while filtering" '--no-sort' \
     "$(_fzf_tab_flags "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref" | grep -xe '--no-sort')"
 done
@@ -137,7 +137,7 @@ _fzf_tab_preview() {  # _fzf_tab_preview <context> <command line> [entry...]: ye
 }
 for fzf_context in 'git-switch:argument-1|git switch' 'git-rebase:options-argument-1|git rebase' \
   'git-commit:option--fixup-1|git commit --fixup=' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
-  'gcif:argument-1|gcif' 'ghist:|ghist' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
+  'gcif:argument-1|gcif' 'ghist:|ghist' 'gshp:|gshp' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
   'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
   expect "completing a ref previews it: ${fzf_context#*|}" 'yes' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
@@ -206,7 +206,7 @@ _fzf_tab_size() {  # _fzf_tab_size <context> <command line> [entry...]: least ro
   print -r -- "${rows:--} ${${popup:--}//$'\n'/ }"
 }
 for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
-  'gcif:argument-1|gcif' 'ghist:|ghist' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
+  'gcif:argument-1|gcif' 'ghist:|ghist' 'gshp:|gshp' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
   'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
   expect "a list with a preview has room for it: ${fzf_context#*|} (${fzf_context%%:*})" '20 120 24' \
     "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"

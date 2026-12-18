@@ -7,8 +7,8 @@
 # Every check runs a Tool's own configure.sh with HOME in a throwaway
 # directory, a stand-in for $elevate that records each command instead of
 # running it, and stand-ins first on PATH for the programs that would write
-# outside HOME. The checks need cmp from diffutils, stat and touch from GNU
-# coreutils, git, and zsh, which runs the omz Configure step.
+# outside HOME. The checks need awk, cmp from diffutils, stat and touch from
+# GNU coreutils, git, and zsh, which runs the omz Configure step.
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=bin/test_harness.sh

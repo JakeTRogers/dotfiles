@@ -83,16 +83,16 @@ repos:
         name: zsh function correctness checks
         # `zsh -n` above only parses. This lints the functions and runs the
         # omz/tests files that the changed files affect, which drive the
-        # functions, their completions, the commands in omz/scripts, zshrc,
-        # the aliases, the colour variables, fzf.zsh's previews and its
-        # fzf-git.sh options, the post-merge hook and what repos reads from the
-        # pre-push hook.
+        # functions, their completions, the commands in omz/scripts, zshrc
+        # and the Agent shell settings it sources, the aliases, the colour
+        # variables, fzf.zsh's previews and its fzf-git.sh options, the
+        # post-merge hook and what repos reads from the pre-push hook.
         language: system
         entry: bin/zsh_function_test
         # One run with every file: it picks the test files itself, and runs
         # them side by side. pre-commit's own batches would each start a share.
         require_serial: true
-        files: ^(omz/(functions|completions|scripts|tests)/[^/]+|omz/zshrc|omz/(aliases|checkout_reminder|variables)\.zsh|fzf/fzf\.zsh|git/git-template/hooks/(post-merge|pre-push)|bin/zsh_function_test)$
+        files: ^(omz/(functions|completions|scripts|tests)/[^/]+|omz/zshrc|omz/(aliases|checkout_reminder|variables)\.zsh|zsh/agent_shell\.sh|fzf/fzf\.zsh|git/git-template/hooks/(post-merge|pre-push)|bin/zsh_function_test)$
       - id: pins-test
         name: plugin pin checks
         # Drives the pin scripts against local fixture repositories, with no
@@ -127,12 +127,13 @@ repos:
         # <tool>/configure_test.sh, against a throwaway HOME that already
         # holds files, with a stand-in for $elevate, so nothing on the machine
         # changes. A change to one of the files in bin/ runs every Tool's
-        # checks, and a Tool with no checks passes.
+        # checks, and a Tool with no checks passes. The zsh Tool's checks also
+        # read zsh/agent_shell.sh, through the block its Configure step writes.
         language: system
         entry: bin/configure_test
         # One run with every file: it picks the Tools itself, each once
         require_serial: true
-        files: ^([^/]+/configure(_test)?\.sh|bin/(configure_test|configure_harness\.sh|test_harness\.sh))$
+        files: ^([^/]+/configure(_test)?\.sh|zsh/agent_shell\.sh|bin/(configure_test|configure_harness\.sh|test_harness\.sh))$
       - id: pre-push-test
         name: pre-push hook checks
         # Pushes from throwaway repos to local bare ones through the

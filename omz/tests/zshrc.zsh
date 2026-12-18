@@ -1,4 +1,4 @@
-# covers: omz/zshrc omz/checkout_reminder.zsh gpg/gpg-agent.conf
+# covers: omz/zshrc omz/checkout_reminder.zsh zsh/agent_shell.sh gpg/gpg-agent.conf
 #
 # zshrc chooses the editor from what is installed: Minimal mode has no nvim,
 # and a Rebuild of a Dev container with a Home volume leaves only vi. Start an

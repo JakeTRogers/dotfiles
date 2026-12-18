@@ -1,3 +1,37 @@
+## v8.0.0 (2026-12-18)
+
+### BREAKING CHANGE
+
+- the link in ZSH_CUSTOM leads to the removed copy until
+the fzf Configure step runs again, and the CTRL-G pickers are missing
+meanwhile. Run `just tool fzf`, or the Installer, after pulling this.
+
+### Feature
+
+- **fzf**: open the Tab previews below the list
+- **fzf**: show a commit's author, date and message in its Tab preview
+- **omz**: name the refs at each commit that gcif and gciaf offer
+- **omz**: complete grias, gresign and gcfuh -b from the history
+- **fzf**: preview the patch of the commit gshp's Tab list highlights
+- **git**: set a new worktree's start branch as its upstream
+- **omz**: list the keys of the fp and cheat pickers in a footer
+- **fzf**: draw every picker in fzf's full style inside a frame
+- **omz**: add jc, just --choose
+- **fzf**: preview files, processes, units and variables in Tab
+- **fzf**: list the files for fzf with fd
+- **omz**: preview the highlighted file in ff
+- **omz**: make rgf search with rg as you type
+- **omz**: add gcnv, git commit --no-verify
+- **omz**: add gshp, git show -p with commit history completion
+
+### Fix
+
+- **zsh**: give bash and sh logins the Agent shell settings
+- **omz**: run gresign and gwtland from bash
+- **agents**: drop instructions that skills, hooks or defaults cover
+- **agents**: drop rules that hooks, the env and the tools already cover
+- **fzf**: pin fzf-git.sh to a commit
+
 ## v7.2.0 (2026-12-17)
 
 ### Feature

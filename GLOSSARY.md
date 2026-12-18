@@ -102,6 +102,10 @@ _Avoid_: merge base, base commit
 The newest commit that history rewriting leaves alone: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history may be rewritten.
 _Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag is meant)
 
+**Start branch**:
+The local branch that a worktree's branch was created from, and that landing the worktree puts its commits on. Unlike the **Branch base**, it is a branch, not a commit, and need not be the default branch.
+_Avoid_: base branch, parent branch, target branch
+
 ### GitHub
 
 **Label set**:

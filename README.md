@@ -14,7 +14,7 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
 - [GnuPG](https://gnupg.org/)
   - [gpg-agent.conf](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html)
 - [Less](https://github.com/gwsw/less)
-- [tree](https://oldmanprogrammer.net/source.php?dir=projects/tree) - lists a directory as a tree, which the preview of fzf's ALT-C directory picker shows
+- [tree](https://oldmanprogrammer.net/source.php?dir=projects/tree) - lists a directory as a tree, which the previews of fzf's ALT-C directory picker and of Tab completion show
 - [Vim](https://www.vim.org/) - configured in Full mode only; Minimal mode installs the package without configuration
   - [.vimrc](https://github.com/vim/vim/blob/master/runtime/vimrc_example.vim)
   - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits in [vim/pins](vim/pins) to reduce supply chain risk; plugins no longer listed there are automatically removed
@@ -46,7 +46,8 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf, pinned to a specific commit in [fzf/pins](fzf/pins) to reduce supply chain risk
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
   - Every picker, Tab completion included, has the Tokyo Night colors of bat and delta
-  - Completing a Git branch, tag or commit previews it (see [omz/README.md](omz/README.md#completions))
+  - Completing a Git branch, tag or commit previews it, as does completing a file, a directory, a process, a systemd unit or an environment variable (see [omz/README.md](omz/README.md#completions))
+  - `<` and `>` move between the groups of a Tab completion list
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
   - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers, just and rtm-cli, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
   - getRelease installs no release younger than its cooldown, 10 days by default, except the maintainer's own: each run adds `JakeTRogers` to its `trustedOwners`, unless it is there already, and keeps the other owners (see [ADR 0004](docs/adr/0004-getrelease-cooldown-guards-tool-binaries.md))

@@ -102,6 +102,7 @@ _fzf_tab_style() {  # _fzf_tab_style <style> <context> <command line> [entry...]
 }
 _fzf_tab_flags() { _fzf_tab_style fzf-flags "$@" }
 local fzf_ref=$'main\2<\0>\0word\0main' fzf_file=$'a.py\2<\0>\0realdir\0\0word\0a.py' fzf_option=$'--all\2<\0>\0word\0--all'
+local fzf_name=$'origin\2<\0>\0word\0origin'
 local fzf_colors fzf_context
 fzf_opts="$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" \
   zsh -f -c 'source "$1"; print -r -- "$FZF_DEFAULT_OPTS"' zsh "$repo/fzf/fzf.zsh" 2>&1)"
@@ -131,16 +132,59 @@ for fzf_context in 'git-switch:argument-1|git switch' 'git-rebase:options-argume
   expect "completing a ref previews it: ${fzf_context#*|}" 'yes' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
 done
-for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'kill:argument-rest|kill' 'gcfuh:argument-rest|gcfuh'; do
+for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh'; do
   expect "completing anything else previews nothing: ${fzf_context#*|}" 'no' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
-for fzf_context in git-add:argument-rest git:argument-rest; do
-  expect "a list of files and options alone gets no preview ($fzf_context)" 'no' \
-    "$(_fzf_tab_preview "complete:$fzf_context" 'git add ' "$fzf_file" "$fzf_option")"
+expect "completing in another repository (git -C) gets no preview" 'no no' \
+  "$(_fzf_tab_preview complete:git-switch:argument-1 'git -C ../other switch ' "$fzf_ref") $(
+    _fzf_tab_preview complete:git-add:argument-rest 'git -C ../other add ' "$fzf_file")"
+
+# A list of files and directories previews them through _tab_preview, where
+# they are all in one directory, which the flag names, git's own lists without
+# a ref included. So does a list of processes, of systemd units, of the user's
+# own units after --user, or of environment variables.
+_fzf_tab_previewer() {  # _fzf_tab_previewer <context> <command line> [entry...]: ref, or the arguments of _tab_preview; none without a preview
+  local preview
+  preview="$(_fzf_tab_flags "$@" | sed -n 's/^--preview=//p')"
+  case $preview in
+    '') print none ;;
+    *_git_ref_preview*) print ref ;;
+    *) print -r -- "${preview#*&& _tab_preview }" ;;
+  esac
+}
+local fzf_dir="$sandbox/tab {1} dir {}/"
+local fzf_in_dir=$'b.py\2<\0>\0realdir\0'$fzf_dir$'\0args\0-f\0word\0b.py'
+# The current directory is an empty realdir, which each file repeats
+local fzf_file2=$'b.py\2<\0>\0realdir\0\0word\0b.py'
+for fzf_context in 'vim:argument-rest|vim' 'cd:|cd' 'git-add:argument-rest|git add' 'git:argument-rest|git add'; do
+  expect "a list of files in the current directory previews them: ${fzf_context#*|} (${fzf_context%%:*})" "path {2} ''" \
+    "$(_fzf_tab_previewer "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_file2" "$fzf_option")"
 done
-expect "completing in another repository (git -C) gets no preview" 'no' \
-  "$(_fzf_tab_preview complete:git-switch:argument-1 'git -C ../other switch ' "$fzf_ref")"
+expect "a list of files in another directory previews them, and names it" "path {2} ${(q)fzf_dir}" \
+  "$(_fzf_tab_previewer complete:vim:argument-rest 'vim ' "$fzf_in_dir")"
+expect "a list of files in two directories previews nothing" 'none' \
+  "$(_fzf_tab_previewer complete:vim:argument-rest 'vim ' "$fzf_file" "$fzf_in_dir")"
+expect "a list of processes previews them" 'pid {2}' \
+  "$(_fzf_tab_previewer complete:kill:argument-rest 'kill ' $'4242 zsh\2<\0>\0word\04242')"
+expect "a list of systemd units previews them" 'unit {2}' \
+  "$(_fzf_tab_previewer complete:systemctl-status:argument-rest 'systemctl status ' "$fzf_name")"
+expect "a list of the user's own systemd units previews them" 'unit {2} --user' \
+  "$(_fzf_tab_previewer complete:systemctl-status:argument-rest 'systemctl --user status ' "$fzf_name")"
+for fzf_context in '-parameter-:|echo $' '-brace-parameter-:|echo ${' 'export:|export' 'unset:|unset'; do
+  expect "a list of variables previews them: ${fzf_context#*|}" 'var {2}' \
+    "$(_fzf_tab_previewer "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
+done
+# fzf-tab's tmux popup has the environment of the tmux server, not the shell's
+expect "a list of variables opens in the shell, not in fzf-tab's tmux popup" 'fzf' \
+  "$(_fzf_tab_style fzf-command complete:export: 'export ' "$fzf_name")"
+
+# fzf-tab tells the groups of a list apart by their descriptions
+expect "the groups of a list are described, and < and > move between them" $'[%d]\n<\n>' \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"; zstyle -s :completion:complete:cd::descriptions format f; print -r -- "$f"' zsh "$repo/fzf/fzf.zsh"
+  )
+$(_fzf_tab_style switch-group complete:cd: 'cd ' "$fzf_file")"
 
 # fzf-tab sizes a picker for its list alone, which leaves the preview beside it
 # a few columns in a tmux popup and cuts the entries short. A list with a
@@ -161,14 +205,19 @@ for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh' '
   expect "a list without a preview keeps its size: ${fzf_context#*|}" '- -' \
     "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
-for fzf_context in git-add:argument-rest git:argument-rest; do
-  expect "a list of files and options alone keeps its size ($fzf_context)" '- -' \
-    "$(_fzf_tab_size "complete:$fzf_context" 'git add ' "$fzf_file" "$fzf_option")"
+for fzf_context in 'git-add:argument-rest|git add' 'git:argument-rest|git add' 'vim:argument-rest|vim' 'cd:|cd'; do
+  expect "a list of files has room for their preview: ${fzf_context#*|} (${fzf_context%%:*})" '20 120 24' \
+    "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_option")"
 done
+for fzf_context in 'kill:argument-rest|kill' 'systemctl-status:argument-rest|systemctl status' 'export:|export'; do
+  expect "a list of ${${fzf_context#*|}%% *} entries has room for their preview" '20 120 24' \
+    "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
+done
+expect "a list of files in two directories keeps its size" '- -' \
+  "$(_fzf_tab_size complete:vim:argument-rest 'vim ' "$fzf_file" "$fzf_in_dir")"
 
 # Subcommands, remotes, hosts and settings look like refs in the list, and the
 # same commands complete refs further on
-local fzf_name=$'origin\2<\0>\0word\0origin'
 for fzf_context in 'git stash' 'git bisect' 'git worktree' 'git worktree remove' 'git remote' 'git remote remove' \
   'git fetch' 'git fetch --prune' 'git pull' 'git push' 'git push -u' 'git clone' 'git config' 'git config --get' \
   'git help' 'git submodule update'; do
@@ -204,3 +253,23 @@ expect "the preview is in color as fzf runs it, and without it with NO_COLOR" 'y
        zsh -f -c "${fzf_ref_preview//\{2\}/HEAD}" 2>&1 | grep -q $'\e' && print -n 'yes ' || print -n no
      done)"
 expect "no branch's name was run by the preview" 'no' "$([[ -e "$fzf_repo/ran" ]] && print yes || print no)"
+
+# The file preview as fzf runs it. The directory it names holds braces that
+# fzf would fill in, were they not quoted: fzf takes a placeholder after a
+# backslash as text, and this checks for placeholders as fzf finds them. {2},
+# the entry's text, is all that fzf fills in, and a file's name runs nothing.
+local fzf_path_preview fzf_name_file
+mkdir -p "$fzf_dir"
+fzf_path_preview="$(_fzf_tab_flags complete:vim:argument-rest 'vim ' "$fzf_in_dir" | sed -n 's/^--preview=//p')"
+expect "the file preview takes nothing but the entry's text from fzf" '{2}' \
+  "$(print -r -- "$fzf_path_preview" |
+     grep -oE '\\?\{[+*sfr]*[0-9,.-]*\}|\\?\{q(:s?[0-9,.-]+)?\}|\\?\{fzf:(query|action|prompt)\}|\\?\{[+*]?f?nf?\}' |
+     grep -v '^\\' | sort -u)"
+for fzf_name_file in 'a b.py' 'x$(id>ran).py' "x';id>ran;'.py"; do
+  print -r -- 'print("one")' > "$fzf_dir$fzf_name_file"
+  expect "the file preview shows the file $fzf_name_file" '1' \
+    "$(cd -- "$sandbox" && NO_COLOR=1 zsh -f -c "${fzf_path_preview//\{2\}/${(qq)fzf_name_file}}" 2>&1 |
+       grep -c 'print("one")')"
+done
+expect "no file's name was run by the file preview" 'no' \
+  "$([[ -e $sandbox/ran || -e $fzf_dir/ran ]] && print yes || print no)"

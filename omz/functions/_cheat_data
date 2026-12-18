@@ -49,6 +49,7 @@ curated=(
   $'keys\tkey\tCTRL-T\tfzf file picker, inserts the path\ttxt:Fuzzy-find a file anywhere below the current directory and\\ninsert its path at the cursor. fd lists them, leaving out what\\n.gitignore names.\\n\\nPreview pane shows the file through bat.'
   $'keys\tkey\tCTRL-R\tfzf history search\ttxt:Fuzzy-find a previous command and put it on the line.\\n\\n  ?  toggle the preview pane (hidden by default)'
   $'keys\tkey\tALT-C\tfzf cd into a subdirectory\ttxt:Fuzzy-find a directory below the current one and cd into it.\\nfd lists them, leaving out what .gitignore names.\\n\\nPreview pane shows the directory tree.'
+  $'keys\tkey\t< >\tPrevious / next group of a Tab completion list\ttxt:fzf-tab names the groups of a list above it, such as the\\nprocesses and the process groups of kill. < shows the previous\\ngroup and > the next.\\n\\nSet in fzf/fzf.zsh.'
   $'keys\tkey\tCTRL-G ?\tThis cheatsheet\ttxt:Opens the searchable cheatsheet picker.\\n\\nReplaces the stock fzf-git binding list, which showed only the\\nCTRL-G chords in a cramped zle message area.'
 
   $'fzf-git\tkey\tCTRL-G CTRL-F\tFiles - git status\ttxt:Pick from files git reports as changed or untracked.\\n\\n  CTRL-O  open in browser      ALT-E   open in editor\\n  CTRL-/  cycle preview        TAB     multi-select\\n\\nAlso bound without the second CTRL: CTRL-G f'

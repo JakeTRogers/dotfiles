@@ -142,6 +142,14 @@ preview. A list without one has none, such as the subcommands of `git stash` or 
 `git push`, as has `git -C <path>`. `functions/_git_ref_preview` prints the preview, and
 `fzf/fzf.zsh` sets it.
 
+Other lists preview their entries too, as `functions/_tab_preview` prints them: files through
+bat and directories as a tree, where all of them are in one directory, Git's lists of files
+included; the whole command line of a process for `kill`; `systemctl status` of a unit, with
+`--user` for the user's own; and the value of an environment variable for `export`, `unset` and
+`$`. A list of variables opens in the shell rather than in a tmux popup, which would have the
+environment of the tmux server. A list split into groups, such as the processes and the process
+groups of `kill`, names them above it, and `<` and `>` move between them.
+
 The `ghist` and `git hist` displays, Oh My Zsh's Git log aliases, and the fzf commit
 picker (`CTRL-G CTRL-H`) already show newest-first history. The stash picker
 (`CTRL-G CTRL-S`) and reflog picker (`CTRL-G CTRL-L`) also retain newest-first order

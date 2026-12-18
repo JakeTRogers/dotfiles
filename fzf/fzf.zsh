@@ -13,34 +13,70 @@ if command -v fzf &> /dev/null; then
     # fzf-tab, which runs Tab completion, does not read FZF_DEFAULT_OPTS, as
     # some options there would break it, so it gets the colors on their own. A
     # style for one command replaces the general one, so each repeats them.
-    zstyle ':fzf-tab:*' fzf-flags $colors
-    # --no-sort keeps the commits and the Dependabot pull requests newest-first
-    # while filtering. omz/zshrc turns off the sort of the whole list.
+    # --no-sort keeps the Dependabot pull requests newest-first while
+    # filtering. omz/zshrc turns off the sort of the whole list.
     zstyle ':fzf-tab:complete:ghdr:*' fzf-flags $colors --no-sort
 
-    # A list that can hold a Git ref previews it. The preview is a flag rather
-    # than fzf-tab's fzf-preview style, which puts the command line in the code
-    # it runs: fzf would fill in the {2} of `git diff stash@{2}` there with the
-    # entry, and a branch's name would run. Here {2}, the entry's text, is the
+    # fzf-tab tells the groups of a list apart, such as the files and the
+    # options, by their descriptions, and < and > move between them
+    zstyle ':completion:*:descriptions' format '[%d]'
+    zstyle ':fzf-tab:*' switch-group '<' '>'
+
+    # A list previews what its highlighted entry names: a Git ref, a file or a
+    # directory, a process, a systemd unit or an environment variable. The
+    # preview is a flag rather than fzf-tab's fzf-preview style, which puts the
+    # command line in the code it runs: fzf would fill in the {2} of `git diff
+    # stash@{2}`, or the {} of `find -exec`, there with the entry, and a
+    # branch's or a file's name would run. Here {2}, the entry's text, is the
     # only thing filled in, and fzf quotes it.
     local functions_dir="${(q)${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}}/functions"
     local preview="--preview=autoload -Uz $functions_dir/_git_ref_preview $functions_dir/_use_color && _git_ref_preview {2}"
+    local tab_preview="--preview=autoload -Uz $functions_dir/_tab_preview $functions_dir/_use_color && _tab_preview"
     # fzf-tab sizes a picker for its list alone, too small for a preview beside
     # it. Give one with a preview at least 20 rows, and in tmux, where fzf-tab
     # opens a popup, 120 columns by 24 rows, as far as the window has room.
-    # --no-sort is for the lists of commits, as above.
-    local context order
+    local context
+
+    # Files and directories preview where all of them in the list are in one
+    # directory, the realdir that fzf-tab records for each in _ftb_compcap,
+    # which the flag then names, quoted so that fzf fills in nothing there.
+    # in_dir puts the directories in dirs, and succeeds when there is one. The
+    # current directory is empty, and (u) drops an empty string that repeats,
+    # so each starts with an x until it is named.
+    local in_dir='local -a dirs=("${(@u)${(@)${(@)${(@M)_ftb_compcap:#*[[:cntrl:]]realdir[[:cntrl:]]*}#*[[:cntrl:]]realdir[[:cntrl:]]}%%[[:cntrl:]]*}/#/x}"); (( $#dirs == 1 ))'
+    local path_preview="reply+=(${(q)tab_preview}\" path {2} \${(q)\${dirs[1]#x}}\")"
+    zstyle -e ':fzf-tab:*' fzf-flags "reply=(${(q)colors}); $in_dir && $path_preview"
+    zstyle -e ':fzf-tab:*' fzf-min-height "$in_dir && reply=(20)"
+    zstyle -e ':fzf-tab:*' popup-min-size "$in_dir && reply=(120 24)"
+
+    # A process shows its whole command line, a systemd unit its status, of
+    # the user's own units after --user, and an environment variable its
+    # value. fzf-tab's tmux popup has the environment of the tmux server
+    # rather than the shell's, so a list of variables opens in the shell.
+    local vars='(-parameter-|-brace-parameter-|export|unset)'
+    zstyle ':fzf-tab:complete:kill:*' fzf-flags $colors "$tab_preview pid {2}" --preview-window=down,3,wrap
+    zstyle -e ':fzf-tab:complete:systemctl-*:*' fzf-flags \
+      "reply=(${(q)colors} ${(q)tab_preview}\" unit {2}\${words[(r)--user]:+ --user}\")"
+    zstyle ":fzf-tab:complete:$vars:*" fzf-flags $colors "$tab_preview var {2}" --preview-window=down,3,wrap
+    zstyle ":fzf-tab:complete:$vars:*" fzf-command fzf
+
+    # --no-sort is for the lists of commits, as above
+    local order
     for context order in \
       '(gciaf|gcif|ghist):*' --no-sort \
       'git_tag_semver:argument-[12]' --no-sort \
       '(grias|gresign|gwtland):*' '' \
       'gcfuh:option-*' ''; do
       zstyle ":fzf-tab:complete:$context" fzf-flags $colors $order $preview
+    done
+    for context in '(gciaf|gcif|ghist):*' 'git_tag_semver:argument-[12]' '(grias|gresign|gwtland):*' \
+      'gcfuh:option-*' 'kill:*' 'systemctl-*:*' "$vars:*"; do
       zstyle ":fzf-tab:complete:$context" fzf-min-height 20
       zstyle ":fzf-tab:complete:$context" popup-min-size 120 24
     done
     # git's own commands complete files and options too, so look at the list
-    # each time: one of those alone gets no preview, and keeps its size. fzf-tab
+    # each time: a list with a ref previews the refs, and one of files previews
+    # them, as above, and keeps its size; options alone get no preview. fzf-tab
     # keeps the list in _ftb_compcap, where a file has a realdir. An option
     # before the subcommand can name another repository (git -C), which the
     # preview would not see. Subcommands, remotes, hosts and settings look like
@@ -51,11 +87,12 @@ if command -v fzf &> /dev/null; then
     no_ref+='|(remote|worktree)(| [^ ]##)|(config|help|submodule)(| *)'
     local has_ref='[[ $words[2] != -* && ${(j: :)${(@)words[2,CURRENT-1]:#-*}} != ('$no_ref')'
     has_ref+=' && -n ${_ftb_compcap:#(-*|*[[:cntrl:]]realdir[[:cntrl:]]*)} ]]'
+    local has_files="[[ \$words[2] != -* ]] && { $in_dir; }"
     for context in 'git:argument-rest' 'git-*:*'; do
       zstyle -e ":fzf-tab:complete:$context" fzf-flags \
-        "reply=(${(q)colors}); $has_ref && reply+=(${(q)preview})"
-      zstyle -e ":fzf-tab:complete:$context" fzf-min-height "$has_ref && reply=(20)"
-      zstyle -e ":fzf-tab:complete:$context" popup-min-size "$has_ref && reply=(120 24)"
+        "reply=(${(q)colors}); if $has_ref; then reply+=(${(q)preview}); elif $has_files; then $path_preview; fi"
+      zstyle -e ":fzf-tab:complete:$context" fzf-min-height "if $has_ref || { $has_files; }; then reply=(20); fi"
+      zstyle -e ":fzf-tab:complete:$context" popup-min-size "if $has_ref || { $has_files; }; then reply=(120 24); fi"
     done
   }
   # fd lists the files that fzf picks from where fzf's own walker would, but

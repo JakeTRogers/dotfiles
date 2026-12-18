@@ -1,0 +1,9 @@
+#compdef gshp
+
+# Completion for the "gshp" command (git show -p): a commit from the history of
+# HEAD, or a branch or tag, at every argument.
+_gshp() {
+  _git_history
+}
+
+_gshp "$@"

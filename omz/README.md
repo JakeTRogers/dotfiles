@@ -85,6 +85,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`gcof`** - Fuzzy-select a ref and `git switch` to it: a local branch is switched to, and a remote branch (`origin/feature`) switches to the local branch `feature`, created to track it when it does not exist and never reset when it does (a notice says when it differs from the remote branch); a tag or commit detaches `HEAD` with a notice saying so
 - **`gdu`** - `git diff` with 0 lines of context
 - **`gdus`** - `git diff --cached` with 0 lines of context
+- **`gshp`** - `git show -p` for a commit, branch or tag, whose Tab lists the history of `HEAD`
 - **`get_k8s_images`** - Extract container images from Kubernetes pods with filtering and parsing options
 - **`ghdr`** - Ask Dependabot to rebase one of its open pull requests in the current repo by commenting `@dependabot rebase` on it; takes a pull request number, URL or branch name, and refuses one that Dependabot did not open, that is not open, or that is in another repo
 - **`ghist`** - Show commit history since the Branch base, fetching the base from origin first (never prompts, gives up after 5 seconds); commits already upstream are left out. When nothing is pending, shows the last 10 commits across `HEAD` and the base and says whether the branch is up to date, behind, merged, or squash- or rebase-merged

@@ -108,7 +108,7 @@ plugins=(
 
 # Keep dedicated commit-history and Dependabot pull request completions
 # newest-first. The fzf-tab flags in fzf/fzf.zsh keep them so while filtering.
-zstyle ':completion:*:(gciaf|gcif|ghdr|ghist):*' sort false
+zstyle ':completion:*:(gciaf|gcif|ghdr|ghist|gshp):*' sort false
 zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
 
 # gpg/gpg-agent.conf leaves enable-ssh-support off, so gpg-agent is not the

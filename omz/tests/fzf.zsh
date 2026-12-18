@@ -39,6 +39,32 @@ expect "the CTRL-R preview prints the command of an entry listed without perl" \
 expect "the CTRL-R preview leaves the backslashes in a command as they are" \
   "printf 'a\\nb' | tr a-z A-Z" "$(_fzf_history_preview $'141\tprintf \'a\\nb\' | tr a-z A-Z' zsh -f)"
 
+# fd lists the files that fzf picks from, leaving out what .gitignore names,
+# under its own name or fdfind, Debian's; with neither, fzf's own walker lists
+# them. Each directory under $fzf_fd is the whole PATH: the stub fzf and the
+# program its name says, if any. A shell that runs the checks may have exported
+# what fzf.zsh sets, so each starts without it.
+local fzf_fd="$sandbox/fd-path" fzf_fd_name
+for fzf_fd_name in none fd fdfind; do
+  mkdir -p "$fzf_fd/$fzf_fd_name"
+  ln -s "$fzf_bin/fzf" "$fzf_fd/$fzf_fd_name/fzf"
+  [[ $fzf_fd_name == none ]] || ln -s "$fzf_bin/fzf" "$fzf_fd/$fzf_fd_name/$fzf_fd_name"
+done
+_fzf_lists() {  # _fzf_lists <PATH directory>: what lists the files for fzf, CTRL-T and ALT-C, - for fzf's walker
+  PATH="$1" ZSH_CUSTOM="$fzf_custom" "${commands[zsh]}" -f -c '
+    unset FZF_DEFAULT_COMMAND FZF_CTRL_T_COMMAND FZF_ALT_C_COMMAND
+    source "$1"
+    print -rl -- "${FZF_DEFAULT_COMMAND:--}" "${FZF_CTRL_T_COMMAND:--}" "${FZF_ALT_C_COMMAND:--}"' \
+    zsh "$repo/fzf/fzf.zsh" 2>&1
+}
+for fzf_fd_name in fd fdfind; do
+  expect "$fzf_fd_name lists the files for fzf, the files and directories for CTRL-T, and the directories for ALT-C" \
+    "$fzf_fd_name --hidden --follow --exclude .git --type file
+$fzf_fd_name --hidden --follow --exclude .git
+$fzf_fd_name --hidden --follow --exclude .git --type directory" "$(_fzf_lists "$fzf_fd/$fzf_fd_name")"
+done
+expect "fzf's own walker lists the files where there is no fd" $'-\n-\n-' "$(_fzf_lists "$fzf_fd/none")"
+
 # The stash and reflog pickers keep git's newest-first order while filtering,
 # as fzf-git.sh has only its commit picker do. Its pickers run fzf through
 # _fzf_git_fzf, which fzf.zsh redefines: stand-ins for three of them call it as

@@ -58,6 +58,19 @@ if command -v fzf &> /dev/null; then
       zstyle -e ":fzf-tab:complete:$context" popup-min-size "$has_ref && reply=(120 24)"
     done
   }
+  # fd lists the files that fzf picks from where fzf's own walker would, but
+  # leaves out what .gitignore names, such as build output. The walker skips
+  # only .git and node_modules. Debian and Ubuntu name fd fdfind. Without
+  # either, the walker lists them. CTRL-T lists files and directories, as the
+  # walker does for it, and ALT-C directories alone.
+  () {
+    local fd=${${commands[fd]:+fd}:-${commands[fdfind]:+fdfind}}
+    [[ -n $fd ]] || return 0
+    local list="$fd --hidden --follow --exclude .git"
+    export FZF_DEFAULT_COMMAND="$list --type file"
+    export FZF_CTRL_T_COMMAND=$list
+    export FZF_ALT_C_COMMAND="$list --type directory"
+  }
   export FZF_CTRL_T_OPTS='--preview-window="bottom,70%,border-top" --preview "bat --color=always --style=header,grid --line-range :500 {}"'
   export FZF_ALT_C_OPTS="--preview 'tree -C {} | head -200'"
   # CTRL-R lists each entry as its history number and the command. The preview,

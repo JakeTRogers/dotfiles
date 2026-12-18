@@ -76,7 +76,7 @@ Individual function files that are autoloaded on-demand. Each file contains a si
 - **`delta_toggle`** - Switch a delta view on or off for the current shell: `l` line numbers, `s` side-by-side, `k` the `+`/`-` markers, `r` back to the config; with no argument, shows what is on
 - **`dotup`** - Re-run the Installer from any directory: pull the Checkout that `~/.zshrc` links into with `--ff-only` when it is on its default branch with no local changes (anywhere else the pull is left out, with a line saying so, and a pull that fails stops it), run its `install.sh` with the arguments given (none is a bare run, which applies the Machine choices), then replace the shell with a new zsh when the Installer succeeds; `--no-pull` and `--no-reload` leave those steps out. `checkout_reminder.zsh` names it
 - **`dutop`** - Show the 50 largest files and directories directly in a directory, the current one by default, in MB, largest first; `du` runs with `sudo` unless the shell is root
-- **`ff`** - Fuzzy-find a file and open it in `$EDITOR`
+- **`ff`** - Fuzzy-find a file and open it in `$EDITOR`, with the preview of CTRL-T
 - **`fp`** - Podman fzf helpers dispatcher (`fpe`, `fpse`, `fpa`, `fpsa`, `fps`, `fprm`, `fprmi`, `fpl`, `fpst`, `fprestart`); run `fp help` for details
 - **`gaf`** - Fuzzy-select changed files and `git add` them
 - **`gcfuh`** - Interactively create fixup commits targeting the commits that last touched the changed lines (`-a` assigns every change at once; only commits after the Rewrite boundary are targets: the Branch base on a feature branch, the newest tag on the default branch)

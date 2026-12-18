@@ -4,18 +4,18 @@
 # All ten fp* helpers show the same picker over one of three podman listings.
 # Only the listing, the selection flags, and which key bindings are offered
 # differ, so those are the parameters; the border label, the preview pane, and
-# the header text are derived from them. Previously each helper carried its own
+# the footer text are derived from them. Previously each helper carried its own
 # copy of the whole fzf invocation, so the preview expression existed ten times.
 #
 # Arguments:
 #   --source ps|ps-a|images  Which podman listing to show (required)
-#   --binds <list>           Comma-separated subset, in header order, of:
+#   --binds <list>           Comma-separated subset, in footer order, of:
 #                              reload  CTRL-R  re-run the listing
 #                              logs    CTRL-L  page the container's logs
 #                              inspect ALT-I   page podman inspect
 #                              stats   CTRL-S  one-shot podman stats
 #                              rm      CTRL-D  force-remove, then re-list
-#   --multi                  Allow multi-select (adds TAB to the header)
+#   --multi                  Allow multi-select (adds TAB to the footer)
 #   --select-1               Auto-accept when exactly one row matches
 #   --tac                    Reverse the listing and disable fzf's sorting
 #   --query <text>           Initial fzf query
@@ -73,33 +73,33 @@ else
   preview="podman inspect {1} | jq -C '.[0] | {Status: .State.Status, Image: .ImageName, Name: .Name, Created: .Created, Command: .Config.Cmd, Ports: .NetworkSettings.Ports, Mounts: [.Mounts[].Destination]}'"
 fi
 
-# Bindings and the header that documents them are built together, so a helper
+# Bindings and the footer that documents them are built together, so a helper
 # can never advertise a key it did not enable.
-local -a bind_args header_parts
-(( ${#opt_multi} )) && header_parts+=('TAB (select multiple)')
+local -a bind_args footer_parts
+(( ${#opt_multi} )) && footer_parts+=('TAB (select multiple)')
 
 local bind
 for bind in ${(s:,:)binds}; do
   case "$bind" in
     reload)
       bind_args+=(--bind "ctrl-r:reload($list_str)")
-      header_parts+=('CTRL-R (reload)')
+      footer_parts+=('CTRL-R (reload)')
       ;;
     logs)
       bind_args+=(--bind 'ctrl-l:execute(podman logs --tail 50 --color {1} | ${=PAGER:-less} -R > /dev/tty)')
-      header_parts+=('CTRL-L (logs)')
+      footer_parts+=('CTRL-L (logs)')
       ;;
     inspect)
       bind_args+=(--bind 'alt-i:execute(podman inspect {1} | jq -C . | ${=PAGER:-less} -R > /dev/tty)')
-      header_parts+=('ALT-I (inspect)')
+      footer_parts+=('ALT-I (inspect)')
       ;;
     stats)
       bind_args+=(--bind 'ctrl-s:execute(podman stats --no-stream {1} > /dev/tty; read -k 1)')
-      header_parts+=('CTRL-S (stats)')
+      footer_parts+=('CTRL-S (stats)')
       ;;
     rm)
       bind_args+=(--bind "ctrl-d:reload(podman rm -f {1} >/dev/null 2>&1; $list_str)")
-      header_parts+=('CTRL-D (force remove)')
+      footer_parts+=('CTRL-D (force remove)')
       ;;
     *)
       pprint "🔴 $caller: unknown bind: $bind" "$fgRed" >&2
@@ -116,7 +116,7 @@ fzf_args+=(
   -q "$query"
   --delimiter $'\t'
   --border-label "$label"
-  --header "${(j: ╱ :)header_parts}"
+  --footer "${(j: ╱ :)footer_parts}"
   --preview-window 'down,60%'
   --preview "$preview"
 )

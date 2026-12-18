@@ -1,0 +1,84 @@
+#!/bin/sh
+# Written by hand, not by pre-commit.
+#
+# Sets a new linked worktree's Start branch as its branch's upstream, so that
+# gwtland can land the worktree there with no argument. Claude Code's worktrees
+# have that upstream already, as the agents Tool's WorktreeCreate hook adds
+# them with --track; this gives it to the rest, such as the ones Copilot CLI
+# creates, which then runs this hook itself, and any git worktree add without
+# --track.
+#
+# The Start branch is the branch of the checkout the command ran from: the
+# working directory of this hook's parent process, which is git worktree add,
+# or Copilot. Several local branches can be at the new branch's commit, but
+# that checkout names one. The hook acts only on a new linked worktree whose
+# HEAD is a branch with no upstream, when that checkout is in a worktree of the
+# same repository and its HEAD is another local branch at the same commit,
+# unless the command gave the new branch another start point. It then prints one
+# line on stderr. Anything else, such as a checkout in a worktree that exists, a
+# clone, --detach, --track, a start checkout at another commit, git worktree add
+# -b <new> <path> main from a checkout of another branch at main's commit, or a
+# parent whose working directory it cannot read, as on macOS, which has no
+# /proc, changes nothing and prints nothing.
+#
+# It always exits 0, so it never fails a checkout, a clone or a new worktree:
+# git worktree add exits with the hook's status. It runs nothing from the
+# repository, neither pre-commit nor the repository's own hooks, since a clone
+# runs it too.
+
+# A new worktree or a clone has no previous HEAD: git gives the null object id,
+# as long as the ids of the repository's object format, and 1 for a checkout of
+# a branch
+case $1 in
+  '' | *[!0]*) exit 0 ;;
+esac
+[ "${#1}" = "${#2}" ] && [ "$3" = 1 ] || exit 0
+
+# The new worktree: a linked one, not the main worktree that a clone creates,
+# on a branch with no upstream
+git_dir=$(git rev-parse --absolute-git-dir 2> /dev/null) || exit 0
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || exit 0
+[ "$git_dir" != "$common_dir" ] || exit 0
+branch=$(git symbolic-ref --quiet HEAD 2> /dev/null) || exit 0
+case $branch in
+  refs/heads/*) branch=${branch#refs/heads/} ;;
+  *) exit 0 ;;
+esac
+if git config --get "branch.$branch.remote" > /dev/null 2>&1 ||
+  git config --get "branch.$branch.merge" > /dev/null 2>&1; then
+  exit 0
+fi
+tip=$(git rev-parse --verify --quiet HEAD 2> /dev/null) || exit 0
+
+# start_git GIT_ARG... runs git in the checkout the command ran from, which a
+# GIT_DIR or the like that the caller set for the new worktree must not override
+start_git() (
+  # shellcheck disable=SC2046  # one variable name per word
+  unset $(git rev-parse --local-env-vars)
+  git -C "/proc/$PPID/cwd" "$@" 2> /dev/null
+)
+[ "$(start_git rev-parse --is-inside-work-tree)" = true ] || exit 0
+[ "$(start_git rev-parse --path-format=absolute --git-common-dir)" = "$common_dir" ] || exit 0
+start=$(start_git symbolic-ref --quiet HEAD) || exit 0
+case $start in
+  refs/heads/*) start=${start#refs/heads/} ;;
+  *) exit 0 ;;
+esac
+[ "$start" != "$branch" ] || exit 0
+[ "$(git rev-parse --verify --quiet "refs/heads/$start^{commit}" 2> /dev/null)" = "$tip" ] || exit 0
+
+# git branch and git worktree add -b or -B record in the new branch's reflog
+# the start point the command was given. One other than HEAD or the start
+# checkout's branch, such as main from a checkout of feat at the same commit,
+# says that the branch did not start from the checkout's branch. A branch with
+# no such entry, as Copilot CLI makes with update-ref, goes by the checkout.
+case $(git reflog show --format=%gs -n 1 "refs/heads/$branch" -- 2> /dev/null) in
+  'branch: Created from HEAD' | 'branch: Reset to HEAD') ;;
+  "branch: Created from $start" | "branch: Reset to $start") ;;
+  "branch: Created from refs/heads/$start" | "branch: Reset to refs/heads/$start") ;;
+  'branch: Created from '* | 'branch: Reset to '*) exit 0 ;;
+esac
+
+git branch --quiet --set-upstream-to="refs/heads/$start" "$branch" > /dev/null 2>&1 || exit 0
+printf '%s\n' "🔵 $branch now tracks $start, which it started from, so that gwtland can land it there. To undo: git branch --unset-upstream $branch" >&2
+exit 0

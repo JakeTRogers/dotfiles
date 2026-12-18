@@ -30,8 +30,8 @@ repos:
       - id: shellcheck
         # shellcheck cannot parse zsh; zsh files are covered by the zsh-syntax hook.
         # omz/{install,configure}.sh are zsh, and the git-template hooks listed
-        # are pre-commit-generated shims (post-merge is not, and pre-push runs
-        # checks of its own before its shim)
+        # are pre-commit-generated shims (post-checkout and post-merge are not,
+        # and pre-push runs checks of its own before its shim)
         exclude_types: [ zsh ]
         exclude: ^(omz/(install|configure)\.sh|git/git-template/hooks/(commit-msg|pre-commit|prepare-commit-msg))$
       - id: shellcheck
@@ -143,6 +143,15 @@ repos:
         entry: git/pre_push_test.sh
         pass_filenames: false
         files: ^(git/(git-template/hooks/pre-push|pre_push_test\.sh)|bin/test_harness\.sh)$
+      - id: post-checkout-test
+        name: post-checkout hook checks
+        # Adds worktrees, clones and checks out in throwaway repos through the
+        # git-template's post-checkout hook, runs it as Copilot CLI does, and
+        # lands a worktree it prepared with gwtland
+        language: system
+        entry: git/post_checkout_test.sh
+        pass_filenames: false
+        files: ^(git/(git-template/hooks/post-checkout|post_checkout_test\.sh)|omz/functions/gwtland|bin/test_harness\.sh)$
       - id: agents-test
         name: agents Tool checks
         # Pipes Claude Code's JSON into the agents Tool's hooks in throwaway

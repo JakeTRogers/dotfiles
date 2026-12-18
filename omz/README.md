@@ -136,7 +136,9 @@ newest-first order that `gh pr list` gives. With no open Dependabot pull request
 so and inserts nothing; outside a GitHub repo, or when `gh` is not logged in, it offers
 nothing.
 
-While a Git branch, tag or commit is completed, fzf-tab previews the highlighted one: the recent
+While a Git branch, tag or commit is completed, fzf-tab previews the highlighted one below the
+list, which suits a terminal taller than it is wide, and in tmux opens the list in fzf's own
+popup over the whole window, with the input at the top, as the fzf-git pickers do: the recent
 commits of a branch or tag, or a commit's author, date, message and diff, through delta where it
 is installed. This covers Git's own commands and the functions here that complete one, such as
 `gciaf`, `ghist`, `grias` and `gcfuh --base`. An entry that is neither, such as a file or an

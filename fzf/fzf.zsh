@@ -40,9 +40,19 @@ if command -v fzf &> /dev/null; then
     local functions_dir="${(q)${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}}/functions"
     local preview="--preview=autoload -Uz $functions_dir/_git_ref_preview $functions_dir/_use_color && _git_ref_preview {2}"
     local tab_preview="--preview=autoload -Uz $functions_dir/_tab_preview $functions_dir/_use_color && _tab_preview"
-    # fzf-tab sizes a picker for its list alone, too small for a preview beside
-    # it. Give one with a preview at least 20 rows, and in tmux, where fzf-tab
-    # opens a popup, 120 columns by 24 rows, as far as the window has room.
+    # A preview opens below the list, at 60% of the picker's height, which
+    # suits a terminal taller than it is wide. In tmux, a picker with a preview
+    # opens in fzf's own popup over the whole window, as the fzf-git pickers
+    # do, with the input at the top. fzf-tab's popup opens by the cursor, and
+    # upside down when that is above it, which put the input between the list
+    # and the preview. Outside tmux, where --tmux does nothing, fzf-tab sizes
+    # the picker for its list alone, too small to hold a preview too, so give
+    # one with a preview at least 40 rows. CTRL-/ makes the preview larger,
+    # then hides it, then brings it back, as in the fzf-git pickers, and the
+    # footer says so, as the other pickers list their keys.
+    local -a popup=(--tmux=100%,100% --style=full:line --border=rounded)
+    local -a window=(--preview-window=down,60% '--bind=ctrl-/:change-preview-window(down,80%|hidden|)'
+      '--footer=CTRL-/ (resize preview)' $popup)
     local context
 
     # Files and directories preview where all of them in the list are in one
@@ -50,21 +60,22 @@ if command -v fzf &> /dev/null; then
     # which the flag then names, quoted so that fzf fills in nothing there.
     # in_dir puts the directories in dirs, and succeeds when there is one. The
     # current directory is empty, and (u) drops an empty string that repeats,
-    # so each starts with an x until it is named.
+    # so each starts with an x until it is named. The entry is {s2}, not {2},
+    # which would lose a space at either end of a name, as fzf trims a field.
     local in_dir='local -a dirs=("${(@u)${(@)${(@)${(@M)_ftb_compcap:#*[[:cntrl:]]realdir[[:cntrl:]]*}#*[[:cntrl:]]realdir[[:cntrl:]]}%%[[:cntrl:]]*}/#/x}"); (( $#dirs == 1 ))'
-    local path_preview="reply+=(${(q)tab_preview}\" path {2} \${(q)\${dirs[1]#x}}\")"
+    local path_preview="reply+=(${(q)tab_preview}\" path {s2} \${(q)\${dirs[1]#x}}\" ${(@q)window})"
     zstyle -e ':fzf-tab:*' fzf-flags "reply=(${(q)colors}); $in_dir && $path_preview"
-    zstyle -e ':fzf-tab:*' fzf-min-height "$in_dir && reply=(20)"
-    zstyle -e ':fzf-tab:*' popup-min-size "$in_dir && reply=(120 24)"
+    zstyle -e ':fzf-tab:*' fzf-min-height "$in_dir && reply=(40)"
 
-    # A process shows its whole command line, a systemd unit its status, of
-    # the user's own units after --user, and an environment variable its
-    # value. fzf-tab's tmux popup has the environment of the tmux server
-    # rather than the shell's, so a list of variables opens in the shell.
+    # A process shows its whole command line and an environment variable its
+    # value, each in a few rows below the list, and a systemd unit its status,
+    # of the user's own units after --user. fzf-tab's tmux popup has the
+    # environment of the tmux server rather than the shell's, so a list of
+    # variables opens in the shell.
     local vars='(-parameter-|-brace-parameter-|export|unset)'
-    zstyle ':fzf-tab:complete:kill:*' fzf-flags $colors "$tab_preview pid {2}" --preview-window=down,3,wrap
+    zstyle ':fzf-tab:complete:kill:*' fzf-flags $colors "$tab_preview pid {2}" --preview-window=down,3,wrap $popup
     zstyle -e ':fzf-tab:complete:systemctl-*:*' fzf-flags \
-      "reply=(${(q)colors} ${(q)tab_preview}\" unit {2}\${words[(r)--user]:+ --user}\")"
+      "reply=(${(q)colors} ${(q)tab_preview}\" unit {2}\${words[(r)--user]:+ --user}\" ${(@q)window})"
     zstyle ":fzf-tab:complete:$vars:*" fzf-flags $colors "$tab_preview var {2}" --preview-window=down,3,wrap
     zstyle ":fzf-tab:complete:$vars:*" fzf-command fzf
 
@@ -75,12 +86,11 @@ if command -v fzf &> /dev/null; then
       'git_tag_semver:argument-[12]' --no-sort \
       'gcfuh:option-*' --no-sort \
       'gwtland:*' ''; do
-      zstyle ":fzf-tab:complete:$context" fzf-flags $colors $order $preview
+      zstyle ":fzf-tab:complete:$context" fzf-flags $colors $order $preview $window
     done
     for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' 'gcfuh:option-*' \
       'gwtland:*' 'kill:*' 'systemctl-*:*' "$vars:*"; do
-      zstyle ":fzf-tab:complete:$context" fzf-min-height 20
-      zstyle ":fzf-tab:complete:$context" popup-min-size 120 24
+      zstyle ":fzf-tab:complete:$context" fzf-min-height 40
     done
     # git's own commands complete files and options too, so look at the list
     # each time: a list with a ref previews the refs, and one of files previews
@@ -98,10 +108,18 @@ if command -v fzf &> /dev/null; then
     local has_files="[[ \$words[2] != -* ]] && { $in_dir; }"
     for context in 'git:argument-rest' 'git-*:*'; do
       zstyle -e ":fzf-tab:complete:$context" fzf-flags \
-        "reply=(${(q)colors}); if $has_ref; then reply+=(${(q)preview}); elif $has_files; then $path_preview; fi"
-      zstyle -e ":fzf-tab:complete:$context" fzf-min-height "if $has_ref || { $has_files; }; then reply=(20); fi"
-      zstyle -e ":fzf-tab:complete:$context" popup-min-size "if $has_ref || { $has_files; }; then reply=(120 24); fi"
+        "reply=(${(q)colors}); if $has_ref; then reply+=(${(q)preview} ${(@q)window}); elif $has_files; then $path_preview; fi"
+      zstyle -e ":fzf-tab:complete:$context" fzf-min-height "if $has_ref || { $has_files; }; then reply=(40); fi"
     done
+
+    # In tmux, the picker that the --tmux among its flags asks for, fzf's own
+    # popup, and fzf-tab's by the cursor for any other. A list of variables
+    # opens in the shell, as above.
+    if [[ -n ${TMUX-} ]] && command -v ftb-tmux-popup >/dev/null 2>&1; then
+      zstyle -e ':fzf-tab:*' fzf-command 'local -a flags
+        zstyle -a ":fzf-tab:$_ftb_curcontext" fzf-flags flags
+        if (( ${flags[(I)--tmux=*]} )); then reply=(fzf); else reply=(ftb-tmux-popup); fi'
+    fi
   }
   # fd lists the files that fzf picks from where fzf's own walker would, but
   # leaves out what .gitignore names, such as build output. The walker skips

@@ -158,11 +158,8 @@ fi
 
 source "$ZSH/oh-my-zsh.sh"
 
-# Load fzf-tab if in tmux session
-# Must be loaded after compinit (oh-my-zsh.sh) but before plugins that wrap widgets
-if [[ -n "$TMUX" ]] && command -v ftb-tmux-popup >/dev/null 2>&1; then
-  zstyle ':fzf-tab:*' fzf-command ftb-tmux-popup
-fi
+# fzf/fzf.zsh, which oh-my-zsh.sh sources, chooses the popup that fzf-tab opens
+# in tmux
 
 # User configuration
 # prevents issue with paste + autosuggestions appending text unexpectedly

@@ -29,11 +29,11 @@ repos:
     hooks:
       - id: shellcheck
         # shellcheck cannot parse zsh; zsh files are covered by the zsh-syntax hook.
-        # omz/{install,configure}.sh are zsh, fzf-git.sh is vendored, and the
-        # git-template hooks listed are pre-commit-generated shims (post-merge is
-        # not, and pre-push runs checks of its own before its shim)
+        # omz/{install,configure}.sh are zsh, and the git-template hooks listed
+        # are pre-commit-generated shims (post-checkout and post-merge are not,
+        # and pre-push runs checks of its own before its shim)
         exclude_types: [ zsh ]
-        exclude: ^(omz/(install|configure)\.sh|fzf/fzf-git\.sh|git/git-template/hooks/(commit-msg|pre-commit|prepare-commit-msg))$
+        exclude: ^(omz/(install|configure)\.sh|git/git-template/hooks/(commit-msg|pre-commit|prepare-commit-msg))$
       - id: shellcheck
         alias: shellcheck-braces
         name: shellcheck braces (Installer scripts)
@@ -78,20 +78,21 @@ repos:
         name: zsh syntax check (zsh -n)
         language: system
         entry: bin/zsh_syntax_check
-        files: ^(omz/(functions|completions)/[^/]+|omz/zshrc|omz/(install|configure)\.sh|.*\.zsh)$
+        files: ^(omz/(functions|completions|scripts)/[^/]+|omz/zshrc|omz/(install|configure)\.sh|.*\.zsh)$
       - id: zsh-function-test
         name: zsh function correctness checks
         # `zsh -n` above only parses. This lints the functions and runs the
         # omz/tests files that the changed files affect, which drive the
-        # functions, their completions, zshrc, the aliases, the colour
-        # variables, fzf-git.sh's history pickers, fzf.zsh's previews, the
+        # functions, their completions, the commands in omz/scripts, zshrc
+        # and the Agent shell settings it sources, the aliases, the colour
+        # variables, fzf.zsh's previews and its fzf-git.sh options, the
         # post-merge hook and what repos reads from the pre-push hook.
         language: system
         entry: bin/zsh_function_test
         # One run with every file: it picks the test files itself, and runs
         # them side by side. pre-commit's own batches would each start a share.
         require_serial: true
-        files: ^(omz/(functions|completions|tests)/[^/]+|omz/zshrc|omz/(aliases|checkout_reminder|variables)\.zsh|fzf/fzf-git\.sh|fzf/fzf\.zsh|git/git-template/hooks/(post-merge|pre-push)|bin/zsh_function_test)$
+        files: ^(omz/(functions|completions|scripts|tests)/[^/]+|omz/zshrc|omz/(aliases|checkout_reminder|variables)\.zsh|zsh/agent_shell\.sh|fzf/fzf\.zsh|git/git-template/hooks/(post-merge|pre-push)|bin/zsh_function_test)$
       - id: pins-test
         name: plugin pin checks
         # Drives the pin scripts against local fixture repositories, with no
@@ -126,12 +127,13 @@ repos:
         # <tool>/configure_test.sh, against a throwaway HOME that already
         # holds files, with a stand-in for $elevate, so nothing on the machine
         # changes. A change to one of the files in bin/ runs every Tool's
-        # checks, and a Tool with no checks passes.
+        # checks, and a Tool with no checks passes. The zsh Tool's checks also
+        # read zsh/agent_shell.sh, through the block its Configure step writes.
         language: system
         entry: bin/configure_test
         # One run with every file: it picks the Tools itself, each once
         require_serial: true
-        files: ^([^/]+/configure(_test)?\.sh|bin/(configure_test|configure_harness\.sh|test_harness\.sh))$
+        files: ^([^/]+/configure(_test)?\.sh|zsh/agent_shell\.sh|bin/(configure_test|configure_harness\.sh|test_harness\.sh))$
       - id: pre-push-test
         name: pre-push hook checks
         # Pushes from throwaway repos to local bare ones through the
@@ -141,6 +143,15 @@ repos:
         entry: git/pre_push_test.sh
         pass_filenames: false
         files: ^(git/(git-template/hooks/pre-push|pre_push_test\.sh)|bin/test_harness\.sh)$
+      - id: post-checkout-test
+        name: post-checkout hook checks
+        # Adds worktrees, clones and checks out in throwaway repos through the
+        # git-template's post-checkout hook, runs it as Copilot CLI does, and
+        # lands a worktree it prepared with gwtland
+        language: system
+        entry: git/post_checkout_test.sh
+        pass_filenames: false
+        files: ^(git/(git-template/hooks/post-checkout|post_checkout_test\.sh)|omz/functions/gwtland|bin/test_harness\.sh)$
       - id: agents-test
         name: agents Tool checks
         # Pipes Claude Code's JSON into the agents Tool's hooks in throwaway
@@ -177,4 +188,4 @@ repos:
         language: pygrep
         entry: 'setup complete|SETUP|bootstrap is|\bdev container|(?<!\.)\bdevcontainer\b(?!\.json)|the host''s|dotfiles repo path|Update with:'
         types: [ text ]
-        exclude: ^(CHANGELOG\.md|GLOSSARY\.md|\.pre-commit-config\.yaml|fzf/fzf-git\.sh|omz/completions/.*|omz/p10k\.zsh|(vim|neovim)/(?!configure(_test)?\.sh$).*)$
+        exclude: ^(CHANGELOG\.md|GLOSSARY\.md|\.pre-commit-config\.yaml|omz/completions/.*|omz/p10k\.zsh|(vim|neovim)/(?!configure(_test)?\.sh$).*)$

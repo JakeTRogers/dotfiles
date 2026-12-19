@@ -3,7 +3,7 @@
 # Arguments:
 #   -h, --help  Show help
 # Outputs:
-#   Interactive fzf selection of files in the current directory, then opens the selected file in the default editor
+#   Interactive fzf selection of files in the current directory, with the preview of CTRL-T, then opens the selected file in the default editor
 # Returns:
 #   0 on success, 1 if no selection made
 ################################
@@ -13,7 +13,7 @@ emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   _print_help <<'EOF'
 Usage: ff
-Pick a file under the current directory with fzf and open it in $EDITOR (vim when it is unset).
+Pick a file under the current directory with fzf and open it in $EDITOR (vim when it is unset). The preview shows the highlighted file, as CTRL-T's does.
 
 Options:
   -h, --help  Show this help
@@ -21,8 +21,10 @@ EOF
   return 0
 fi
 
+# fzf reads the options of CTRL-T, its preview among them, after the defaults,
+# as the CTRL-T widget hands them over
 local file
-file=$(fzf) || return
+file=$(FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS-} ${FZF_CTRL_T_OPTS-}" fzf) || return
 [[ -n "$file" ]] || return 1
 local -a editor_cmd
 editor_cmd=( ${(z)${EDITOR:-vim}} )

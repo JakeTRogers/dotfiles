@@ -1,5 +1,6 @@
-# If not running interactively, don't do anything
-[[ $- != *i* ]] && return
+# Without a terminal type there is nothing to set. A zsh that is not
+# interactive gets the variables too: the gresign and gwtland commands in
+# omz/scripts source this file for the functions they run.
 [[ -z "$TERM" ]] && return
 
 # Colours and text attributes for the omz functions and pprint: bg<Colour> and

@@ -70,10 +70,11 @@ install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}
 # sign later:
 #   https://code.claude.com/docs/en/settings
 # Its Bash tool sources a snapshot of the shell that keeps PATH but not the
-# variables omz/zshrc exports for agent shells, so the settings' env carries
-# commit.gpgsign=false as a GIT_CONFIG_COUNT pair. Like omz/zshrc, the pair is
-# appended after any GIT_CONFIG_* pairs already in env, and env is left alone
-# when one of them is a commit.gpgsign key or the count is not a number.
+# variables zsh/agent_shell.sh exports for an Agent shell, so the settings' env
+# carries commit.gpgsign=false as a GIT_CONFIG_COUNT pair. Like
+# zsh/agent_shell.sh, the pair is appended after any GIT_CONFIG_* pairs already
+# in env, and env is left alone when one of them is a commit.gpgsign key or
+# the count is not a number.
 # A SessionStart hook puts the omz functions back on fpath, which the same
 # snapshot drops, so omz functions such as gwtland run in the Bash tool:
 #   https://code.claude.com/docs/en/hooks#persist-environment-variables

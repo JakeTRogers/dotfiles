@@ -24,13 +24,16 @@ expect "grsw unstages and discards the changes to the paths given, and only thos
   $'M  g\n1' \
   "$(TESTCWD="$sandbox/restore" _isolated 'source "$1"; eval "grsw f"; git status --short; cat f' "$aliases_file" 2>&1)"
 
-# The gh aliases: a stand-in gh prints the arguments it was given, so each check
-# shows what the alias passes on, the flags typed after it included
+# The gh and just aliases: a stand-in gh and just print the arguments they were
+# given, so each check shows what the alias passes on, the flags typed after it
+# included
 local aliases_bin="$sandbox/aliases-bin"
 mkdir -p "$aliases_bin"
 print -r -- '#!/bin/sh
 echo "gh $*"' > "$aliases_bin/gh"
-chmod +x "$aliases_bin/gh"
+print -r -- '#!/bin/sh
+echo "just $*"' > "$aliases_bin/just"
+chmod +x "$aliases_bin/gh" "$aliases_bin/just"
 _alias_runs() {  # _alias_runs <command line>: what it runs, with the stand-ins first on PATH
   PATH="$aliases_bin:$PATH" _isolated 'source "$1"; eval "$2"' "$aliases_file" "$1" 2>&1
 }
@@ -40,6 +43,7 @@ expect "ghilnt lists the issues that need triage" 'gh issue list --label needs-t
 expect "ghilnt passes a label typed after it" 'gh issue list --label needs-triage -l bug' "$(_alias_runs 'ghilnt -l bug')"
 expect "ghrw watches a run" 'gh run watch' "$(_alias_runs ghrw)"
 expect "ghrw passes the run typed after it" 'gh run watch 123' "$(_alias_runs 'ghrw 123')"
+expect "jc picks just recipes to run" 'just --choose' "$(_alias_runs jc)"
 
 # An alias is expanded before a function is looked up, so an alias with the
 # name of a function in functions/ would hide that function

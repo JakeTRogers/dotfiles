@@ -75,6 +75,30 @@ else
 fi
 
 ###
+# omz: the gresign and gwtland commands
+###
+# The Checkout's scripts include the commands that run the gresign and gwtland
+# functions from bash. The stand-in Checkout gets copies of them, which the
+# step links into ~/bin with the other scripts, on a first run and a Re-run.
+cp "${repo}/omz/scripts/gresign" "${repo}/omz/scripts/gwtland" "${omz_checkout}/omz/scripts/" || true
+new_home
+mkdir -p "${zsh_custom}"
+checkout="${omz_checkout}" configure omz
+checkout="${omz_checkout}" configure omz
+commands_linked=1
+for name in gresign gwtland; do
+  if [ "$(readlink "${home}/bin/${name}")" != "${omz_checkout}/omz/scripts/${name}" ]; then commands_linked=0; fi
+done
+bin_entries="$(ls -A "${home}/bin")" || true
+if [ "${status}" -ne 0 ]; then
+  fail "omz failed on a Re-run with the gresign and gwtland commands: exit status ${status}: $(cat "${work}/out")"
+elif [ "${commands_linked}" -eq 0 ] || [ "${bin_entries}" != "$(printf '%s\n' also_linked.zsh gresign gwtland linked.zsh)" ]; then
+  fail "omz did not leave one link into the Checkout for each of gresign and gwtland in ~/bin after a Re-run: $(ls -l "${home}/bin")"
+else
+  pass 'omz links the gresign and gwtland commands into ~/bin, one of each after a Re-run'
+fi
+
+###
 # omz: zsh's dump of the completions
 ###
 # Where Oh My Zsh keeps the dump: in its own cache directory or, when it cannot

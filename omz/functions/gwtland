@@ -4,7 +4,8 @@
 #   -n, --dry-run  Check everything and print the plan, then stop
 #   -h, --help     Show help
 #   Start branch (optional, defaults to the branch's upstream when that is a
-#   local branch, as the worktree hooks and git worktree add --track set it)
+#   local branch, as the worktree hooks, git worktree add --track and the
+#   shared post-checkout hook set it)
 # Outputs:
 #   Rebases the current worktree's branch, unsigned, onto the start branch,
 #   folds the fixup!, squash! and amend! commits whose target is one of the
@@ -30,9 +31,9 @@ Land the branch of the linked worktree you are in on the branch it started from,
 1. Rebase the worktree's branch onto the tip of the start branch, unsigned (git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs), when the start branch has moved on. No other branch is moved, here or in step 2.
 2. Fold the fixup!, squash! and amend! commits whose target is one of the branch's own commits, in an unsigned autosquash rebase. One whose target has already landed is kept for gresign to fold. A squash! opens your editor; without a terminal, its message is added to its target's as it is. A branch on the tip of the start branch with nothing to fold is not rewritten.
 3. Fast-forward the start branch to the rebased branch: with git merge --ff-only in the worktree that has the start branch checked out, or with git fetch . <branch>:<start branch> when none has. Neither can move the start branch anywhere but forward.
-4. cd this shell to the start branch's worktree, or to the main worktree when the start branch is not checked out, then git worktree remove the worktree and delete its branch, once it is merged into the start branch.
+4. cd this shell to the start branch's worktree, or to the main worktree when the start branch is not checked out, then git worktree remove the worktree and delete its branch, once it is merged into the start branch. Only the zsh function moves the shell that calls it: the gwtland command on PATH, which a shell without the zsh functions runs, such as bash, prints where to continue instead.
 
-The start branch is the argument, or else the branch's upstream when that is a local branch. The worktree hooks in agents/hooks set it, as does git worktree add -b <name> --track <path> <start branch>.
+The start branch is the argument, or else the branch's upstream when that is a local branch. The worktree hooks in agents/hooks set it, as does git worktree add -b <name> --track <path> <start branch>. On any other new worktree whose branch has none, such as one Copilot CLI adds, the shared post-checkout hook in git/git-template/hooks sets it to the branch of the checkout it was added from, when that branch is at the same commit and the command gave the new branch no other start point.
 
 Refuses, changing nothing, in the main worktree, with a detached HEAD, with uncommitted or untracked files, with a rebase, merge, cherry-pick or revert in progress, and in a locked worktree. A rebase that stops, on a conflict or on a fixup that undoes all of its target, is left in progress for you to finish; then run gwtland again. If the fast-forward fails, the worktree is kept and the message says why.
 

@@ -39,6 +39,56 @@ expect "the CTRL-R preview prints the command of an entry listed without perl" \
 expect "the CTRL-R preview leaves the backslashes in a command as they are" \
   "printf 'a\\nb' | tr a-z A-Z" "$(_fzf_history_preview $'141\tprintf \'a\\nb\' | tr a-z A-Z' zsh -f)"
 
+# fd lists the files that fzf picks from, leaving out what .gitignore names,
+# under its own name or fdfind, Debian's; with neither, fzf's own walker lists
+# them. Each directory under $fzf_fd is the whole PATH: the stub fzf and the
+# program its name says, if any. A shell that runs the checks may have exported
+# what fzf.zsh sets, so each starts without it.
+local fzf_fd="$sandbox/fd-path" fzf_fd_name
+for fzf_fd_name in none fd fdfind; do
+  mkdir -p "$fzf_fd/$fzf_fd_name"
+  ln -s "$fzf_bin/fzf" "$fzf_fd/$fzf_fd_name/fzf"
+  [[ $fzf_fd_name == none ]] || ln -s "$fzf_bin/fzf" "$fzf_fd/$fzf_fd_name/$fzf_fd_name"
+done
+_fzf_lists() {  # _fzf_lists <PATH directory>: what lists the files for fzf, CTRL-T and ALT-C, - for fzf's walker
+  PATH="$1" ZSH_CUSTOM="$fzf_custom" "${commands[zsh]}" -f -c '
+    unset FZF_DEFAULT_COMMAND FZF_CTRL_T_COMMAND FZF_ALT_C_COMMAND
+    source "$1"
+    print -rl -- "${FZF_DEFAULT_COMMAND:--}" "${FZF_CTRL_T_COMMAND:--}" "${FZF_ALT_C_COMMAND:--}"' \
+    zsh "$repo/fzf/fzf.zsh" 2>&1
+}
+for fzf_fd_name in fd fdfind; do
+  expect "$fzf_fd_name lists the files for fzf, the files and directories for CTRL-T, and the directories for ALT-C" \
+    "$fzf_fd_name --hidden --follow --exclude .git --type file
+$fzf_fd_name --hidden --follow --exclude .git
+$fzf_fd_name --hidden --follow --exclude .git --type directory" "$(_fzf_lists "$fzf_fd/$fzf_fd_name")"
+done
+expect "fzf's own walker lists the files where there is no fd" $'-\n-\n-' "$(_fzf_lists "$fzf_fd/none")"
+
+# The stash and reflog pickers keep git's newest-first order while filtering,
+# as fzf-git.sh has only its commit picker do. Its pickers run fzf through
+# _fzf_git_fzf, which fzf.zsh redefines: stand-ins for three of them call it as
+# theirs do, in the middle of a pipeline, and a stand-in fzf says whether it
+# was told not to sort.
+_fzf_git_order() {  # _fzf_git_order <picker>: kept or sorted
+  PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"
+    fzf() { (( ${argv[(Ie)--no-sort]} )) && print kept || print sorted }
+    _fzf_git_stashes() { print "stash@{0}: WIP" | _fzf_git_fzf --border-label Stashes "$@" | cut -d: -f1 }
+    _fzf_git_lreflogs() { print "HEAD@{0} abc1234" | _fzf_git_fzf --ansi --border-label Reflogs "$@" | cat }
+    _fzf_git_files() { print "a.txt" | _fzf_git_fzf -m --border-label Files "$@" | cat }
+    $2' zsh "$repo/fzf/fzf.zsh" "$1" 2>&1
+}
+local fzf_picker
+for fzf_picker in _fzf_git_stashes _fzf_git_lreflogs; do
+  expect "$fzf_picker keeps git's newest-first order while filtering" 'kept' "$(_fzf_git_order $fzf_picker)"
+done
+expect "_fzf_git_files sorts by the best match while filtering" 'sorted' "$(_fzf_git_order _fzf_git_files)"
+# A bare --border would take the line that --style full:line sets
+expect "the fzf-git pickers keep the rounded frame" '--border=rounded' \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"; fzf() { print -r -- ${(M)@:#--border(|=*)} }; _fzf_git_fzf --border-label Files' zsh "$repo/fzf/fzf.zsh" 2>&1)"
+
 # Every picker gets the Tokyo Night colors from FZF_DEFAULT_OPTS, but fzf-tab
 # does not read it, so Tab completion gets them from its fzf-flags style. A
 # style set for one command replaces the general one, so the commit completions,
@@ -47,15 +97,20 @@ expect "the CTRL-R preview leaves the backslashes in a command as they are" \
 # one per line, for a completion context, the command line before the word that
 # is completed, and the entries in its list, each as fzf-tab records it: the
 # text, \2, then NUL-separated keys and values, where only a file has a realdir.
+# Set fzf_tmux to read the styles as a shell in tmux does, where fzf-tab has its
+# tmux popup, ftb-tmux-popup.
 _fzf_tab_style() {  # _fzf_tab_style <style> <context> <command line> [entry...]
-  PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+  TMUX="${fzf_tmux:+/tmp/tmux-test/default,1,0}" PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    ftb-tmux-popup() { : }
     source "$1"
     style=$2 context=$3 words=(${(z)4} "") CURRENT=$#words _ftb_compcap=("${(@Q)@[5,-1]}")
+    _ftb_curcontext=$context
     () { emulate -L zsh -o extended_glob; zstyle -a ":fzf-tab:$context" $style values }
     print -rl -- $values' zsh "$repo/fzf/fzf.zsh" "$1" "$2" "$3" "${(@qqqq)@[4,-1]}" 2>&1
 }
 _fzf_tab_flags() { _fzf_tab_style fzf-flags "$@" }
 local fzf_ref=$'main\2<\0>\0word\0main' fzf_file=$'a.py\2<\0>\0realdir\0\0word\0a.py' fzf_option=$'--all\2<\0>\0word\0--all'
+local fzf_name=$'origin\2<\0>\0word\0origin'
 local fzf_colors fzf_context
 fzf_opts="$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" \
   zsh -f -c 'source "$1"; print -r -- "$FZF_DEFAULT_OPTS"' zsh "$repo/fzf/fzf.zsh" 2>&1)"
@@ -63,11 +118,18 @@ fzf_words=(${(z)fzf_opts})
 fzf_colors=${fzf_words[(r)--color=*]}
 expect "every picker gets the night variant's colors" 'bg+:#283457 bg:#16161e fg:#c0caf5' \
   "${(j: :)${(@M)${(@s:,:)fzf_colors#--color=}:#(bg|bg+|fg):*}}"
+# --style sets a line for the frame too, so the rounded frame comes after it.
+# The frame also keeps --tmux to a popup, rather than a floating pane.
+expect "every picker has fzf's full style, with lines, inside a rounded frame" '--style full:line --border rounded' \
+  "$(print -r -- "$fzf_opts" | grep -oE -- '--(style|border) [^ ]+' | paste -sd ' ' -)"
+expect "a footer, where pickers list their keys, has the color of a header" 'footer:#ff9e64 header:#ff9e64' \
+  "${(j: :)${(@M)${(@s:,:)fzf_colors#--color=}:#(footer|header):*}}"
 for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:argument-1' 'complete:git-switch:argument-1'; do
   expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
     "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"
 done
-for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
+for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: gshp: grias:argument-1 gresign:argument-1 gcfuh:option--base-1 \
+  ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
   expect "${fzf_context%:*} keeps its order while filtering" '--no-sort' \
     "$(_fzf_tab_flags "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref" | grep -xe '--no-sort')"
 done
@@ -80,53 +142,173 @@ _fzf_tab_preview() {  # _fzf_tab_preview <context> <command line> [entry...]: ye
 }
 for fzf_context in 'git-switch:argument-1|git switch' 'git-rebase:options-argument-1|git rebase' \
   'git-commit:option--fixup-1|git commit --fixup=' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
-  'gcif:argument-1|gcif' 'ghist:|ghist' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
+  'gcif:argument-1|gcif' 'ghist:|ghist' 'gshp:|gshp' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
   'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
   expect "completing a ref previews it: ${fzf_context#*|}" 'yes' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
 done
-for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'kill:argument-rest|kill' 'gcfuh:argument-rest|gcfuh'; do
+for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh'; do
   expect "completing anything else previews nothing: ${fzf_context#*|}" 'no' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
-for fzf_context in git-add:argument-rest git:argument-rest; do
-  expect "a list of files and options alone gets no preview ($fzf_context)" 'no' \
-    "$(_fzf_tab_preview "complete:$fzf_context" 'git add ' "$fzf_file" "$fzf_option")"
-done
-expect "completing in another repository (git -C) gets no preview" 'no' \
-  "$(_fzf_tab_preview complete:git-switch:argument-1 'git -C ../other switch ' "$fzf_ref")"
+expect "completing in another repository (git -C) gets no preview" 'no no' \
+  "$(_fzf_tab_preview complete:git-switch:argument-1 'git -C ../other switch ' "$fzf_ref") $(
+    _fzf_tab_preview complete:git-add:argument-rest 'git -C ../other add ' "$fzf_file")"
 
-# fzf-tab sizes a picker for its list alone, which leaves the preview beside it
-# a few columns in a tmux popup and cuts the entries short. A list with a
-# preview gets at least 20 rows, and a popup of at least 120 columns by 24 rows.
-_fzf_tab_size() {  # _fzf_tab_size <context> <command line> [entry...]: least rows, then a popup's columns and rows; - if unset
-  local rows popup
+# A list of files and directories previews them through _tab_preview, where
+# they are all in one directory, which the flag names, git's own lists without
+# a ref included. So does a list of processes, of systemd units, of the user's
+# own units after --user, or of environment variables.
+_fzf_tab_previewer() {  # _fzf_tab_previewer <context> <command line> [entry...]: ref, or the arguments of _tab_preview; none without a preview
+  local preview
+  preview="$(_fzf_tab_flags "$@" | sed -n 's/^--preview=//p')"
+  case $preview in
+    '') print none ;;
+    *_git_ref_preview*) print ref ;;
+    *) print -r -- "${preview#*&& _tab_preview }" ;;
+  esac
+}
+local fzf_dir="$sandbox/tab {1} dir {}/"
+local fzf_in_dir=$'b.py\2<\0>\0realdir\0'$fzf_dir$'\0args\0-f\0word\0b.py'
+# The current directory is an empty realdir, which each file repeats
+local fzf_file2=$'b.py\2<\0>\0realdir\0\0word\0b.py'
+for fzf_context in 'vim:argument-rest|vim' 'cd:|cd' 'git-add:argument-rest|git add' 'git:argument-rest|git add'; do
+  expect "a list of files in the current directory previews them: ${fzf_context#*|} (${fzf_context%%:*})" "path {s2} ''" \
+    "$(_fzf_tab_previewer "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_file2" "$fzf_option")"
+done
+expect "a list of files in another directory previews them, and names it" "path {s2} ${(q)fzf_dir}" \
+  "$(_fzf_tab_previewer complete:vim:argument-rest 'vim ' "$fzf_in_dir")"
+expect "a list of files in two directories previews nothing" 'none' \
+  "$(_fzf_tab_previewer complete:vim:argument-rest 'vim ' "$fzf_file" "$fzf_in_dir")"
+expect "a list of processes previews them" 'pid {2}' \
+  "$(_fzf_tab_previewer complete:kill:argument-rest 'kill ' $'4242 zsh\2<\0>\0word\04242')"
+expect "a list of systemd units previews them" 'unit {2}' \
+  "$(_fzf_tab_previewer complete:systemctl-status:argument-rest 'systemctl status ' "$fzf_name")"
+expect "a list of the user's own systemd units previews them" 'unit {2} --user' \
+  "$(_fzf_tab_previewer complete:systemctl-status:argument-rest 'systemctl --user status ' "$fzf_name")"
+for fzf_context in '-parameter-:|echo $' '-brace-parameter-:|echo ${' 'export:|export' 'unset:|unset'; do
+  expect "a list of variables previews them: ${fzf_context#*|}" 'var {2}' \
+    "$(_fzf_tab_previewer "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
+done
+# fzf-tab's tmux popup has the environment of the tmux server, not the shell's
+expect "a list of variables opens in the shell, not in fzf-tab's tmux popup" 'fzf' \
+  "$(fzf_tmux=1 _fzf_tab_style fzf-command complete:export: 'export ' "$fzf_name")"
+
+# fzf-tab tells the groups of a list apart by their descriptions
+expect "the groups of a list are described, and < and > move between them" $'[%d]\n<\n>' \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"; zstyle -s :completion:complete:cd::descriptions format f; print -r -- "$f"' zsh "$repo/fzf/fzf.zsh"
+  )
+$(_fzf_tab_style switch-group complete:cd: 'cd ' "$fzf_file")"
+
+# A preview opens below the list, which suits a terminal taller than it is wide:
+# a Git ref, a file or a systemd unit fills most of the picker, a process or a
+# variable a few rows.
+_fzf_tab_window() {  # _fzf_tab_window <context> <command line> [entry...]: where the preview opens; none without a preview
+  local flags
+  flags="$(_fzf_tab_flags "$@")"
+  [[ $flags == *--preview=* ]] || { print none; return }
+  print -r -- "${(@)${(@M)${(@f)flags}:#--preview-window=*}#--preview-window=}"
+}
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:|gshp' \
+  'gcfuh:option--base-1|gcfuh --base=' 'gwtland:argument-1|gwtland'; do
+  expect "a ref's preview opens below the list: ${fzf_context#*|} (${fzf_context%%:*})" 'down,60%' \
+    "$(_fzf_tab_window "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
+done
+for fzf_context in 'vim:argument-rest|vim' 'git-add:argument-rest|git add' 'git:argument-rest|git add'; do
+  expect "a file's preview opens below the list: ${fzf_context#*|} (${fzf_context%%:*})" 'down,60%' \
+    "$(_fzf_tab_window "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_option")"
+done
+expect "a systemd unit's preview opens below the list" 'down,60%' \
+  "$(_fzf_tab_window complete:systemctl-status:argument-rest 'systemctl --user status ' "$fzf_name")"
+for fzf_context in 'kill:argument-rest|kill' 'export:|export'; do
+  expect "a ${${fzf_context#*|}%% *} entry's preview takes a few rows below the list" 'down,3,wrap' \
+    "$(_fzf_tab_window "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
+done
+
+# CTRL-/ makes a preview below the list larger, then hides it, then brings it
+# back, as in the fzf-git pickers, and the footer names the key
+_fzf_tab_resize() {  # _fzf_tab_resize <context> <command line> [entry...]: the CTRL-/ binding and the footer
+  _fzf_tab_flags "$@" | grep -E -- '^--(bind=ctrl-/|footer)' | paste -sd ' ' -
+}
+local fzf_resize='--bind=ctrl-/:change-preview-window(down,80%|hidden|) --footer=CTRL-/ (resize preview)'
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:|gshp'; do
+  expect "CTRL-/ resizes a ref's preview: ${fzf_context#*|} (${fzf_context%%:*})" "$fzf_resize" \
+    "$(_fzf_tab_resize "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
+done
+for fzf_context in 'vim:argument-rest|vim' 'git:argument-rest|git add'; do
+  expect "CTRL-/ resizes a file's preview: ${fzf_context#*|} (${fzf_context%%:*})" "$fzf_resize" \
+    "$(_fzf_tab_resize "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_option")"
+done
+expect "CTRL-/ resizes a systemd unit's preview" "$fzf_resize" \
+  "$(_fzf_tab_resize complete:systemctl-status:argument-rest 'systemctl status ' "$fzf_name")"
+
+# In tmux, a list with a preview opens in fzf's own popup over the whole window,
+# framed as the fzf-git pickers are, with the input at the top, which fzf-tab's
+# --layout=reverse puts there. fzf-tab's popup opens by the cursor, upside down
+# when that is above it, which put the input between the list and the preview,
+# so it is left the lists without a preview. Outside tmux, every list opens in
+# the shell, as fzf-tab does when no fzf-command is set.
+_fzf_tab_command() {  # _fzf_tab_command <context> <command line> [entry...]: what fzf-tab runs in tmux
+  fzf_tmux=1 _fzf_tab_style fzf-command "$@"
+}
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:|gshp' \
+  'gcfuh:option--base-1|gcfuh --base=' 'gwtland:argument-1|gwtland'; do
+  expect "a list of refs opens in fzf's own popup in tmux: ${fzf_context#*|} (${fzf_context%%:*})" 'fzf' \
+    "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
+done
+for fzf_context in 'vim:argument-rest|vim' 'git:argument-rest|git add'; do
+  expect "a list of files opens in fzf's own popup in tmux: ${fzf_context#*|} (${fzf_context%%:*})" 'fzf' \
+    "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_option")"
+done
+for fzf_context in 'kill:argument-rest|kill' 'systemctl-status:argument-rest|systemctl status'; do
+  expect "a list of ${${fzf_context#*|}%% *} entries opens in fzf's own popup in tmux" 'fzf' \
+    "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
+done
+for fzf_context in 'ghdr:argument-1|ghdr' 'git:argument-rest|git stash' 'cd:|cd'; do
+  expect "a list without a preview opens in fzf-tab's popup by the cursor in tmux: ${fzf_context#*|}" 'ftb-tmux-popup' \
+    "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name" "$fzf_option")"
+done
+expect "fzf's own popup covers the whole window, in a rounded frame with fzf's full style" \
+  '--tmux=100%,100% --style=full:line --border=rounded' \
+  "$(_fzf_tab_flags complete:gshp: 'gshp ' "$fzf_ref" | grep -E -- '^--(tmux|style|border)=' | paste -sd ' ' -)"
+expect "outside tmux a list with a preview opens in the shell" '' \
+  "$(_fzf_tab_style fzf-command complete:gshp: 'gshp ' "$fzf_ref")"
+
+# Outside tmux, fzf-tab sizes a picker for its list alone, which leaves the
+# preview below it a few rows. A list with a preview gets at least 40 rows.
+_fzf_tab_size() {  # _fzf_tab_size <context> <command line> [entry...]: least rows; - if unset
+  local rows
   rows="$(_fzf_tab_style fzf-min-height "$@")"
-  popup="$(_fzf_tab_style popup-min-size "$@")"
-  print -r -- "${rows:--} ${${popup:--}//$'\n'/ }"
+  print -r -- "${rows:--}"
 }
 for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
-  'gcif:argument-1|gcif' 'ghist:|ghist' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
+  'gcif:argument-1|gcif' 'ghist:|ghist' 'gshp:|gshp' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
   'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
-  expect "a list with a preview has room for it: ${fzf_context#*|} (${fzf_context%%:*})" '20 120 24' \
+  expect "a list with a preview has room for it: ${fzf_context#*|} (${fzf_context%%:*})" '40' \
     "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
 done
 for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh' 'git-switch:argument-1|git -C ../other switch'; do
-  expect "a list without a preview keeps its size: ${fzf_context#*|}" '- -' \
+  expect "a list without a preview keeps its size: ${fzf_context#*|}" '-' \
     "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
-for fzf_context in git-add:argument-rest git:argument-rest; do
-  expect "a list of files and options alone keeps its size ($fzf_context)" '- -' \
-    "$(_fzf_tab_size "complete:$fzf_context" 'git add ' "$fzf_file" "$fzf_option")"
+for fzf_context in 'git-add:argument-rest|git add' 'git:argument-rest|git add' 'vim:argument-rest|vim' 'cd:|cd'; do
+  expect "a list of files has room for their preview: ${fzf_context#*|} (${fzf_context%%:*})" '40' \
+    "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_option")"
 done
+for fzf_context in 'kill:argument-rest|kill' 'systemctl-status:argument-rest|systemctl status' 'export:|export'; do
+  expect "a list of ${${fzf_context#*|}%% *} entries has room for their preview" '40' \
+    "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
+done
+expect "a list of files in two directories keeps its size" '-' \
+  "$(_fzf_tab_size complete:vim:argument-rest 'vim ' "$fzf_file" "$fzf_in_dir")"
 
 # Subcommands, remotes, hosts and settings look like refs in the list, and the
 # same commands complete refs further on
-local fzf_name=$'origin\2<\0>\0word\0origin'
 for fzf_context in 'git stash' 'git bisect' 'git worktree' 'git worktree remove' 'git remote' 'git remote remove' \
   'git fetch' 'git fetch --prune' 'git pull' 'git push' 'git push -u' 'git clone' 'git config' 'git config --get' \
   'git help' 'git submodule update'; do
-  expect "a list that holds no ref gets no preview, and keeps its size: $fzf_context" 'no no - -' \
+  expect "a list that holds no ref gets no preview, and keeps its size: $fzf_context" 'no no -' \
     "$(_fzf_tab_preview complete:git:argument-rest "$fzf_context " "$fzf_name") $(
       _fzf_tab_preview "complete:git-${${(z)fzf_context}[2]}:argument-1" "$fzf_context " "$fzf_name") $(
       _fzf_tab_size complete:git:argument-rest "$fzf_context " "$fzf_name")"
@@ -158,3 +340,24 @@ expect "the preview is in color as fzf runs it, and without it with NO_COLOR" 'y
        zsh -f -c "${fzf_ref_preview//\{2\}/HEAD}" 2>&1 | grep -q $'\e' && print -n 'yes ' || print -n no
      done)"
 expect "no branch's name was run by the preview" 'no' "$([[ -e "$fzf_repo/ran" ]] && print yes || print no)"
+
+# The file preview as fzf runs it. The directory it names holds braces that
+# fzf would fill in, were they not quoted: fzf takes a placeholder after a
+# backslash as text, and this checks for placeholders as fzf finds them. {s2},
+# the entry's text with any spaces at either end of it, is all that fzf fills
+# in, and a file's name runs nothing.
+local fzf_path_preview fzf_name_file
+mkdir -p "$fzf_dir"
+fzf_path_preview="$(_fzf_tab_flags complete:vim:argument-rest 'vim ' "$fzf_in_dir" | sed -n 's/^--preview=//p')"
+expect "the file preview takes nothing but the entry's text from fzf" '{s2}' \
+  "$(print -r -- "$fzf_path_preview" |
+     grep -oE '\\?\{[+*sfr]*[0-9,.-]*\}|\\?\{q(:s?[0-9,.-]+)?\}|\\?\{fzf:(query|action|prompt)\}|\\?\{[+*]?f?nf?\}' |
+     grep -v '^\\' | sort -u)"
+for fzf_name_file in 'a b.py' ' c.py ' 'x$(id>ran).py' "x';id>ran;'.py"; do
+  print -r -- 'print("one")' > "$fzf_dir$fzf_name_file"
+  expect "the file preview shows the file $fzf_name_file" '1' \
+    "$(cd -- "$sandbox" && NO_COLOR=1 zsh -f -c "${fzf_path_preview//\{s2\}/${(qq)fzf_name_file}}" 2>&1 |
+       grep -c 'print("one")')"
+done
+expect "no file's name was run by the file preview" 'no' \
+  "$([[ -e $sandbox/ran || -e $fzf_dir/ran ]] && print yes || print no)"

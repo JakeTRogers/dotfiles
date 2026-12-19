@@ -1,0 +1,58 @@
+#######################################
+# _tab_preview - Preview the file, directory, process, systemd unit or variable that an entry of a completion list names
+#
+# fzf-tab's picker runs this, as the styles in fzf/fzf.zsh tell it to, in a
+# shell of its own that has no other omz function than _use_color. fzf draws the
+# output itself, so it is in color although stdout is no terminal, unless
+# NO_COLOR is set.
+#
+# Arguments:
+#   $1  What the entries of the list name: path, pid, unit or var
+#   $2  The entry as the list shows it. A file's name may be quoted with
+#       backslashes, and a process is a line of ps that starts with its ID
+#   $3  For path, the directory the entries are in, as fzf-tab records it,
+#       empty for the current one. For unit, --user for a user's own units
+# Outputs:
+#   A directory as a tree two levels deep, a file through bat, the whole
+#   command line of a process, systemctl status of a unit, or the value of an
+#   environment variable. Nothing for an entry that names none of these.
+#######################################
+emulate -L zsh
+setopt local_options extended_glob
+
+local when=never
+_use_color --color && when=always
+case $1 in
+  path)
+    local file=$3$2
+    # A name that is not there as the list shows it is in zsh's quoting
+    [[ -e $file ]] || file=$3${(Q)2}
+    if [[ -d $file ]]; then
+      local -a color=(-n)
+      [[ $when == always ]] && color=(-C)
+      tree "${color[@]}" -L 2 -- "$file" 2>/dev/null | head -200
+    elif [[ -f $file ]]; then
+      # fzf-tab's tmux popup has the PATH of the tmux server, which can lack the
+      # directory that getRelease installs bat in
+      local bat=${commands[bat]:-$HOME/.local/bin/bat}
+      if [[ -x $bat ]]; then
+        "$bat" --color=$when --style=numbers --decorations=always --line-range=:200 -- "$file" 2>/dev/null
+      else
+        head -200 -- "$file"
+      fi
+    fi
+    ;;
+  pid)
+    local pid=${${(z)2}[1]}
+    [[ $pid == <-> ]] && ps -ww -o pid,user,etime,args -p "$pid" 2>/dev/null
+    ;;
+  unit)
+    local colors=0
+    [[ $when == always ]] && colors=1
+    [[ -n $2 ]] && SYSTEMD_COLORS=$colors systemctl ${3:+"$3"} status --no-pager -- "$2" 2>/dev/null
+    ;;
+  var)
+    [[ $2 == [[:alpha:]_][[:alnum:]_]# ]] && printenv -- "$2"
+    ;;
+esac
+return 0

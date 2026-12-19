@@ -1,11 +1,10 @@
-# covers: omz/completions/_ghist omz/completions/_git_tag_semver
+# covers: omz/completions/_ghist
 #
-# The completion checks run the real completion function, with _arguments and
-# _describe stubbed so no ZLE session is needed.
+# The completion checks run the real completion function, with _describe stubbed
+# so no ZLE session is needed.
 local completion_probe='
   fpath=("${fdir:h}/completions" $fpath)
-  autoload -Uz _ghist _git_tag_semver
-  _arguments() { __git_tag_semver_commits }
+  autoload -Uz _ghist
   _describe() {
     [[ "$1" == -V ]] || { print -r -- "sorted completion"; return 1; }
     print -rl -- "${(@P)argv[-1]}"

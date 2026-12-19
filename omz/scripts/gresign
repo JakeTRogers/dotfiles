@@ -1,0 +1,16 @@
+#!/usr/bin/env zsh
+# gresign - the gresign function as a command, for a shell that cannot run zsh
+# functions, such as the bash that Copilot runs every command in. In zsh the
+# function runs instead, since a function comes before a command.
+#
+# ~/bin holds a link to this file, so the functions are found where the link
+# leads, in the Checkout. It starts no zshrc, Oh My Zsh or prompt, which print
+# without a terminal, and sets only what the functions get from them: the
+# functions on fpath and the colour variables. The function gets the arguments
+# and streams as they are, and its status is this command's.
+
+omz=${0:A:h:h}
+fpath=("$omz/functions" $fpath)
+autoload -Uz -- "$omz"/functions/*(.N:t)
+source "$omz/variables.zsh"
+gresign "$@"

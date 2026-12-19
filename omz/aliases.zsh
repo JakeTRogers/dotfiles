@@ -51,6 +51,8 @@ alias ghilnt='gh issue list --label needs-triage'
 alias ghrw='gh run watch'
 # ⚠ Unstage and discard changes to the given paths
 alias grsw='git restore --staged --worktree'
+# ⚠ Commit without running the pre-commit hooks (git commit --no-verify)
+alias gcnv='git commit --no-verify'
 
 # date stuff
 # Today as YYYY-MM-DD
@@ -69,3 +71,7 @@ alias n=nvim
 # bat stuff
 # bat with no decorations (plain output)
 alias batp='bat --plain'
+
+# just stuff
+# Pick just recipes to run with fzf, each previewed (just --choose)
+alias jc='just --choose'

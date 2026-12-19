@@ -11,10 +11,11 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - [pre-commit hooks template](https://pre-commit.com/) - copied into new repositories so repo-local hook installs cannot modify the shared template
   - A `post-merge` hook in the same template: after a pull on the default branch of a commitizen repo, it names `czt` when the version in `.cz.yaml`, or in `[tool.commitizen]` in `pyproject.toml`, has no tag on that branch yet; `ghm` shows that line after the rest of its output
   - A `pre-push` hook in the same template: before the repo's own pre-push hooks run, it refuses a push that would send a commit of yours that `gresign` has yet to sign, or a conflict marker, and names each one. It checks only commits that are on no remote yet, as far as the repo knows: a new branch pushed from a repo with no remote-tracking branch, such as a mirror clone, has its whole history checked. `git push --no-verify` skips it, and the repo's own hooks with it
+  - A `post-checkout` hook in the same template: on a new linked worktree whose branch has no upstream, as Copilot CLI and a plain `git worktree add` create them, it sets the branch of the checkout the worktree was added from as that upstream, when that branch is at the same commit and the command gave the new branch no other start point, such as `main` in `git worktree add -b <new> <path> main`, so that `gwtland` lands the worktree there with no argument. It prints a line saying so, which names `git branch --unset-upstream` to undo it; a first plain `git push` from such a branch fails until `git push -u origin HEAD`. It changes nothing on any other checkout, clone or worktree, never fails one, and runs nothing from the repo
 - [GnuPG](https://gnupg.org/)
   - [gpg-agent.conf](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html)
 - [Less](https://github.com/gwsw/less)
-- [tree](https://oldmanprogrammer.net/source.php?dir=projects/tree) - lists a directory as a tree, which the preview of fzf's ALT-C directory picker shows
+- [tree](https://oldmanprogrammer.net/source.php?dir=projects/tree) - lists a directory as a tree, which the previews of fzf's ALT-C directory picker and of Tab completion show
 - [Vim](https://www.vim.org/) - configured in Full mode only; Minimal mode installs the package without configuration
   - [.vimrc](https://github.com/vim/vim/blob/master/runtime/vimrc_example.vim)
   - [Pathogen Plugin Manager](https://github.com/tpope/vim-pathogen) - pathogen and all plugins are pinned to specific commits in [vim/pins](vim/pins) to reduce supply chain risk; plugins no longer listed there are automatically removed
@@ -41,11 +42,14 @@ This repo manages my dotfiles and works nicely with the VS Code Dev Containers e
   - Custom Tokyo Night theme
   - bat refuses a theme cache that an older bat built, so after a Tool upgrade of bat, such as `getRelease upgrade --all`, the next zsh to start rebuilds the cache in the background
 - [fd](https://github.com/sharkdp/fd) - A simple, fast and user-friendly alternative to find
+  - Lists the files that fzf, CTRL-T, ALT-C and `ff` pick from, leaving out what `.gitignore` names
 - [fzf](https://github.com/junegunn/fzf) - A command-line fuzzy finder
-  - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf
+  - [fzf-git.sh](https://github.com/junegunn/fzf-git.sh) - Git integration for fzf, pinned to a specific commit in [fzf/pins](fzf/pins) to reduce supply chain risk
   - [fzf-tab](https://github.com/Aloxaf/fzf-tab) - fzf integration for zsh tab completion
   - Every picker, Tab completion included, has the Tokyo Night colors of bat and delta
-  - Completing a Git branch, tag or commit previews it (see [omz/README.md](omz/README.md#completions))
+  - Every picker but Tab completion has fzf's full style inside a rounded frame, with lines between its sections, and the pickers here list their keys in a footer
+  - Completing a Git branch, tag or commit previews it, as does completing a file, a directory, a process, a systemd unit or an environment variable (see [omz/README.md](omz/README.md#completions))
+  - `<` and `>` move between the groups of a Tab completion list
 - [getRelease](https://github.com/JakeTRogers/getRelease) - A tool to download the latest release of a binary from GitHub
   - getRelease, bat, fd, fzf, ripgrep and delta (and tmux-fingers, just and rtm-cli, in Full mode) install into `~/.local/bin` without sudo, so a Dev container whose home directory is a Home volume keeps them after a Rebuild. On a machine where getRelease installed binaries elsewhere, such as `/usr/local/bin`, each run moves them into `~/.local/bin` and removes the old copies, with sudo only for those in `/usr/local/bin`, so `sudo <tool>` no longer finds them (see [ADR 0001](docs/adr/0001-getrelease-tools-install-in-home.md))
   - getRelease installs no release younger than its cooldown, 10 days by default, except the maintainer's own: each run adds `JakeTRogers` to its `trustedOwners`, unless it is there already, and keeps the other owners (see [ADR 0004](docs/adr/0004-getrelease-cooldown-guards-tool-binaries.md))
@@ -138,11 +142,11 @@ Changes to this repo reach a machine only when `install.sh` runs again. Each run
 > [!NOTE]
 > You should fork this repo and adjust it to your needs before running the script.
 > The Installer replaces a file that is already at a path it links, such as `~/.zshrc`, `~/.p10k.zsh`, `~/.tmux.conf`, `~/.gitignore_global` or `~/.gnupg/gpg-agent.conf`, and keeps no copy. The exceptions are `~/.config/git/config` and a `~/.config/bat` that is not a symlink, each of which it leaves alone with a warning; bat then runs without this repo's settings and theme until that directory is removed and the Installer runs again.
-> In the file bash reads at login, which is `~/.bash_profile` or `~/.bash_login` where one exists and `~/.profile` otherwise, it writes only the lines between `# >>> dotfiles zsh >>>` and `# <<< dotfiles zsh <<<`, which start zsh at login where the login shell could not be changed, and keeps every other line of the file.
+> In the file bash reads at login, which is `~/.bash_profile` or `~/.bash_login` where one exists and `~/.profile` otherwise, it writes only the lines between `# >>> dotfiles zsh >>>` and `# <<< dotfiles zsh <<<`, which start zsh at login where the login shell could not be changed, and the lines between `# >>> dotfiles agent shell >>>` and `# <<< dotfiles agent shell <<<`, which give an Agent shell in bash or sh its settings, and keeps every other line of the file.
 
 ## Git identity
 
-Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an agent shell, which turns signing off through `GIT_CONFIG_COUNT`: Claude Code's Bash tool gets it from the agents Tool's `env` in `~/.claude/settings.json`, and a zsh started with `AI_AGENT` set, as in the terminal VS Code Copilot runs commands in, from [omz/zshrc](omz/zshrc). `gresign` signs those commits later, and the shared `pre-push` hook refuses to push one that is still unsigned. The file contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
+Shared Git settings live in [git/gitconfig](git/gitconfig), which is linked to `~/.config/git/config`. That file sets `commit.gpgsign = true`, so every commit is signed, except in an Agent shell, which turns signing off through `GIT_CONFIG_COUNT`: Claude Code's Bash tool gets it from the agents Tool's `env` in `~/.claude/settings.json`, and a shell started with `AI_AGENT` set from [zsh/agent_shell.sh](zsh/agent_shell.sh), which zsh sources from [omz/zshrc](omz/zshrc), and bash and sh from the file they read at login. VS Code Copilot runs its commands in bash, which gets the setting from that login file. `gresign` signs those commits later, and the shared `pre-push` hook refuses to push one that is still unsigned. The file contains no identity. Each machine keeps its own identity in `~/.gitconfig`, which is not tracked in this repo:
 
 ```ini
 [user]

@@ -102,8 +102,22 @@ _Avoid_: merge base, base commit
 The newest commit that history rewriting leaves alone: the Branch base on a feature branch, the newest tag on the default branch, or none before the first tag, when the whole history may be rewritten.
 _Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag is meant)
 
+**Start branch**:
+The local branch that a worktree's branch was created from, and that landing the worktree puts its commits on. Unlike the **Branch base**, it is a branch, not a commit, and need not be the default branch.
+_Avoid_: base branch, parent branch, target branch
+
 ### GitHub
 
 **Label set**:
 A named group of GitHub labels, such as the triage labels, with the one color and description each label has in every repository.
 _Avoid_: profile, label profile, palette, theme
+
+### Agents
+
+**Global instructions**:
+The one set of rules that every coding agent session loads, in every repo.
+_Avoid_: CLAUDE.md, custom instructions, agent instructions
+
+**Agent shell**:
+A shell that a coding agent runs commands in, set up so that the commits made there are unsigned. Not every shell an agent uses is one.
+_Avoid_: AI shell, agent terminal

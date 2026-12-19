@@ -65,6 +65,8 @@ local ref_commit="$(git -C "$ref_repo" rev-parse --short main~2)" ref_merge="$(g
 _ref_diff() { _ref_preview "$@" | grep -E '^[-+][^-+]|^through|^rc=' | paste -sd '|' -; }
 expect "a commit shows its diff, in git's own words without delta" '+b1|+b2|rc=0' \
   "$(_ref_diff "$ref_commit  -- feat: add b")"
+expect "a commit shows its author, date and message above its diff" 'Author: t <t@t>|Date:|feat: add b|+b1' \
+  "$(_ref_preview "$ref_commit  -- feat: add b" | grep -oE '^(Author: .*|Date:)|^    feat: add b$|^\+b1' | sed 's/^    //' | paste -sd '|' -)"
 expect "the commit that HEAD and its like name shows its diff" '+b1|+b2|rc=0' "$(_ref_diff 'HEAD~2  -- feat: add b')"
 expect "a merge commit shows what it brought in" '+both|rc=0' "$(_ref_diff "$ref_merge")"
 expect "a commit's diff goes through delta where it is installed" 'through delta --paging=never' \

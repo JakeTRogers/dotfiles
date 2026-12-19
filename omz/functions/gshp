@@ -1,0 +1,32 @@
+#######################################
+# gshp - git show -p for a commit, branch or tag, completing from the history
+# Arguments:
+#   REF  Commit, branch or tag to show (optional, defaults to HEAD)
+#   Other arguments are passed to git show
+#   -h, --help  Show help
+# Outputs:
+#   The patch git show -p prints for the ref
+# Returns:
+#   The status of git show
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: gshp [REF] [git show options]
+Show the patch of a commit, branch or tag: git show -p REF.
+
+Tab lists the recent commits of HEAD, newest first, each by its subject and the refs at it. Begin the name of a branch or tag, and Tab completes that instead.
+
+Options:
+  -h, --help  Show this help
+
+Examples:
+  Show the patch of the commit a tag names
+    gshp v1.2.0
+EOF
+  return 0
+fi
+
+git show -p "$@"

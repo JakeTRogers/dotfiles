@@ -30,6 +30,22 @@ if [[ ! -d "$functions_dir" || ! -f "$tests_dir/harness.zsh" ]]; then
   exit 2
 fi
 
+# Run again with no terminal, as bin/test_harness.sh runs the bash checks. A
+# commit or push from a terminal hands its hooks that terminal, and an
+# interactive zsh that a check starts opens it as /dev/tty whatever its streams
+# are. One that starts as the leader of its own process group while another
+# group has the terminal, as zshrc's nested Agent shell check's can when a zsh
+# in a test file beside it hands the terminal back, stops at once, and the zsh
+# waiting on it starts it again, forever. setsid, which macOS lacks, leaves no
+# terminal to open. Ctrl-C reaches only this first run, which passes it on.
+if (( $+commands[setsid] )) && { : > /dev/tty } 2>/dev/null; then
+  setsid zsh "${0:A}" "$@" < /dev/null &
+  integer checks=$!
+  trap 'kill -TERM -- -$checks 2>/dev/null || kill -TERM $checks; exit 130' HUP INT TERM
+  wait $checks
+  exit $?
+fi
+
 # A hook run in a linked worktree inherits GIT_DIR and GIT_INDEX_FILE, which
 # `git -C` does not override, so every fixture would write its commits, tags,
 # branch renames and config into the repo being committed to. Drop git's
@@ -39,7 +55,7 @@ unset ${(f)"$(git rev-parse --local-env-vars)"}
 # override the fixtures' own user.name and dates.
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE \
       GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE
-# An agent shell exports GIT_PAGER=cat (omz/zshrc), which overrides the
+# An Agent shell exports GIT_PAGER=cat (zsh/agent_shell.sh), which overrides the
 # core.pager the preview checks expect to find.
 unset GIT_PAGER
 

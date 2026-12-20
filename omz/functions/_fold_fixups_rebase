@@ -1,5 +1,5 @@
 #######################################
-# _fold_fixups_rebase - fold the Fixups after a commit into their targets
+# _fold_fixups_rebase - fold the Fixups after a commit into their targets, and say whether that changed the files
 #
 # The one rebase that folds, for gresign, its dry run and gwtland, so that a
 # dry run rehearses what a real run does. Before git 2.44, --autosquash folds
@@ -9,31 +9,61 @@
 # --autostash puts uncommitted changes back around it. A squash! opens the
 # editor GIT_EDITOR names for its message, which the caller decides.
 #
+# Every commit can apply and the files at the end of the branch still change:
+# a Fixup that restores what a commit after its target removed folds in before
+# that removal. So it compares the last commit before the fold with the last
+# one after it, not the working tree, which may hold uncommitted changes. When
+# git cannot compare them, the files may have changed all the same.
+#
 # Usage:
-#   _fold_fixups_rebase [--sign] [--no-update-refs] "$onto"
+#   local fold_from fold_changed
+#   _fold_fixups_rebase [--sign] [--no-update-refs] [--log <file>] "$onto"
 #
 # Arguments:
 #   --sign            Rewrite every commit after $onto and sign it, whatever
 #                     commit.gpgsign says. Without it no commit is signed, and
 #                     the commits before the first one that changes are kept
 #   --no-update-refs  Move no other branch, whatever rebase.updateRefs says
+#   --log <file>      Write what git rebase prints to <file> instead
 #   $1                The commit to rebase onto; empty rewrites the root
 #                     commit too
+# Outputs:
+#   Sets fold_from, the commit HEAD was at before the fold, and fold_changed,
+#   the files at the end of the branch that the fold changed, ", " between
+#   them, with their backslashes doubled, since pprint expands escapes. The
+#   caller declares both.
 # Returns:
-#   The status of git rebase. A rebase that stops is left in progress, for
-#   the caller to say how to go on.
+#   0 when the fold went through and left the files as they were; 2 when it
+#   went through and changed them; 3 when it went through and git could not
+#   compare them, which git says why on stderr. 1 when git stopped the rebase,
+#   which is left in progress for the caller to say how to go on, or refused
+#   to start it.
 #######################################
 
 emulate -L zsh
-local -a sign=(--no-gpg-sign) refs
+local log
+local -a sign=(--no-gpg-sign) refs rebase files
+fold_from='' fold_changed=''
 
 while [[ $1 == --* ]]; do
   case $1 in
     --sign) sign=(--force-rebase --gpg-sign) ;;
     --no-update-refs) refs=(--no-update-refs) ;;
+    --log) log=$2; shift ;;
   esac
   shift
 done
 
-GIT_SEQUENCE_EDITOR=: git rebase "${sign[@]}" --autostash --interactive --autosquash --empty=drop \
-  "${refs[@]}" ${1:-"--root"}
+fold_from=$(git rev-parse --verify HEAD) || return 1
+rebase=(git rebase "${sign[@]}" --autostash --interactive --autosquash --empty=drop "${refs[@]}" ${1:-"--root"})
+if [[ -n $log ]]; then
+  GIT_SEQUENCE_EDITOR=: "${rebase[@]}" >"$log" 2>&1 || return 1
+else
+  GIT_SEQUENCE_EDITOR=: "${rebase[@]}" || return 1
+fi
+
+files=("${(@0)"$(git diff-tree -r --name-only -z "$fold_from" HEAD)"}") || return 3
+files=("${(@)files:#}")
+fold_changed=${(j:, :)files//\\/\\\\}
+(( ${#files} )) && return 2
+return 0

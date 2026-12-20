@@ -74,10 +74,10 @@ EOF
 fi
 
 local arg target base range scope boundary boundary_name oldest_rewrite plan onto rebase_merge push branch
-local ref sha name old_tip push_remote push_branch tracking_ref fold_counts old_head summary changed problem
+local ref sha name old_tip push_remote push_branch tracking_ref fold_counts fold_from fold_changed summary problem
 local -A old_tips
 local -a moved stacked push_target pairs
-integer dry_run=0 squash=1 merges total rewritten signed kept folded dropped old_commits old_unpushed warned_stacked=0
+integer dry_run=0 squash=1 merges total rewritten signed kept folded dropped old_commits old_unpushed warned_stacked=0 fold=0
 
 for arg in "$@"; do
   case "$arg" in
@@ -175,16 +175,14 @@ fi
 while read -r ref sha; do
   old_tips+=("${ref#refs/heads/}" "$sha")
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
-# The last commit before the fold, to tell whether folding changes the files
-old_head=$(git rev-parse --verify HEAD) || return 1
-
 # --no-squash must not be interactive, since rebase.autoSquash would then fold
 if (( squash )); then
   _fold_fixups_rebase --sign "$onto"
+  fold=$?
 else
-  git rebase --force-rebase --gpg-sign --autostash ${onto:-"--root"}
+  git rebase --force-rebase --gpg-sign --autostash ${onto:-"--root"} || fold=1
 fi
-if (( $? )); then
+if (( fold == 1 )); then
   if [[ -d $rebase_merge ]]; then
     pprint "🔴 gresign: the rebase stopped, perhaps on a fixup that conflicts with its target; resolve it and run git rebase --continue, or git rebase --abort" "$fgRed" >&2
   fi
@@ -210,30 +208,27 @@ while read -r ref sha; do
   fi
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
 
-# Every commit can apply and the files at the end of the branch still change:
-# a fixup that restores what a commit after its target removed folds in before
-# that removal, with or without a commit dropped as empty. So compare the last
-# commit before the fold with the last one after it, as the dry run does, and
-# not the working tree, which may hold uncommitted changes. Nothing is undone
-# here: the status keeps a push chained after gresign from running, and the
-# commands put back what the rebase moved. A branch name with shell syntax in
-# it is quoted, as in the force-push commands below. When git cannot compare
-# the two, the files may have changed all the same, so that fails too.
+# Every commit can apply and the fold still change the files at the end of the
+# branch, with or without a commit dropped as empty, which the dry run checks
+# too. Nothing is undone here: the status keeps a push chained after gresign
+# from running, and the commands put back what the rebase moved. A branch name
+# with shell syntax in it is quoted, as in the force-push commands below. When
+# git cannot compare the files, they may have changed all the same, so that
+# fails too.
 if (( folded )); then
-  if ! changed=$(_changed_files "$old_head" HEAD); then
-    problem="git could not compare the files before and after the fold (git says why above), so they may not be as they were on the branch"
-  elif [[ -n $changed ]]; then
-    problem="the fold changed these files, which are not as they were on the branch: $changed"
-  fi
+  case $fold in
+    2) problem="the fold changed these files, which are not as they were on the branch: $fold_changed" ;;
+    3) problem="git could not compare the files before and after the fold (git says why above), so they may not be as they were on the branch" ;;
+  esac
 fi
 if [[ -n $problem ]]; then
   pprint "🔴 gresign: signed $summary, but $problem" "$fgRed" >&2
   pprint "  To go back to the commits as they were before the fold, run:" >&2
-  pprint "    git reset --keep $old_head" >&2
+  pprint "    git reset --keep $fold_from" >&2
   for name in "${stacked[@]}"; do
     pprint "    git branch -f ${(q-)name} ${old_tips[$name]}" >&2
   done
-  [[ -n $changed ]] && pprint "  Then make the fixup that restores those files an ordinary commit, and run gresign again." >&2
+  (( fold == 2 )) && pprint "  Then make the fixup that restores those files an ordinary commit, and run gresign again." >&2
   return 1
 fi
 pprint "✅ Signed $summary" "$fgGreen"

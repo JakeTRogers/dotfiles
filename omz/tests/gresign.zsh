@@ -724,67 +724,33 @@ expect "gresign --dry-run returns 1 when git cannot compare the files before and
 expect "gresign --dry-run passes on why git could not compare the files, says so, and prints no success line" '1 1 0' \
   "$(_resign_says 'stub: no diff-tree') $(print -r -- "$resign_out" | grep -c '^🔴 gresign: the fold goes through, but git could not compare the files ') $(_resign_says 'the files stay the same')"
 
-# A clean and a conflicting fold in a linked worktree with a stash and with
-# staged, unstaged and untracked changes: no file of either worktree or of the
-# repo changes, and the clone goes away. Each runs a second time with the
-# variables that git sets for a hook, which must not send the rebase to the
-# user's repo.
-local resign_tmp="$sandbox/tmp" resign_branch resign_state
+# The throwaway clone, where nothing reaches the repo or runs a hook, is
+# checked in _fold_fixups_rehearse.zsh. TMPDIR here holds it during a run.
+local resign_tmp="$sandbox/tmp"
 mkdir "$resign_tmp"
-_resign_state() {  # every file of both worktrees and of the repo, by checksum
-  find "$sandbox/w" "$sandbox/linked" -type f -exec cksum {} + | sort | cksum
-}
-_fixture_git -C "$sandbox/w" checkout -q feat
-for resign_branch in dry-clean dry-conflict; do
-  _fixture_git -C "$sandbox/w" worktree add "$sandbox/linked" "$resign_branch"
-  print stashed >> "$sandbox/linked/own.txt"
-  _fixture_git -C "$sandbox/linked" stash
-  print staged >> "$sandbox/linked/own.txt"
-  _fixture_git -C "$sandbox/linked" add own.txt
-  print unstaged >> "$sandbox/linked/own.txt"
-  print untracked > "$sandbox/linked/new.txt"
-  resign_state="$(_resign_state)"
-  resign_out="$(TMPDIR="$resign_tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
-    TESTCWD="$sandbox/linked" _isolated 'gresign --dry-run
-      export GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD"
-      export GIT_INDEX_FILE="$GIT_DIR/index"
-      gresign --dry-run' 2>&1)"
-  expect "gresign --dry-run folds $resign_branch in a linked worktree, also with GIT_DIR set" 2 \
-    "$(_resign_says 'dry run, nothing changed')"
-  expect "gresign --dry-run of $resign_branch leaves refs, stash, index and files as they are" \
-    "$resign_state" "$(_resign_state)"
-  expect "gresign --dry-run of $resign_branch leaves no clone behind" '' "$(ls -A -- "$resign_tmp")"
-  _fixture_git -C "$sandbox/w" worktree remove --force "$sandbox/linked"
-done
 
-# No hook runs and nothing is signed, whatever the user's own Git config says:
-# git 2.54 can also take a hook's command from there
-local resign_hook
-mkdir "$sandbox/hooks"
-for resign_hook in pre-rebase post-checkout prepare-commit-msg commit-msg post-commit post-rewrite; do
-  print -r -- '#!/bin/sh
-echo "${0##*/}" >> "'"$sandbox/ran"'"' > "$sandbox/hooks/$resign_hook"
-  chmod +x "$sandbox/hooks/$resign_hook"
-done
+# Nothing is signed, whatever the user's own Git config says
 _failing_stub "$sandbox/no-gpg"
 cat > "$sandbox/user.gitconfig" <<CONFIG
-[core]
-  hooksPath = $sandbox/hooks
 [commit]
   gpgSign = true
 [gpg]
   program = $sandbox/no-gpg
-[hook "from config"]
-  event = pre-rebase
-  event = post-checkout
-  event = post-rewrite
-  command = echo config >> "$sandbox/ran"
 CONFIG
 _fixture_git -C "$sandbox/w" checkout -q dry-clean
 GIT_CONFIG_GLOBAL="$sandbox/user.gitconfig" GIT_CONFIG_SYSTEM=/dev/null \
   TESTCWD="$sandbox/w" _isolated 'gresign --dry-run' >>"$setup_log" 2>&1
 expect "gresign --dry-run folds when the user's config signs every commit" 0 "$?"
-expect "gresign --dry-run runs no hooks" '' "$(cat -- "$sandbox/ran" 2>/dev/null)"
+
+# Only the clone sees the probe that pairs the fixups, an autostashing rebase
+# that would unstage a staged change here
+print staged >> "$sandbox/w/own.txt"
+_fixture_git -C "$sandbox/w" add own.txt
+TMPDIR="$resign_tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+  TESTCWD="$sandbox/w" _isolated 'gresign --dry-run' >>"$setup_log" 2>&1
+expect "gresign --dry-run leaves a staged change staged, and no clone behind" 'own.txt|' \
+  "$(git -C "$sandbox/w" diff --cached --name-only)|$(ls -A -- "$resign_tmp")"
+_fixture_git -C "$sandbox/w" reset -q --hard
 
 # Interrupted while it looks for the fixups or while it folds them, it still
 # cleans up. The stand-in git signals its whole process group, as a terminal or

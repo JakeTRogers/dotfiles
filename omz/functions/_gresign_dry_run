@@ -1,149 +1,118 @@
 #######################################
-# _gresign_dry_run - fold the fixups in a throwaway clone and report how that goes
+# _gresign_dry_run - fold the fixups and report how that goes, for gresign --dry-run
 #
-# The folding behind gresign --dry-run. It runs the rebase a real run would
-# (_fold_fixups_rebase), but unsigned, with no hooks and no editor, and in a clone
-# that borrows this repo's objects, so nothing here changes. The clone has the
-# user's Git settings, but not those kept in this repo's own .git.
+# The folding behind gresign --dry-run, which runs it in the throwaway clone
+# that _fold_fixups_rehearse makes. It plans the fold as a real run would
+# (_fold_fixups_plan) and runs the same rebase (_fold_fixups_rebase), but
+# unsigned and with no editor. Run anywhere else, it rewrites the branch.
 #
 # Usage:
-#   _gresign_dry_run "$boundary" "$unsigned" "after $boundary_name"
+#   _fold_fixups_rehearse _gresign_dry_run "$boundary" "$unsigned" "after $boundary_name"
 #
 # Arguments:
 #   $1  Rewrite boundary commit (from _rewrite_boundary); empty means there is
 #       none and the whole history is in scope, root commit included
 #   $2  The oldest commit after it without a good signature; empty when every
-#       commit is signed. Signatures are judged in this repo, since the settings
-#       that say which keys are good can be in its own .git.
+#       commit is signed. Signatures are judged in the user's repo, since the
+#       settings that say which keys are good can be in its own .git.
 #   $3  The commits in scope, for the messages: "after <boundary name>", or
 #       "in the whole history" when there is no Rewrite boundary
 # Returns:
-#   0 when every fixup folds and the files stay the same, 1 otherwise. The
-#   clone is removed either way, also when the run is interrupted.
+#   0 when every fixup folds and the files stay the same, 1 otherwise.
 #######################################
 
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local boundary=$1 unsigned=$2 after=$3
-local head common committer tmp='' fold_start onto range sha short subject pair stopped='' into why hook fold_from fold_changed
-local -a settings fold_fixups fold_pairs fold_unfolded files before touching
+local log fold_start onto range sha short subject pair stopped='' into why fold_from fold_changed
+local -a fold_fixups fold_pairs fold_unfolded files before touching
 local -A names
 integer total rewritten signed fold=0
 
-head=$(git rev-parse --verify HEAD) || return 1
-# The common directory, since a linked worktree's own does not say where a
-# shallow clone's history ends
-common=${$(git rev-parse --git-common-dir):A}
-committer=$(git var GIT_COMMITTER_IDENT) || return 1
-settings=(
-  "user.name=${committer%% <*}" "user.email=${${committer#*<}%%>*}"
-  core.hooksPath=/dev/null core.fsmonitor=false
-)
-# Since 2.54, git also takes hooks from its config, whatever core.hooksPath says
-for hook in ${(fu)"$(git config --name-only --get-regexp '^hook\..*\.event$')"}; do
-  settings+=("${hook%.event}.enabled=false")
+log=$(mktemp) || return 1
+while read -r sha short subject; do
+  # Doubled backslashes, since pprint expands escapes
+  names[$sha]="${subject//\\/\\\\} ($short)"
+done < <(git log --no-show-signature --format='%H %h %s' "${boundary:+$boundary..}HEAD")
+total=${#names}
+
+_fold_fixups_plan "$boundary" "$unsigned" || return 1
+
+if [[ -n $fold_start ]]; then
+  onto=$(git rev-parse --verify --quiet "$fold_start^") || onto=''
+  range=${onto:+$onto..}HEAD
+  rewritten=$(git rev-list --count "$range") || return 1
+  GIT_EDITOR=: _fold_fixups_rebase --log "$log" "$onto"
+  fold=$?
+  if (( fold != 1 )); then
+    signed=$(git rev-list --count "$range") || return 1
+  else
+    signed=$(( rewritten - ${#fold_pairs} ))
+    stopped=$(git rev-parse --verify --quiet REBASE_HEAD)
+    into=${${(M)fold_pairs:#$stopped *}#* }
+    files=("${(@0)"$(git diff --name-only --diff-filter=U -z)"}")
+    files=("${(@)files:#}")
+    if (( ${#files} )); then
+      why="it conflicts in ${(j:, :)files//\\/\\\\}"
+    elif [[ -n $into ]] &&
+      git diff --cached --quiet "$(git rev-parse --verify --quiet HEAD^ || git hash-object -t tree /dev/null)"; then
+      why="it undoes all of it, which leaves an empty commit"
+    else
+      pprint "🔴 $caller: could not rehearse the fold, which says nothing about the commits; git says:" "$fgRed" >&2
+      # Without git's hints on how to go on: that rebase goes with the clone
+      tr '\r' '\n' < "$log" | grep -vE '^(hint:|Rebasing )' >&2
+      return 1
+    fi
+  fi
+  pprint "🔵 $caller: dry run, nothing changed. It would rewrite $rewritten$( (( rewritten < total )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) $after, fold ${#fold_pairs} fixup$( (( ${#fold_pairs} == 1 )) || print -n s) and sign the $signed commit$( (( signed == 1 )) || print -n s) left$( (( ${#fold_pairs} )) && print -n : || print -n .)" "$fgBlue"
+  for pair in "${fold_pairs[@]}"; do
+    pprint "  ${names[${pair% *}]} into ${names[${pair#* }]}"
+  done
+else
+  # Called for a fixup, so it is a signed one with no target
+  pprint "🔵 $caller: nothing to sign $after: every commit is signed" "$fgBlue"
+fi
+for sha in "${fold_unfolded[@]}"; do
+  pprint "🔴 $caller: ${names[$sha]} has no target among the commits before it $after, so a real run would leave it unfolded" "$fgRed" >&2
 done
 
-# A subshell, so that its traps and directory stay its own
-(
-  trap '[[ -z $tmp ]] || rm -rf -- "$tmp"' EXIT
-  trap 'exit 130' INT TERM HUP
-  # TMPDIR puts the fixup probe's own directory in there too, as a signal ends
-  # the probe before it can clean up
-  tmp=$(mktemp -d) || exit 1
-  export TMPDIR=$tmp
-  # A GIT_DIR from the environment would send the rebase to the user's repo
-  unset ${(f)"$(git rev-parse --local-env-vars)"}
-  # git trusts this repo, or it would not have got here, but a safe.directory
-  # that names the worktree does not cover its .git, which the clone reads
-  git clone --quiet --shared --no-checkout "${settings[@]/#/--config=}" \
-    --upload-pack='git -c safe.directory="*" upload-pack' -- "$common" "$tmp/clone" &&
-    cd -q -- "$tmp/clone" && git checkout --quiet --detach "$head" || exit 1
-
-  while read -r sha short subject; do
-    # Doubled backslashes, since pprint expands escapes
-    names[$sha]="${subject//\\/\\\\} ($short)"
-  done < <(git log --no-show-signature --format='%H %h %s' "${boundary:+$boundary..}HEAD")
-  total=${#names}
-
-  _fold_fixups_plan "$boundary" "$unsigned" || exit 1
-
-  if [[ -n $fold_start ]]; then
-    onto=$(git rev-parse --verify --quiet "$fold_start^") || onto=''
-    range=${onto:+$onto..}HEAD
-    rewritten=$(git rev-list --count "$range") || exit 1
-    GIT_EDITOR=: _fold_fixups_rebase --log "$tmp/log" "$onto"
-    fold=$?
-    if (( fold != 1 )); then
-      signed=$(git rev-list --count "$range") || exit 1
-    else
-      signed=$(( rewritten - ${#fold_pairs} ))
-      stopped=$(git rev-parse --verify --quiet REBASE_HEAD)
-      into=${${(M)fold_pairs:#$stopped *}#* }
-      files=("${(@0)"$(git diff --name-only --diff-filter=U -z)"}")
-      files=("${(@)files:#}")
-      if (( ${#files} )); then
-        why="it conflicts in ${(j:, :)files//\\/\\\\}"
-      elif [[ -n $into ]] &&
-        git diff --cached --quiet "$(git rev-parse --verify --quiet HEAD^ || git hash-object -t tree /dev/null)"; then
-        why="it undoes all of it, which leaves an empty commit"
-      else
-        pprint "🔴 $caller: could not rehearse the fold, which says nothing about the commits; git says:" "$fgRed" >&2
-        # Without git's hints on how to go on: that rebase goes with the clone
-        tr '\r' '\n' < "$tmp/log" | grep -vE '^(hint:|Rebasing )' >&2
-        exit 1
-      fi
-    fi
-    pprint "🔵 $caller: dry run, nothing changed. It would rewrite $rewritten$( (( rewritten < total )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) $after, fold ${#fold_pairs} fixup$( (( ${#fold_pairs} == 1 )) || print -n s) and sign the $signed commit$( (( signed == 1 )) || print -n s) left$( (( ${#fold_pairs} )) && print -n : || print -n .)" "$fgBlue"
-    for pair in "${fold_pairs[@]}"; do
-      pprint "  ${names[${pair% *}]} into ${names[${pair#* }]}"
-    done
-  else
-    # Called for a fixup, so it is a signed one with no target
-    pprint "🔵 $caller: nothing to sign $after: every commit is signed" "$fgBlue"
+if [[ -n $stopped ]]; then
+  if [[ -n $into ]]; then
+    pprint "🔴 $caller: ${names[$stopped]} does not fold into ${names[$into]}: $why" "$fgRed" >&2
+    return 1
   fi
-  for sha in "${fold_unfolded[@]}"; do
-    pprint "🔴 $caller: ${names[$sha]} has no target among the commits before it $after, so a real run would leave it unfolded" "$fgRed" >&2
+  for pair in "${fold_pairs[@]}"; do
+    # The fixups of a commit after this one have not folded yet
+    git merge-base --is-ancestor "${pair#* }" "$stopped^" || continue
+    before+=("${names[${pair% *}]}")
+    GIT_LITERAL_PATHSPECS=1 git diff-tree --quiet "${pair% *}^" "${pair% *}" -- "${files[@]}" ||
+      touching+=("${names[${pair% *}]}")
   done
-
-  if [[ -n $stopped ]]; then
-    if [[ -n $into ]]; then
-      pprint "🔴 $caller: ${names[$stopped]} does not fold into ${names[$into]}: $why" "$fgRed" >&2
-      exit 1
-    fi
-    for pair in "${fold_pairs[@]}"; do
-      # The fixups of a commit after this one have not folded yet
-      git merge-base --is-ancestor "${pair#* }" "$stopped^" || continue
-      before+=("${names[${pair% *}]}")
-      GIT_LITERAL_PATHSPECS=1 git diff-tree --quiet "${pair% *}^" "${pair% *}" -- "${files[@]}" ||
-        touching+=("${names[${pair% *}]}")
-    done
-    pprint "🔴 $caller: ${names[$stopped]}, an ordinary commit and not a fixup, does not apply after the fixups folded before it: $why" "$fgRed" >&2
-    if (( ${#touching} )); then
-      pprint "  Folded before it and touching those files: ${(j:, :)touching}" >&2
-    else
-      # A fixup can have the file under the name a later commit gave it
-      pprint "  Folded before it, none of them touching a file of that name: ${(j:, :)before}" >&2
-    fi
-    exit 1
+  pprint "🔴 $caller: ${names[$stopped]}, an ordinary commit and not a fixup, does not apply after the fixups folded before it: $why" "$fgRed" >&2
+  if (( ${#touching} )); then
+    pprint "  Folded before it and touching those files: ${(j:, :)touching}" >&2
+  else
+    # A fixup can have the file under the name a later commit gave it
+    pprint "  Folded before it, none of them touching a file of that name: ${(j:, :)before}" >&2
   fi
+  return 1
+fi
 
-  # The files at the end of the branch, before the fold and after it. When git
-  # cannot compare them, they may not stay the same, so that fails too, as it
-  # does in gresign and gwtland.
-  case $fold in
-    2)
-      pprint "🔴 $caller: the fold goes through, but these files would not be as they are on the branch: $fold_changed" "$fgRed" >&2
-      exit 1
-      ;;
-    3)
-      pprint "🔴 $caller: the fold goes through, but git could not compare the files before and after it (git says why above), so they may not be as they are on the branch" "$fgRed" >&2
-      exit 1
-      ;;
-  esac
-  if (( ${#fold_unfolded} )); then
-    (( ${#fold_pairs} )) && pprint "🔵 Every other fixup folds, and the files stay the same as they are on the branch." "$fgBlue"
-    exit 1
-  fi
-  pprint "✅ Every fixup folds, and the files stay the same as they are on the branch." "$fgGreen"
-)
+# The files at the end of the branch, before the fold and after it. When git
+# cannot compare them, they may not stay the same, so that fails too, as it
+# does in gresign and gwtland.
+case $fold in
+  2)
+    pprint "🔴 $caller: the fold goes through, but these files would not be as they are on the branch: $fold_changed" "$fgRed" >&2
+    return 1
+    ;;
+  3)
+    pprint "🔴 $caller: the fold goes through, but git could not compare the files before and after it (git says why above), so they may not be as they are on the branch" "$fgRed" >&2
+    return 1
+    ;;
+esac
+if (( ${#fold_unfolded} )); then
+  (( ${#fold_pairs} )) && pprint "🔵 Every other fixup folds, and the files stay the same as they are on the branch." "$fgBlue"
+  return 1
+fi
+pprint "✅ Every fixup folds, and the files stay the same as they are on the branch." "$fgGreen"

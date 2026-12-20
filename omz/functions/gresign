@@ -38,7 +38,8 @@
 #   nothing itself.
 #   With --dry-run nothing here changes: it prints how many commits a real run
 #   with the same arguments would rewrite and sign, and each fixup with its
-#   target, then what does not fold (_gresign_dry_run).
+#   target, then what does not fold (_gresign_dry_run, in the throwaway clone
+#   of _fold_fixups_rehearse).
 # Returns:
 #   0 when the commits are signed and the files at the end of the branch are
 #   as they were, or when nothing needed signing; 1 otherwise, also when the
@@ -145,7 +146,7 @@ oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" &
 (( squash )) && { _fold_fixups_plan --list "$base" || return 1; }
 if (( ${#fold_fixups} )); then
   if (( dry_run )); then
-    _gresign_dry_run "$base" "$oldest_rewrite" "$scope"
+    _fold_fixups_rehearse _gresign_dry_run "$base" "$oldest_rewrite" "$scope"
     return
   fi
   _fold_fixups_plan "$base" "$oldest_rewrite" || return 1

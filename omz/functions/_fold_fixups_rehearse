@@ -1,0 +1,62 @@
+#######################################
+# _fold_fixups_rehearse - run a command in a throwaway clone of this repo, to rehearse a fold
+#
+# For a dry run that folds for real and reports how that goes, as gresign
+# --dry-run does: the command runs in a clone that borrows this repo's objects,
+# detached at its HEAD, so nothing it does there reaches this repo, its
+# worktrees, their index or files, or its stash. Nor does a GIT_DIR or other
+# variable that git sets for a hook send it back here. The clone has the
+# user's Git settings and identity, but no hooks, and not the settings,
+# attributes and merge drivers kept only in this repo's own .git.
+#
+# Usage:
+#   _fold_fixups_rehearse <command> [arg]...
+#
+# Arguments:
+#   $1    The command to run in the clone, usually a function
+#   $2... Its arguments
+# Outputs:
+#   Whatever the command prints. It runs in a subshell, so it sets no variable
+#   of the caller's. Its TMPDIR is in the directory that is removed with the
+#   clone, so a temporary file of its own needs no cleanup.
+# Returns:
+#   The command's status; 1, with git's error, when the clone cannot be made.
+#   The clone is removed either way, also when the run is interrupted.
+#######################################
+
+emulate -L zsh
+local head common committer tmp='' hook
+local -a settings
+
+head=$(git rev-parse --verify HEAD) || return 1
+# The common directory, since a linked worktree's own does not say where a
+# shallow clone's history ends
+common=${$(git rev-parse --git-common-dir):A}
+committer=$(git var GIT_COMMITTER_IDENT) || return 1
+settings=(
+  "user.name=${committer%% <*}" "user.email=${${committer#*<}%%>*}"
+  core.hooksPath=/dev/null core.fsmonitor=false
+)
+# Since 2.54, git also takes hooks from its config, whatever core.hooksPath says
+for hook in ${(fu)"$(git config --name-only --get-regexp '^hook\..*\.event$')"}; do
+  settings+=("${hook%.event}.enabled=false")
+done
+
+# A subshell, so that its traps and directory stay its own
+(
+  trap '[[ -z $tmp ]] || rm -rf -- "$tmp"' EXIT
+  trap 'exit 130' INT TERM HUP
+  # TMPDIR puts the temporary directories of git commands and of the command,
+  # such as the fixup probe's, in there too, as a signal ends them before they
+  # can clean up
+  tmp=$(mktemp -d) || exit 1
+  export TMPDIR=$tmp
+  # A GIT_DIR from the environment would send the command to the user's repo
+  unset ${(f)"$(git rev-parse --local-env-vars)"}
+  # git trusts this repo, or it would not have got here, but a safe.directory
+  # that names the worktree does not cover its .git, which the clone reads
+  git clone --quiet --shared --no-checkout "${settings[@]/#/--config=}" \
+    --upload-pack='git -c safe.directory="*" upload-pack' -- "$common" "$tmp/clone" &&
+    cd -q -- "$tmp/clone" && git checkout --quiet --detach "$head" || exit 1
+  "$@"
+)

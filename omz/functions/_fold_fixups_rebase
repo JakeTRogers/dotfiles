@@ -1,0 +1,39 @@
+#######################################
+# _fold_fixups_rebase - fold the Fixups after a commit into their targets
+#
+# The one rebase that folds, for gresign, its dry run and gwtland, so that a
+# dry run rehearses what a real run does. Before git 2.44, --autosquash folds
+# nothing unless the rebase is interactive, so this one is: GIT_SEQUENCE_EDITOR=:
+# takes its todo list as git writes it, and --empty=drop drops a commit that
+# folding leaves empty, where an interactive rebase stops by default.
+# --autostash puts uncommitted changes back around it. A squash! opens the
+# editor GIT_EDITOR names for its message, which the caller decides.
+#
+# Usage:
+#   _fold_fixups_rebase [--sign] [--no-update-refs] "$onto"
+#
+# Arguments:
+#   --sign            Rewrite every commit after $onto and sign it, whatever
+#                     commit.gpgsign says. Without it no commit is signed, and
+#                     the commits before the first one that changes are kept
+#   --no-update-refs  Move no other branch, whatever rebase.updateRefs says
+#   $1                The commit to rebase onto; empty rewrites the root
+#                     commit too
+# Returns:
+#   The status of git rebase. A rebase that stops is left in progress, for
+#   the caller to say how to go on.
+#######################################
+
+emulate -L zsh
+local -a sign=(--no-gpg-sign) refs
+
+while [[ $1 == --* ]]; do
+  case $1 in
+    --sign) sign=(--force-rebase --gpg-sign) ;;
+    --no-update-refs) refs=(--no-update-refs) ;;
+  esac
+  shift
+done
+
+GIT_SEQUENCE_EDITOR=: git rebase "${sign[@]}" --autostash --interactive --autosquash --empty=drop \
+  "${refs[@]}" ${1:-"--root"}

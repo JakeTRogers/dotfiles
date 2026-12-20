@@ -178,7 +178,13 @@ done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
 # The last commit before the fold, to tell whether folding changes the files
 old_head=$(git rev-parse --verify HEAD) || return 1
 
-if ! _gresign_rebase "$onto" "$squash" --gpg-sign; then
+# --no-squash must not be interactive, since rebase.autoSquash would then fold
+if (( squash )); then
+  _fold_fixups_rebase --sign "$onto"
+else
+  git rebase --force-rebase --gpg-sign --autostash ${onto:-"--root"}
+fi
+if (( $? )); then
   if [[ -d $rebase_merge ]]; then
     pprint "🔴 gresign: the rebase stopped, perhaps on a fixup that conflicts with its target; resolve it and run git rebase --continue, or git rebase --abort" "$fgRed" >&2
   fi

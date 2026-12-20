@@ -57,7 +57,7 @@ EOF
 fi
 
 local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fixups old_head changed problem fork_point
-local -a wt_lines rebase_env
+local -a wt_lines
 integer dry_run=0 locked=0 behind ahead folded kept landed unsigned
 
 for arg in "$@"; do
@@ -235,16 +235,15 @@ fixups=$(_gwtland_fixups "refs/heads/$start") || return 1
 folded=${fixups% *}
 if (( folded )); then
   pprint "🔄 Folding $folded fixup$( (( folded == 1 )) || print -n s) into $branch's own commits, unsigned..." "$fgBlue"
-  # Before git 2.44, --autosquash folds nothing without --interactive. Its todo
-  # list is right as it is, so no editor opens for that. A squash! opens one for
-  # its message, which is kept as git combines it when there is no terminal.
-  rebase_env=(GIT_SEQUENCE_EDITOR=:)
-  [[ -t 0 && -t 1 ]] || rebase_env+=(GIT_EDITOR=:)
   # The last commit before the fold, to tell whether folding changes the files.
   # The rebase above is done by now: it changes them as it should.
   old_head=$(git rev-parse --verify HEAD) || return 1
-  # --empty=drop is what a rebase does unless it is interactive
-  if ! env "${rebase_env[@]}" git -c commit.gpgsign=false rebase --interactive --autosquash --empty=drop --no-update-refs "refs/heads/$start"; then
+  # A squash! opens the editor for its message, which is kept as git combines
+  # it when there is no terminal
+  if ! () {
+    [[ -t 0 && -t 1 ]] || local -x GIT_EDITOR=:
+    _fold_fixups_rebase --no-update-refs "refs/heads/$start"
+  }; then
     if [[ -d $rebase_merge ]]; then
       pprint "🔴 gwtland: the rebase that folds $branch's fixups stopped, and is left in progress; $start is untouched. Most likely a fixup conflicts with its target or with a commit after it, or undoes all of its target. $finish_rebase" "$fgRed" >&2
     else

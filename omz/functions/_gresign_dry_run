@@ -2,7 +2,7 @@
 # _gresign_dry_run - fold the fixups in a throwaway clone and report how that goes
 #
 # The folding behind gresign --dry-run. It runs the rebase a real run would
-# (_gresign_rebase), but unsigned, with no hooks and no editor, and in a clone
+# (_fold_fixups_rebase), but unsigned, with no hooks and no editor, and in a clone
 # that borrows this repo's objects, so nothing here changes. The clone has the
 # user's Git settings, but not those kept in this repo's own .git.
 #
@@ -76,7 +76,7 @@ done
     onto=$(git rev-parse --verify --quiet "$start^") || onto=''
     range=${onto:+$onto..}HEAD
     rewritten=$(git rev-list --count "$range") || exit 1
-    if GIT_EDITOR=: _gresign_rebase "$onto" 1 --no-gpg-sign >"$tmp/log" 2>&1; then
+    if GIT_EDITOR=: _fold_fixups_rebase "$onto" >"$tmp/log" 2>&1; then
       signed=$(git rev-list --count "$range") || exit 1
     else
       signed=$(( rewritten - ${#pairs} ))

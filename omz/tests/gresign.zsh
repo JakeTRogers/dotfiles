@@ -691,10 +691,11 @@ expect "gresign --dry-run folds a squash! commit without opening an editor" 0 "$
 expect "gresign --dry-run names a squash! commit and its target" 1 \
   "$(print -r -- "$resign_out" | grep -cE '^  squash! F1 \([0-9a-f]+\) into F1 \([0-9a-f]+\)$')"
 
-# git refusing the rebase is a failure, not a clean fold
+# git refusing the rebase is a failure, not a clean fold. Only the rebase that
+# folds drops empty commits; the probe that lists the fixups does not.
 print -r -- '#!/bin/sh
 case " $* " in
-  *" --force-rebase "*) echo "stub: no rebase" >&2; exit 1 ;;
+  *" --empty=drop "*) echo "stub: no rebase" >&2; exit 1 ;;
 esac
 exec "'"${commands[git]}"'" "$@"' > "$resign_old_git/git"
 resign_out="$(PATH="$resign_old_git:$PATH" _gresign_bare 'gresign --dry-run')"
@@ -789,7 +790,7 @@ expect "gresign --dry-run runs no hooks" '' "$(cat -- "$sandbox/ran" 2>/dev/null
 # cleans up. The stand-in git signals its whole process group, as a terminal or
 # a timeout does, and setsid keeps that group to this run.
 local resign_step resign_try
-for resign_step in 'rebase --interactive' 'rebase --force-rebase'; do
+for resign_step in 'rebase --interactive' 'rebase --no-gpg-sign'; do
   print -r -- '#!/bin/sh
 case "$* " in
   "'"$resign_step"' "*) ls -A -- "'"$resign_tmp"'" > "'"$sandbox/during"'"; kill -s TERM 0; sleep 5 ;;

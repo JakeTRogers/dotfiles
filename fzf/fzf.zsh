@@ -54,10 +54,11 @@ if command -v fzf &> /dev/null; then
     # do, with the input at the top. fzf-tab's popup opens by the cursor, and
     # upside down when that is above it, which put the input between the list
     # and the preview. Outside tmux, where --tmux does nothing, fzf-tab sizes
-    # the picker for its list alone, too small to hold a preview too, so give
-    # one with a preview at least 40 rows. CTRL-/ makes the preview larger,
-    # then hides it, then brings it back, as in the fzf-git pickers, and the
-    # footer says so, as the other pickers list their keys.
+    # the picker for its list alone, too small to hold a preview too, so a list
+    # whose flags have a --preview= gets at least 40 rows, by fzf-min-height
+    # below. CTRL-/ makes the preview larger, then hides it, then brings it
+    # back, as in the fzf-git pickers, and the footer says so, as the other
+    # pickers list their keys.
     local -a popup=(--tmux=100%,100% --style=full:line --border=rounded)
     local -a window=(--preview-window=down,60% '--bind=ctrl-/:change-preview-window(down,80%|hidden|)'
       '--footer=CTRL-/ (resize preview)' $popup)
@@ -73,7 +74,9 @@ if command -v fzf &> /dev/null; then
     local in_dir='local -a dirs=("${(@u)${(@)${(@)${(@M)_ftb_compcap:#*[[:cntrl:]]realdir[[:cntrl:]]*}#*[[:cntrl:]]realdir[[:cntrl:]]}%%[[:cntrl:]]*}/#/x}"); (( $#dirs == 1 ))'
     local path_preview="reply+=(${(q)tab_preview}\" path {s2} \${(q)\${dirs[1]#x}}\" ${(@q)window})"
     zstyle -e ':fzf-tab:*' fzf-flags "reply=(${(q)colors}); $in_dir && $path_preview"
-    zstyle -e ':fzf-tab:*' fzf-min-height "$in_dir && reply=(40)"
+    zstyle -e ':fzf-tab:*' fzf-min-height 'local -a flags
+      zstyle -a ":fzf-tab:$_ftb_curcontext" fzf-flags flags
+      (( ${flags[(I)--preview=*]} )) && reply=(40)'
 
     # A process shows its whole command line and an environment variable its
     # value, each in a few rows below the list, and a systemd unit its status,
@@ -92,10 +95,6 @@ if command -v fzf &> /dev/null; then
       'gcfuh:option-*' 'gwtland:*'; do
       zstyle -e ":fzf-tab:complete:$context" fzf-flags "reply=(${(q)colors} ${(q)preview} ${(@q)window}); $unsorted"
     done
-    for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' 'gcfuh:option-*' \
-      'gwtland:*' 'kill:*' 'systemctl-*:*' "$vars:*"; do
-      zstyle ":fzf-tab:complete:$context" fzf-min-height 40
-    done
     # git's own commands complete files and options too, so look at the list
     # each time: a list with a ref previews the refs, and one of files previews
     # them, as above, and keeps its size; options alone get no preview. fzf-tab
@@ -113,7 +112,6 @@ if command -v fzf &> /dev/null; then
     for context in 'git:argument-rest' 'git-*:*'; do
       zstyle -e ":fzf-tab:complete:$context" fzf-flags \
         "reply=(${(q)colors}); if $has_ref; then reply+=(${(q)preview} ${(@q)window}); elif $has_files; then $path_preview; fi"
-      zstyle -e ":fzf-tab:complete:$context" fzf-min-height "if $has_ref || { $has_files; }; then reply=(40); fi"
     done
 
     # In tmux, the picker that the --tmux among its flags asks for, fzf's own

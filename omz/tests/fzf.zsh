@@ -313,6 +313,16 @@ for fzf_context in 'kill:argument-rest|kill' 'systemctl-status:argument-rest|sys
 done
 expect "a list of files in two directories keeps its size" '-' \
   "$(_fzf_tab_size complete:vim:argument-rest 'vim ' "$fzf_file" "$fzf_in_dir")"
+expect "a list whose flags give it a preview has room for it with no height of its own" '40 -' \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"
+    zstyle ":fzf-tab:complete:new:*" fzf-flags --preview=true
+    zstyle ":fzf-tab:complete:old:*" fzf-flags --no-sort
+    for _ftb_curcontext in complete:new:argument-1 complete:old:argument-1; do
+      rows=()
+      zstyle -a ":fzf-tab:$_ftb_curcontext" fzf-min-height rows
+      print -rn -- "${rows:--} "
+    done' zsh "$repo/fzf/fzf.zsh" 2>&1 | sed 's/ $//')"
 
 # Subcommands, remotes, hosts and settings look like refs in the list, and the
 # same commands complete refs further on

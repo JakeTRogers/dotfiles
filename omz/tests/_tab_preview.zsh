@@ -4,7 +4,7 @@
 # whole PATH, with zsh and ls, which the harness needs, head and printenv, and
 # the stand-ins its name says: all, or none.
 local tp_dir="$sandbox/tab dir {1}" tp_path="$sandbox/tp-path" tp_home="$sandbox/tp-home" tp_cmd
-mkdir -p "$tp_dir/sub" "$tp_path"/{all,none} "$tp_home/.local/bin"
+mkdir -p "$tp_dir/sub" "$tp_path"/{all,none} "$tp_home"
 print 'one line' > "$tp_dir/a b.txt"
 for tp_cmd in zsh ls head printenv; do
   ln -s "${commands[$tp_cmd]}" "$tp_path/all/"
@@ -43,14 +43,6 @@ tree -n -L 2 -- $tp_dir/sub
 rc=0" "$(export NO_COLOR=1; _tp path 'a b.txt' "$tp_dir/"; _tp path sub "$tp_dir/")"
 expect "an entry that names no file shows nothing" 'rc=0' "$(_tp path --all "$tp_dir/")"
 
-# fzf-tab's tmux popup has the PATH of the tmux server, which can lack
-# ~/.local/bin, where getRelease installs bat
-print -r -- '#!/bin/sh
-echo "local bat $*"' > "$tp_home/.local/bin/bat"
-chmod +x "$tp_home/.local/bin/bat"
-expect "bat is found in ~/.local/bin when it is not on PATH" \
-  "local bat --color=always --style=numbers --decorations=always --line-range=:200 -- $tp_dir/a b.txt
-rc=0" "$(_tp_run none "$tp_home" path 'a b.txt' "$tp_dir/")"
 expect "a file shows as it is where there is no bat" $'one line\nrc=0' \
   "$(_tp_run none "$sandbox" path 'a b.txt' "$tp_dir/")"
 

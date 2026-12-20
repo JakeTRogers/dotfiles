@@ -53,11 +53,8 @@ elif [[ -n $commit ]]; then
   # date and whole message, then its diff. -m with the first parent shows what
   # a merge brought in, not only its conflicts.
   local -a show=(git show -m --first-parent --color=$when --pretty=medium --decorate=short "$commit" --)
-  # fzf in a tmux popup has the PATH of the tmux server, which can lack the
-  # directory that getRelease installs delta in
-  local delta=${commands[delta]:-$HOME/.local/bin/delta}
-  if [[ $when == always && -x $delta ]]; then
-    "${show[@]}" 2>/dev/null | "$delta" --paging=never --width="${FZF_PREVIEW_COLUMNS:-80}"
+  if [[ $when == always ]] && (( $+commands[delta] )); then
+    "${show[@]}" 2>/dev/null | delta --paging=never --width="${FZF_PREVIEW_COLUMNS:-80}"
   else
     "${show[@]}" 2>/dev/null
   fi

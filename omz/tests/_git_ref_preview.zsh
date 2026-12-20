@@ -26,22 +26,20 @@ local ref_repo="$sandbox/w" ref_bin="$sandbox/ref-bin"
   git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 ) >>"$setup_log" 2>&1 || _fixture_failed "ref preview"
 
-# A PATH with git alone and a home without programs, so a delta on this machine
-# is not found
-mkdir -p "$ref_bin/git" "$ref_bin/delta" "$sandbox/home" "$sandbox/delta-home/.local/bin"
+# A PATH with git alone, so a delta on this machine is not found
+mkdir -p "$ref_bin/git" "$ref_bin/delta" "$sandbox/home"
 ln -s "${commands[git]}" "$ref_bin/git/git"
 print -r -- '#!/bin/sh
 echo "through delta $*"
 cat' > "$ref_bin/delta/delta"
 chmod +x "$ref_bin/delta/delta"
-ln -s "$ref_bin/delta/delta" "$sandbox/delta-home/.local/bin/delta"
-# _ref_preview <entry> [bin directory [home]]: what the preview prints, errors
+# _ref_preview <entry> [bin directory]: what the preview prints, errors
 # included, without its colors
 _ref_preview() {
   TESTCWD="$ref_repo" _isolated '
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HOME=$4
     path=($2 $3)
-    _git_ref_preview "$1" 2>&1; print -r -- "rc=$?"' "$1" "$ref_bin/git" "${2:-}" "${3:-$sandbox/home}" |
+    _git_ref_preview "$1" 2>&1; print -r -- "rc=$?"' "$1" "$ref_bin/git" "${2:-}" "$sandbox/home" |
     sed $'s/\e\\[[0-9;]*[mK]//g'
 }
 # The subjects of the commits in a log, in order
@@ -71,8 +69,6 @@ expect "the commit that HEAD and its like name shows its diff" '+b1|+b2|rc=0' "$
 expect "a merge commit shows what it brought in" '+both|rc=0' "$(_ref_diff "$ref_merge")"
 expect "a commit's diff goes through delta where it is installed" 'through delta --paging=never' \
   "$(_ref_preview "$ref_commit" "$ref_bin/delta" | grep -oE '^through delta --paging=never')"
-expect "delta is found in ~/.local/bin when PATH lacks it, as in a tmux popup" 'through delta --paging=never' \
-  "$(_ref_preview "$ref_commit" '' "$sandbox/delta-home" | grep -oE '^through delta --paging=never')"
 expect "without delta the diff is in git's colors" '2' \
   "$(TESTCWD="$ref_repo" _isolated \
     'path=("$1") HOME=$2 GIT_CONFIG_GLOBAL=/dev/null; _git_ref_preview "$3"' "$ref_bin/git" "$sandbox/home" "$ref_commit" | grep -c $'^\e\\[32m+')"

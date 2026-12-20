@@ -124,23 +124,26 @@ expect "every picker has fzf's full style, with lines, inside a rounded frame" '
   "$(print -r -- "$fzf_opts" | grep -oE -- '--(style|border) [^ ]+' | paste -sd ' ' -)"
 expect "a footer, where pickers list their keys, has the color of a header" 'footer:#ff9e64 header:#ff9e64' \
   "${(j: :)${(@M)${(@s:,:)fzf_colors#--color=}:#(footer|header):*}}"
-for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:argument-1' 'complete:git-switch:argument-1'; do
+for fzf_context in 'complete:cd:' 'complete:ghdr:pull-requests' 'complete:gciaf:commits' 'complete:git-switch:argument-1'; do
   expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
     "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"
 done
-# A list that keeps its order is not sorted by fzf-tab, which reads the sort
-# style, nor ranked by fzf, which --no-sort tells
+# The omz completers put the kind of list where the argument goes in the
+# context, and each kind gets its styles whatever the command: new stands for
+# a command whose completer is yet to be written. A list that keeps its order
+# is not sorted by fzf-tab, which reads the sort style, nor ranked by fzf,
+# which --no-sort tells.
 _fzf_tab_order() {  # _fzf_tab_order <context> <command line> [entry...]: kept or sorted, by fzf-tab and by fzf
   print -rn -- "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
     source "$1"; zstyle -T ":completion:$2" sort && print sorted || print kept' zsh "$repo/fzf/fzf.zsh" "$1") "
   _fzf_tab_flags "$@" | grep -qxe '--no-sort' && print kept || print sorted
 }
-for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: gshp: grias:argument-1 gresign:argument-1 gcfuh:option--base-1 \
-  ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
-  expect "${fzf_context%:*} keeps its order while filtering" 'kept kept' \
-    "$(_fzf_tab_order "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref")"
+for fzf_context in 'gciaf:commits|gciaf' 'new:commits|new' 'ghdr:pull-requests|ghdr' 'new:pull-requests|new'; do
+  expect "a list of ${${fzf_context%%|*}#*:} keeps its order while filtering: ${fzf_context#*|}" 'kept kept' \
+    "$(_fzf_tab_order "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
-for fzf_context in 'cd:|cd' 'gwtland:argument-1|gwtland' 'git-switch:argument-1|git switch' 'gcfuh:argument-rest|gcfuh'; do
+for fzf_context in 'cd:|cd' 'gwtland:argument-1|gwtland' 'git-switch:argument-1|git switch' 'gcfuh:argument-rest|gcfuh' \
+  'gresign:argument-1|gresign'; do
   expect "any other list is sorted: ${fzf_context#*|}" 'sorted sorted' \
     "$(_fzf_tab_order "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
@@ -152,14 +155,13 @@ _fzf_tab_preview() {  # _fzf_tab_preview <context> <command line> [entry...]: ye
   _fzf_tab_flags "$@" | grep -q '^--preview=' && print yes || print no
 }
 for fzf_context in 'git-switch:argument-1|git switch' 'git-rebase:options-argument-1|git rebase' \
-  'git-commit:option--fixup-1|git commit --fixup=' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
-  'gcif:argument-1|gcif' 'ghist:|ghist' 'gshp:|gshp' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
-  'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
-  expect "completing a ref previews it: ${fzf_context#*|}" 'yes' \
+  'git-commit:option--fixup-1|git commit --fixup=' 'git:argument-rest|git switch' 'gciaf:commits|gciaf' \
+  'new:commits|new' 'gwtland:argument-1|gwtland'; do
+  expect "completing a ref previews it: ${fzf_context#*|} (${${fzf_context%%|*}#*:})" 'yes' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
 done
-for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh'; do
-  expect "completing anything else previews nothing: ${fzf_context#*|}" 'no' \
+for fzf_context in 'cd:|cd' 'ghdr:pull-requests|ghdr' 'gcfuh:argument-rest|gcfuh' 'gresign:argument-1|gresign'; do
+  expect "completing anything else previews nothing: ${fzf_context#*|} (${${fzf_context%%|*}#*:})" 'no' \
     "$(_fzf_tab_preview "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
 expect "completing in another repository (git -C) gets no preview" 'no no' \
@@ -221,8 +223,8 @@ _fzf_tab_window() {  # _fzf_tab_window <context> <command line> [entry...]: wher
   [[ $flags == *--preview=* ]] || { print none; return }
   print -r -- "${(@)${(@M)${(@f)flags}:#--preview-window=*}#--preview-window=}"
 }
-for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:|gshp' \
-  'gcfuh:option--base-1|gcfuh --base=' 'gwtland:argument-1|gwtland'; do
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:commits|gshp' \
+  'new:commits|new' 'gwtland:argument-1|gwtland'; do
   expect "a ref's preview opens below the list: ${fzf_context#*|} (${fzf_context%%:*})" 'down,60%' \
     "$(_fzf_tab_window "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
@@ -243,7 +245,7 @@ _fzf_tab_resize() {  # _fzf_tab_resize <context> <command line> [entry...]: the 
   _fzf_tab_flags "$@" | grep -E -- '^--(bind=ctrl-/|footer)' | paste -sd ' ' -
 }
 local fzf_resize='--bind=ctrl-/:change-preview-window(down,80%|hidden|) --footer=CTRL-/ (resize preview)'
-for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:|gshp'; do
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:commits|gshp'; do
   expect "CTRL-/ resizes a ref's preview: ${fzf_context#*|} (${fzf_context%%:*})" "$fzf_resize" \
     "$(_fzf_tab_resize "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
@@ -263,8 +265,8 @@ expect "CTRL-/ resizes a systemd unit's preview" "$fzf_resize" \
 _fzf_tab_command() {  # _fzf_tab_command <context> <command line> [entry...]: what fzf-tab runs in tmux
   fzf_tmux=1 _fzf_tab_style fzf-command "$@"
 }
-for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:|gshp' \
-  'gcfuh:option--base-1|gcfuh --base=' 'gwtland:argument-1|gwtland'; do
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gshp:commits|gshp' \
+  'new:commits|new' 'gwtland:argument-1|gwtland'; do
   expect "a list of refs opens in fzf's own popup in tmux: ${fzf_context#*|} (${fzf_context%%:*})" 'fzf' \
     "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
@@ -276,15 +278,15 @@ for fzf_context in 'kill:argument-rest|kill' 'systemctl-status:argument-rest|sys
   expect "a list of ${${fzf_context#*|}%% *} entries opens in fzf's own popup in tmux" 'fzf' \
     "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name")"
 done
-for fzf_context in 'ghdr:argument-1|ghdr' 'git:argument-rest|git stash' 'cd:|cd'; do
+for fzf_context in 'ghdr:pull-requests|ghdr' 'git:argument-rest|git stash' 'cd:|cd'; do
   expect "a list without a preview opens in fzf-tab's popup by the cursor in tmux: ${fzf_context#*|}" 'ftb-tmux-popup' \
     "$(_fzf_tab_command "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_name" "$fzf_option")"
 done
 expect "fzf's own popup covers the whole window, in a rounded frame with fzf's full style" \
   '--tmux=100%,100% --style=full:line --border=rounded' \
-  "$(_fzf_tab_flags complete:gshp: 'gshp ' "$fzf_ref" | grep -E -- '^--(tmux|style|border)=' | paste -sd ' ' -)"
+  "$(_fzf_tab_flags complete:gshp:commits 'gshp ' "$fzf_ref" | grep -E -- '^--(tmux|style|border)=' | paste -sd ' ' -)"
 expect "outside tmux a list with a preview opens in the shell" '' \
-  "$(_fzf_tab_style fzf-command complete:gshp: 'gshp ' "$fzf_ref")"
+  "$(_fzf_tab_style fzf-command complete:gshp:commits 'gshp ' "$fzf_ref")"
 
 # Outside tmux, fzf-tab sizes a picker for its list alone, which leaves the
 # preview below it a few rows. A list with a preview gets at least 40 rows.
@@ -293,13 +295,12 @@ _fzf_tab_size() {  # _fzf_tab_size <context> <command line> [entry...]: least ro
   rows="$(_fzf_tab_style fzf-min-height "$@")"
   print -r -- "${rows:--}"
 }
-for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gciaf:argument-1|gciaf' \
-  'gcif:argument-1|gcif' 'ghist:|ghist' 'gshp:|gshp' 'git_tag_semver:argument-1|git_tag_semver' 'git_tag_semver:argument-2|git_tag_semver minor' \
-  'grias:argument-1|grias' 'gresign:argument-1|gresign' 'gwtland:argument-1|gwtland' 'gcfuh:option--base-1|gcfuh --base='; do
+for fzf_context in 'git-switch:argument-1|git switch' 'git:argument-rest|git switch' 'gciaf:commits|gciaf' \
+  'new:commits|new' 'gwtland:argument-1|gwtland'; do
   expect "a list with a preview has room for it: ${fzf_context#*|} (${fzf_context%%:*})" '40' \
     "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_file" "$fzf_ref")"
 done
-for fzf_context in 'cd:|cd' 'ghdr:argument-1|ghdr' 'gcfuh:argument-rest|gcfuh' 'git-switch:argument-1|git -C ../other switch'; do
+for fzf_context in 'cd:|cd' 'ghdr:pull-requests|ghdr' 'gcfuh:argument-rest|gcfuh' 'git-switch:argument-1|git -C ../other switch'; do
   expect "a list without a preview keeps its size: ${fzf_context#*|}" '-' \
     "$(_fzf_tab_size "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done

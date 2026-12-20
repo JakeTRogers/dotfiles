@@ -22,16 +22,20 @@ if command -v fzf &> /dev/null; then
     # some options there would break it, so it gets the colors on their own. A
     # style for one command replaces the general one, so each repeats them.
     #
-    # The lists of commits and of Dependabot pull requests keep the newest-first
-    # order their completers give them. zsh's own menu keeps it already, but
-    # fzf-tab sorts a list unless the sort style says not to, and fzf ranks the
-    # matches while filtering unless --no-sort says not to, which each such
-    # list gets from the same style, in unsorted.
-    zstyle ':completion:*:(gciaf|gcif|ghdr|ghist|gshp|grias|gresign):*' sort false
-    zstyle ':completion:*:gcfuh:option-*' sort false
-    zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
+    # fzf-tab's context has no tag, only the completer, the command and the
+    # argument, so the omz completers put the kind of list where the argument
+    # goes: commits or pull-requests. Each kind has its styles here, and a
+    # command whose completer lists one needs none of its own.
+    #
+    # Those lists keep the newest-first order their completers give them.
+    # zsh's own menu keeps it already, but fzf-tab sorts a list unless the sort
+    # style says not to, and fzf ranks the matches while filtering unless
+    # --no-sort says not to, which each such list gets from the same style, in
+    # unsorted. fzf-tab reads the sort style in its own context, which none of
+    # zsh's own matches: there the completer comes after an empty field.
+    zstyle ':completion:complete:*:(commits|pull-requests)' sort false
     local unsorted='zstyle -T ":completion:$_ftb_curcontext" sort || reply+=(--no-sort)'
-    zstyle -e ':fzf-tab:complete:ghdr:*' fzf-flags "reply=(${(q)colors}); $unsorted"
+    zstyle -e ':fzf-tab:complete:*:pull-requests' fzf-flags "reply=(${(q)colors}); $unsorted"
 
     # fzf-tab tells the groups of a list apart, such as the files and the
     # options, by their descriptions, and < and > move between them
@@ -90,11 +94,10 @@ if command -v fzf &> /dev/null; then
     zstyle ":fzf-tab:complete:$vars:*" fzf-flags $colors "$tab_preview var {2}" --preview-window=down,3,wrap
     zstyle ":fzf-tab:complete:$vars:*" fzf-command fzf
 
-    # The lists of refs, which keep their order as the sort style says, as above
-    for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' \
-      'gcfuh:option-*' 'gwtland:*'; do
-      zstyle -e ":fzf-tab:complete:$context" fzf-flags "reply=(${(q)colors} ${(q)preview} ${(@q)window}); $unsorted"
-    done
+    # A list of commits previews them, and keeps its order as the sort style
+    # says, as above. gwtland's list of branches previews them too.
+    zstyle -e ':fzf-tab:complete:*:commits' fzf-flags "reply=(${(q)colors} ${(q)preview} ${(@q)window}); $unsorted"
+    zstyle ':fzf-tab:complete:gwtland:*' fzf-flags $colors $preview $window
     # git's own commands complete files and options too, so look at the list
     # each time: a list with a ref previews the refs, and one of files previews
     # them, as above, and keeps its size; options alone get no preview. fzf-tab

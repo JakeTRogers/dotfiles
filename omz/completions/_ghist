@@ -35,6 +35,8 @@ _ghist() {
     ((i++))
   done < <("${history_cmd[@]}" 2>/dev/null)
 
+  # The kind of list, as in _git_history
+  local curcontext=${curcontext%:*}:commits
   _describe -V -t commits 'commits' opts
 }
 

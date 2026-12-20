@@ -124,7 +124,11 @@ hand for the custom functions above, and generated or vendored for other program
 Dedicated commit completions for `gciaf`, `gcif`, `ghist`, and the commit arguments of
 `gshp`, `grias`, `gresign`, `gcfuh --base` and `git_tag_semver` preserve `git log` order
 (newest first). This applies to native Zsh completion and fzf-tab, including when filtering:
-matches are not re-ranked by fuzzy score. `gshp`, `grias`, `gresign`, `gcfuh --base` and
+matches are not re-ranked by fuzzy score. The kind of list decides it, not the command: each
+completer puts `commits` or `pull-requests` in place of the argument in `curcontext`, where
+fzf-tab reads it, and [`fzf/fzf.zsh`](../fzf/fzf.zsh) keeps both kinds in order and gives a list
+of commits the Git ref preview and room for it. A completer that lists commits through
+`completions/_git_history` or `completions/_commits_since_merge` needs no style of its own. `gshp`, `grias`, `gresign`, `gcfuh --base` and
 `git_tag_semver` offer the last 200 commits of `HEAD`, each by its subject and the refs at it,
 and the branches and tags once the start of a name is typed: `completions/_git_history` lists
 them. `gciaf` and `gcif` list the commits after the Rewrite boundary the same way, without

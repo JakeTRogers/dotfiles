@@ -3,10 +3,12 @@
 # Completion for "ghdr" - ask Dependabot to rebase one of its open pull requests.
 #
 # Asks GitHub on every Tab, with no cache: the list changes each time one of
-# them is merged. gh lists them newest first, and fzf/fzf.zsh keeps that order.
+# them is merged. gh lists them newest first, and fzf/fzf.zsh keeps that order
+# for the kind of list that takes the place of the argument in curcontext.
 (( $+functions[__ghdr_pull_requests] )) || __ghdr_pull_requests() {
   local listing
   local -a prs
+  local curcontext=${curcontext%:*}:pull-requests
   # Not a GitHub repo, not logged in, or no gh at all: offer nothing
   listing=$(gh pr list --author app/dependabot --state open --json number,title \
     --jq '.[] | "\(.number):\(.title)"' 2>/dev/null) || return 1

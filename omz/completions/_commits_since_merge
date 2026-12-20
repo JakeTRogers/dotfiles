@@ -2,13 +2,14 @@
 
 # Shared helper function to show the commits gcfuh may fixup: the commits after
 # the Rewrite boundary, i.e. since the Branch base on a feature branch, or since
-# the newest tag on the default branch
-# Used by git fixup-related completions (gciaf, gcif)
+# the newest tag on the default branch. Its kind of list, commits, takes the
+# place of the argument in curcontext, as in _git_history.
 function _commits_since_merge() {
   if git rev-parse --git-dir >/dev/null 2>&1; then
     integer limit=0
     local -a commits range
     local boundary boundary_name
+    local curcontext=${curcontext%:*}:commits
 
     # Same Rewrite boundary as gcfuh; empty means there is none and the whole
     # history is in scope

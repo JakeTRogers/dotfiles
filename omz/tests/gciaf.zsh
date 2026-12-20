@@ -56,3 +56,11 @@ for fixup_completion in _gciaf _gcif; do
   expect "${fixup_completion#_} explains an empty scope on a released HEAD" \
     'message: no commits after v0.2.0 to fix up' "$(TESTCWD="$w" _isolated "$fixup_probe; $fixup_completion")"
 done
+
+# The kind of list takes the place of the argument in the context, as in
+# _git_history
+expect "_commits_since_merge names its list as one of commits" 'complete:gciaf:commits' \
+  "$(TESTCWD="$sandbox/feat/w" _isolated "$fixup_probe"'
+    curcontext=complete:gciaf:argument-1
+    _describe() { print -r -- "$curcontext" }
+    _gciaf')"

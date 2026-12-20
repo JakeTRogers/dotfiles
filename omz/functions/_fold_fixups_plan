@@ -1,0 +1,90 @@
+#######################################
+# _fold_fixups_plan - list the Fixups after a commit, and which target each folds into
+#
+# The plan of a fold, for gresign, its dry run and gwtland, before any of them
+# runs _fold_fixups_rebase. The Fixups are those among the commits that a
+# rebase onto $onto would replay. The pairs come from the todo list of git's
+# own autosquash, which _autosquash_todo prints, rather than from matching
+# subjects. That probe is an autostashing rebase, which would unstage staged
+# changes, so it runs only when there is a Fixup to pair.
+#
+# Usage:
+#   local -a fold_fixups fold_pairs fold_unfolded
+#   local fold_start
+#   _fold_fixups_plan [--list] [--fork-point <commit>] "$onto" ["$from"] || return 1
+#
+# Arguments:
+#   --list                 Only list the Fixups, and leave the probe out
+#   --fork-point <commit>  The fork point that rebase would use, as git rebase
+#                          --fork-point finds it in the reflog of $onto. The
+#                          commits it has, which that rebase leaves out, are
+#                          left out here too
+#   $1                     The commit the fold would rebase onto; empty means
+#                          the whole history, root commit included
+#   $2                     The oldest commit that must change anyway, such as
+#                          the oldest without a good signature (optional)
+# Outputs:
+#   Sets fold_fixups, the Fixups, newest first, as full hashes. Unless --list:
+#   fold_pairs, "<fixup> <target>" in full hashes for each Fixup that folds,
+#   oldest target first; fold_unfolded, the Fixups whose target is not among
+#   the commits replayed, newest first; and fold_start, the oldest commit the
+#   fold must change: $2, or the oldest target when that is older, or empty
+#   when none must. While HEAD is not on top of $onto yet, a Fixup whose
+#   target that rebase will drop as empty still counts as one that folds. The
+#   caller declares all four.
+# Returns:
+#   1 with a message when the probe cannot list the fixups, as when git
+#   refuses to start it; it errors rather than guess. Call it only when no
+#   rebase is in progress.
+#######################################
+
+emulate -L zsh
+local fork_point todo pick line fixup target sha subject
+integer list=0
+local -a range words folded
+fold_fixups=() fold_pairs=() fold_unfolded=() fold_start=''
+
+while [[ $1 == --* ]]; do
+  case $1 in
+    --list) list=1 ;;
+    --fork-point) fork_point=$2; shift ;;
+  esac
+  shift
+done
+
+# The commits the rebase replays: HEAD's that $1 has no copy of, after the fork point
+if [[ -n $1 ]]; then
+  range=(--cherry-pick --right-only "$1...HEAD" ${fork_point:+"^$fork_point"})
+else
+  range=(HEAD)
+fi
+while read -r sha subject; do
+  _is_fixup "$subject" && fold_fixups+=("$sha")
+done < <(git log --no-show-signature --no-merges --format='%H %s' "${range[@]}")
+(( list )) && return 0
+
+fold_start=$2
+(( ${#fold_fixups} )) || return 0
+todo=$(_autosquash_todo "$1" ${fork_point:+--fork-point}) || return 1
+for line in "${(@f)todo}"; do
+  words=(${=line})
+  case ${words[1]} in
+    pick|p) pick=${words[2]} ;;
+    fixup|f|squash|s)
+      [[ -n $pick ]] || continue
+      # An amend! is "fixup -C <commit>"
+      fixup=$(git rev-parse --verify --quiet "${${(@)words[2,-1]:#-[cC]}[1]}^{commit}") || return 1
+      target=$(git rev-parse --verify --quiet "$pick^{commit}") || return 1
+      fold_pairs+=("$fixup $target")
+      folded+=("$fixup")
+      ;;
+    *) pick='' ;;
+  esac
+done
+fold_unfolded=("${(@)fold_fixups:|folded}")
+
+target=${fold_pairs[1]#* }
+if [[ -n $target ]] &&
+  { [[ -z $fold_start ]] || git merge-base --is-ancestor "$target" "$fold_start"; }; then
+  fold_start=$target
+fi

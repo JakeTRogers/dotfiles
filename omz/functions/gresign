@@ -73,10 +73,10 @@ EOF
   return 0
 fi
 
-local arg target base range scope boundary boundary_name oldest_rewrite plan onto rebase_merge push branch
+local arg target base range scope boundary boundary_name oldest_rewrite fold_start onto rebase_merge push branch
 local ref sha name old_tip push_remote push_branch tracking_ref fold_counts fold_from fold_changed summary problem
 local -A old_tips
-local -a moved stacked push_target pairs
+local -a moved stacked push_target fold_fixups fold_pairs fold_unfolded
 integer dry_run=0 squash=1 merges total rewritten signed kept folded dropped old_commits old_unpushed warned_stacked=0 fold=0
 
 for arg in "$@"; do
@@ -140,20 +140,16 @@ fi
 # change them together.
 oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" && $1 != "U" { print $2; exit }') || return 1
 # The plan comes from a probe, an autostashing rebase, which would unstage
-# staged edits, so it runs only when a subject in the range has an autosquash
-# prefix: a branch with no fixups is left alone. A dry run makes the same plan
-# in its clone.
-if (( squash )) &&
-  [[ -n $(git log --no-show-signature --format=%s "$range" | grep -m 1 -E '^(fixup|squash|amend)! ') ]]; then
+# staged edits, so only the list of fixups is made here first: a branch with
+# no fixups is left alone. A dry run makes the plan in its clone.
+(( squash )) && { _fold_fixups_plan --list "$base" || return 1; }
+if (( ${#fold_fixups} )); then
   if (( dry_run )); then
     _gresign_dry_run "$base" "$oldest_rewrite" "$scope"
     return
   fi
-  plan=$(_gresign_plan "$base" "$oldest_rewrite") || return 1
-  # The commit the rewrite starts at, then one line for each fixup that folds
-  plan=("${(@f)plan}")
-  oldest_rewrite=${plan[1]} pairs=("${(@)plan[2,-1]}")
-  folded=${#pairs}
+  _fold_fixups_plan "$base" "$oldest_rewrite" || return 1
+  oldest_rewrite=$fold_start folded=${#fold_pairs}
 fi
 if [[ -z $oldest_rewrite ]]; then
   pprint "🔵 gresign: nothing to sign $scope: every commit is signed$( (( dry_run && squash )) && print -n ", and there are no fixups to fold")" "$fgBlue"

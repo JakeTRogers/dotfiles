@@ -56,8 +56,8 @@ EOF
   return 0
 fi
 
-local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fixups fold_from fold_changed problem fork_point
-local -a wt_lines
+local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fold_start fold_from fold_changed problem fork_point
+local -a wt_lines fold_fixups fold_pairs fold_unfolded
 integer dry_run=0 locked=0 behind ahead folded kept landed unsigned fold
 
 for arg in "$@"; do
@@ -184,8 +184,8 @@ behind=$(git rev-list --count "HEAD..refs/heads/$start")
 ahead=$(git rev-list --count HEAD "^refs/heads/$start" ${fork_point:+"^$fork_point"})
 
 if (( dry_run )); then
-  fixups=$(_gwtland_fixups "refs/heads/$start" "$fork_point") || return 1
-  folded=${fixups% *} kept=${fixups#* }
+  _fold_fixups_plan --fork-point "$fork_point" "refs/heads/$start" || return 1
+  folded=${#fold_pairs} kept=${#fold_unfolded}
   pprint "🔵 gwtland: dry run, nothing changed. It would:" "$fgBlue"
   if (( behind )); then
     print -r -- "  rebase $branch ($ahead commit$( (( ahead == 1 )) || print -n s)) onto $start, which is $behind commit$( (( behind == 1 )) || print -n s) ahead, unsigned"
@@ -231,8 +231,8 @@ if (( behind )); then
 fi
 
 # --- 2. Fold the branch's own fixups ----------------------------------------
-fixups=$(_gwtland_fixups "refs/heads/$start") || return 1
-folded=${fixups% *}
+_fold_fixups_plan "refs/heads/$start" || return 1
+folded=${#fold_pairs}
 if (( folded )); then
   pprint "🔄 Folding $folded fixup$( (( folded == 1 )) || print -n s) into $branch's own commits, unsigned..." "$fgBlue"
   # A squash! opens the editor for its message, which is kept as git combines

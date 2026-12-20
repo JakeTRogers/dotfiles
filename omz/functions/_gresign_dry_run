@@ -25,8 +25,8 @@
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local boundary=$1 unsigned=$2 after=$3
-local head common committer tmp='' start onto range sha short subject pair stopped='' into why hook fold_from fold_changed
-local -a settings plan pairs folded unfolded files before touching
+local head common committer tmp='' fold_start onto range sha short subject pair stopped='' into why hook fold_from fold_changed
+local -a settings fold_fixups fold_pairs fold_unfolded files before touching
 local -A names
 integer total rewritten signed fold=0
 
@@ -63,17 +63,13 @@ done
   while read -r sha short subject; do
     # Doubled backslashes, since pprint expands escapes
     names[$sha]="${subject//\\/\\\\} ($short)"
-    [[ $subject == (fixup|squash|amend)'! '* ]] && unfolded+=("$sha")
   done < <(git log --no-show-signature --format='%H %h %s' "${boundary:+$boundary..}HEAD")
   total=${#names}
 
-  plan=$(_gresign_plan "$boundary" "$unsigned") || exit 1
-  plan=("${(@f)plan}")
-  start=${plan[1]} pairs=("${(@)plan[2,-1]}") folded=("${(@)pairs% *}")
-  unfolded=("${(@)unfolded:|folded}")
+  _fold_fixups_plan "$boundary" "$unsigned" || exit 1
 
-  if [[ -n $start ]]; then
-    onto=$(git rev-parse --verify --quiet "$start^") || onto=''
+  if [[ -n $fold_start ]]; then
+    onto=$(git rev-parse --verify --quiet "$fold_start^") || onto=''
     range=${onto:+$onto..}HEAD
     rewritten=$(git rev-list --count "$range") || exit 1
     GIT_EDITOR=: _fold_fixups_rebase --log "$tmp/log" "$onto"
@@ -81,9 +77,9 @@ done
     if (( fold != 1 )); then
       signed=$(git rev-list --count "$range") || exit 1
     else
-      signed=$(( rewritten - ${#pairs} ))
+      signed=$(( rewritten - ${#fold_pairs} ))
       stopped=$(git rev-parse --verify --quiet REBASE_HEAD)
-      into=${${(M)pairs:#$stopped *}#* }
+      into=${${(M)fold_pairs:#$stopped *}#* }
       files=("${(@0)"$(git diff --name-only --diff-filter=U -z)"}")
       files=("${(@)files:#}")
       if (( ${#files} )); then
@@ -98,15 +94,15 @@ done
         exit 1
       fi
     fi
-    pprint "🔵 $caller: dry run, nothing changed. It would rewrite $rewritten$( (( rewritten < total )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) $after, fold ${#pairs} fixup$( (( ${#pairs} == 1 )) || print -n s) and sign the $signed commit$( (( signed == 1 )) || print -n s) left$( (( ${#pairs} )) && print -n : || print -n .)" "$fgBlue"
-    for pair in "${pairs[@]}"; do
+    pprint "🔵 $caller: dry run, nothing changed. It would rewrite $rewritten$( (( rewritten < total )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) $after, fold ${#fold_pairs} fixup$( (( ${#fold_pairs} == 1 )) || print -n s) and sign the $signed commit$( (( signed == 1 )) || print -n s) left$( (( ${#fold_pairs} )) && print -n : || print -n .)" "$fgBlue"
+    for pair in "${fold_pairs[@]}"; do
       pprint "  ${names[${pair% *}]} into ${names[${pair#* }]}"
     done
   else
     # Called for a fixup, so it is a signed one with no target
     pprint "🔵 $caller: nothing to sign $after: every commit is signed" "$fgBlue"
   fi
-  for sha in "${unfolded[@]}"; do
+  for sha in "${fold_unfolded[@]}"; do
     pprint "🔴 $caller: ${names[$sha]} has no target among the commits before it $after, so a real run would leave it unfolded" "$fgRed" >&2
   done
 
@@ -115,7 +111,7 @@ done
       pprint "🔴 $caller: ${names[$stopped]} does not fold into ${names[$into]}: $why" "$fgRed" >&2
       exit 1
     fi
-    for pair in "${pairs[@]}"; do
+    for pair in "${fold_pairs[@]}"; do
       # The fixups of a commit after this one have not folded yet
       git merge-base --is-ancestor "${pair#* }" "$stopped^" || continue
       before+=("${names[${pair% *}]}")
@@ -145,8 +141,8 @@ done
       exit 1
       ;;
   esac
-  if (( ${#unfolded} )); then
-    (( ${#pairs} )) && pprint "🔵 Every other fixup folds, and the files stay the same as they are on the branch." "$fgBlue"
+  if (( ${#fold_unfolded} )); then
+    (( ${#fold_pairs} )) && pprint "🔵 Every other fixup folds, and the files stay the same as they are on the branch." "$fgBlue"
     exit 1
   fi
   pprint "✅ Every fixup folds, and the files stay the same as they are on the branch." "$fgGreen"

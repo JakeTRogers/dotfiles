@@ -8,15 +8,17 @@
 #   shared post-checkout hook set it)
 # Outputs:
 #   Rebases the current worktree's branch, unsigned, onto the start branch,
-#   folds the fixup!, squash! and amend! commits whose target is one of the
-#   branch's own commits, fast-forwards the start branch to it, cds the shell
-#   out of the worktree, removes the worktree and deletes the branch. A fixup of
-#   a commit that has already landed stays a commit of its own, for gresign to
-#   fold. When folding changes the files at the end of the branch, as a fixup
-#   does that restores what a commit after its target removed, the fold is
-#   undone and the files are named, before the fast-forward. Each refusal or
-#   failure says what to do next and leaves the start branch as it was and the
-#   worktree in place.
+#   leaving out the commits the start branch has rewritten or removed since
+#   the branch left it, as its reflog records, folds the fixup!, squash! and
+#   amend! commits whose target is one of the branch's own commits,
+#   fast-forwards the start branch to it, cds the shell out of the worktree,
+#   removes the worktree and deletes the branch. A fixup of a commit that has
+#   already landed stays a commit of its own, for gresign to fold. When
+#   folding changes the files at the end of the branch, as a fixup does that
+#   restores what a commit after its target removed, the fold is undone and
+#   the files are named, before the fast-forward. Each refusal or failure says
+#   what to do next and leaves the start branch as it was and the worktree in
+#   place.
 # Returns:
 #   0 once the branch has landed and the worktree is gone, 1 otherwise, also
 #   when folding would have changed the files
@@ -28,7 +30,7 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: gwtland [--dry-run] [<start branch>]
 Land the branch of the linked worktree you are in on the branch it started from, the way the agent instructions land a worktree, then remove the worktree. Run it from anywhere inside the worktree.
 
-1. Rebase the worktree's branch onto the tip of the start branch, unsigned (git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs), when the start branch has moved on. No other branch is moved, here or in step 2.
+1. Rebase the worktree's branch onto the tip of the start branch, unsigned (git -c commit.gpgsign=false rebase --fork-point --no-autosquash --no-update-refs), when the start branch has moved on. With --fork-point, the start branch's reflog says where the branch left it, and only the commits after that point are replayed: the old copies of commits that gresign has rewritten on the start branch since are left out, where they would conflict with the new ones. A commit removed from the start branch is left out the same way, from a worktree that started while it was there; but when the start branch has only lost commits and gained none, there is nothing to rebase, and the branch lands with them. When the reflog no longer has that point, every commit the start branch does not have is replayed. No other branch is moved, here or in step 2.
 2. Fold the fixup!, squash! and amend! commits whose target is one of the branch's own commits, in an unsigned autosquash rebase. One whose target has already landed is kept for gresign to fold. A squash! opens your editor; without a terminal, its message is added to its target's as it is. A branch on the tip of the start branch with nothing to fold is not rewritten.
 3. Fast-forward the start branch to the rebased branch: with git merge --ff-only in the worktree that has the start branch checked out, or with git fetch . <branch>:<start branch> when none has. Neither can move the start branch anywhere but forward.
 4. cd this shell to the start branch's worktree, or to the main worktree when the start branch is not checked out, then git worktree remove the worktree and delete its branch, once it is merged into the start branch. Only the zsh function moves the shell that calls it: the gwtland command on PATH, which a shell without the zsh functions runs, such as bash, prints where to continue instead.
@@ -54,7 +56,7 @@ EOF
   return 0
 fi
 
-local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fixups old_head changed problem
+local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fixups old_head changed problem fork_point
 local -a wt_lines rebase_env
 integer dry_run=0 locked=0 behind ahead folded kept landed unsigned
 
@@ -176,10 +178,13 @@ for line in "${wt_lines[@]}"; do
 done
 dest=${start_wt:-$main_wt}
 behind=$(git rev-list --count "HEAD..refs/heads/$start")
-ahead=$(git rev-list --count "refs/heads/$start..HEAD")
+# Where the rebase of step 1 replays the branch from, so that the counts below
+# match it; empty when there is no rebase or the reflog no longer has it
+(( behind )) && fork_point=$(git merge-base --fork-point "refs/heads/$start" HEAD)
+ahead=$(git rev-list --count HEAD "^refs/heads/$start" ${fork_point:+"^$fork_point"})
 
 if (( dry_run )); then
-  fixups=$(_gwtland_fixups "refs/heads/$start") || return 1
+  fixups=$(_gwtland_fixups "refs/heads/$start" "$fork_point") || return 1
   folded=${fixups% *} kept=${fixups#* }
   pprint "🔵 gwtland: dry run, nothing changed. It would:" "$fgBlue"
   if (( behind )); then
@@ -201,14 +206,21 @@ if (( dry_run )); then
 fi
 
 # --- 1. Rebase -------------------------------------------------------------
-# --no-autosquash leaves the fixups to a rebase of their own. In one rebase, a
-# target whose changes are already on the start branch, as after gresign folded
-# it there, is dropped as empty, and git then folds its fixup into whatever
-# commit comes before it, even the start branch's own tip. --no-update-refs
-# keeps either rebase from moving any other branch.
+# --fork-point replays only the commits after the one where the branch left the
+# start branch, as the start branch's reflog records it. The branch's copies of
+# the commits before it, which gresign may have rewritten on the start branch
+# since, are left out: a copy of a target that gresign folded a fixup into
+# conflicts with the folded one. When the reflog no longer has that point,
+# every commit the start branch does not have is replayed. --no-autosquash
+# leaves the fixups to a rebase of their own. In one rebase, a target whose
+# changes are already on the start branch, as after gresign folded it there
+# once the reflog no longer says where the branch left it, is dropped as
+# empty, and git then folds its fixup into whatever commit comes before it,
+# even the start branch's own tip.
+# --no-update-refs keeps either rebase from moving any other branch.
 if (( behind )); then
   pprint "🔄 Rebasing $branch onto $start, unsigned..." "$fgBlue"
-  if ! git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs "refs/heads/$start"; then
+  if ! git -c commit.gpgsign=false rebase --fork-point --no-autosquash --no-update-refs "refs/heads/$start"; then
     if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
       pprint "🔴 gwtland: the rebase of $branch onto $start stopped on a conflict, and is left in progress; $start is untouched. $finish_rebase" "$fgRed" >&2
     else

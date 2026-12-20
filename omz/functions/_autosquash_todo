@@ -7,11 +7,14 @@
 # run on a dirty tree and puts the changes back.
 #
 # Usage:
-#   todo=$(_autosquash_todo "$base") || return 1
+#   todo=$(_autosquash_todo "$base" [<rebase option>...]) || return 1
 #
 # Arguments:
 #   $1  The commit to rebase onto; empty means the whole history is in scope,
 #       root commit included
+#   $2... Options for git rebase that choose its commits, such as --fork-point,
+#       only with a non-empty $1: git refuses --fork-point with the --root
+#       that an empty one stands for
 # Returns:
 #   The todo list, oldest commit first, without its comments: a fixup or squash
 #   line for each fixup!, squash! or amend! commit that folds, straight after
@@ -27,7 +30,7 @@ local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0} probe
 probe=$(mktemp -d) || return 1
 {
   GIT_SEQUENCE_EDITOR="cp -- \"\$1\" ${(qq)probe}/todo && false" \
-    git rebase --interactive --autosquash --autostash ${1:-"--root"} >/dev/null 2>"$probe/err"
+    git rebase --interactive --autosquash --autostash "${@:2}" ${1:-"--root"} >/dev/null 2>"$probe/err"
   # The failed editor ends the rebase; make sure of it
   if [[ -d $(git rev-parse --git-path rebase-merge) ]]; then
     git rebase --abort >/dev/null 2>&1

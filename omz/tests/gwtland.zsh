@@ -97,8 +97,10 @@ expect "gwtland counts only the folded fixups" 1 \
   "$(print -r -- "$gwl_out" | grep -c '^✅ Landed 3 commits (2 fixups folded) from wt on main, ')"
 
 # gresign may fold a landed commit and its fixup on the start branch while the
-# worktree is open. The branch's copies of the two are then empty and dropped,
-# so a later fixup of that commit must not fold into what it now comes after.
+# worktree is open. Once the start branch's reflog no longer says where the
+# branch left it, the rebase replays the branch's copies of the two, which are
+# then empty and dropped, so a later fixup of that commit must not fold into
+# what it now comes after.
 _gwl_fixture
 _gwl_commit "$gwl" a C2
 _gwl_commit "$gwl" b "fixup! C2"
@@ -107,6 +109,7 @@ _gwl_commit "$gwl_wt" w W1
 _gwl_commit "$gwl_wt" c "fixup! C2"
 _fixture_git -C "$gwl" reset -q --soft HEAD~1
 _fixture_git -C "$gwl" commit -q --amend --no-edit
+_fixture_git -C "$gwl" reflog expire --expire=all refs/heads/main
 # --dry-run does not rebase, so it still counts both fixups as ones that fold
 gwl_out="$(_gwl_run 'gwtland --dry-run')"
 expect "gwtland --dry-run says its count is an estimate when the rebase can drop a target" 1 \
@@ -114,6 +117,27 @@ expect "gwtland --dry-run says its count is an estimate when the rebase can drop
 gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
 expect "gwtland keeps the fixup of a commit that was folded on the start branch meanwhile" \
   '0 fixup! C2|W1|C2|C1' "$gwl_rc $(_gwl_log main)"
+
+# The worktree may also start from a fixup and its target, both on the start
+# branch, before gresign folds the two there. The branch still has the old
+# target, which conflicts with the folded one, but the start branch's reflog
+# says where the branch left it, so only the worktree's own commit is replayed.
+_gwl_fixture
+_gwl_commit "$gwl" b B2
+print -r -- "B2 fixed" > "$gwl/b"
+_fixture_git -C "$gwl" commit -qam "fixup! B2"
+_fixture_git -C "$gwl_wt" reset -q --hard main
+_gwl_commit "$gwl_wt" e E
+GIT_SEQUENCE_EDITOR=: _fixture_git -C "$gwl" rebase --interactive --autosquash main~2
+gwl_main="$(git -C "$gwl" rev-parse main)"
+gwl_out="$(_gwl_run 'gwtland --dry-run')"
+expect "gwtland --dry-run plans to rebase only the worktree's own commit, and to fold nothing, on a start branch that gresign rewrote" \
+  '  rebase wt (1 commit) onto main, which is 1 commit ahead, unsigned|0' \
+  "$(print -r -- "$gwl_out" | grep '^  rebase ')|$(print -r -- "$gwl_out" | grep -c '^  fold ')"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland lands with no conflict the worktree's own commit on a start branch that gresign rewrote" \
+  "0 E|B2|C1 $gwl_main B2 fixed" \
+  "$gwl_rc $(_gwl_log main) $(git -C "$gwl" rev-parse main~1) $(git -C "$gwl" show main:b)"
 
 # Folding can leave a later commit empty: here fixup! W1 adds h again after W3
 # removes it, so it folds in ahead of W2, which then adds nothing. That commit is

@@ -2,13 +2,16 @@
 # _gwtland_fixups - count the fixups after a commit that an autosquash would fold and keep
 #
 # Usage:
-#   fixups=$(_gwtland_fixups "refs/heads/$start") || return 1
+#   fixups=$(_gwtland_fixups "refs/heads/$start" ["$fork_point"]) || return 1
 #
 # Arguments:
 #   $1  The commit HEAD would be rebased onto. Commits it already has a copy of,
 #       which the rebase leaves out, are not counted. While HEAD is not on top
 #       of it yet, a fixup whose target that rebase will drop as empty still
 #       counts as one that folds.
+#   $2  Optional: the fork point that rebase uses, as git rebase --fork-point
+#       finds it in the reflog of $1. The commits it has, which that rebase
+#       leaves out too, are not counted either.
 # Returns:
 #   Two numbers with a space between them: the fixup!, squash! and amend!
 #   commits that fold into a commit of their own range, and those whose target
@@ -20,9 +23,9 @@ emulate -L zsh
 local todo
 integer fixups folded=0
 
-fixups=$(git log --cherry-pick --right-only --no-merges --format=%s "$1...HEAD" | grep -cE '^(fixup|squash|amend)! ')
+fixups=$(git log --cherry-pick --right-only --no-merges --format=%s "$1...HEAD" ${2:+"^$2"} | grep -cE '^(fixup|squash|amend)! ')
 if (( fixups )); then
-  todo=$(_autosquash_todo "$1") || return 1
+  todo=$(_autosquash_todo "$1" ${2:+--fork-point}) || return 1
   folded=$(print -r -- "$todo" | grep -cE '^(fixup|f|squash|s) ')
 fi
 print -r -- "$folded $(( fixups - folded ))"

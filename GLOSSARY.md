@@ -106,6 +106,14 @@ _Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag 
 The local branch that a worktree's branch was created from, and that landing the worktree puts its commits on. Unlike the **Branch base**, it is a branch, not a commit, and need not be the default branch.
 _Avoid_: base branch, parent branch, target branch
 
+**Fixup**:
+A commit that corrects an earlier commit on the same branch, its target, and names that target in a subject that starts with fixup!, amend! or squash!. It stays a commit of its own until it is folded.
+_Avoid_: autosquash commit
+
+**Fold**:
+Making each **Fixup** part of its target while the branch is rewritten. A **Fixup** whose target is not among the rewritten commits stays a commit of its own.
+_Avoid_: autosquash (as a verb), meld
+
 ### GitHub
 
 **Label set**:

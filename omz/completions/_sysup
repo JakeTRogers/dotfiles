@@ -15,7 +15,7 @@ _sysup() {
       'os:refresh and upgrade the OS packages (runs only when named)'
       'release:getRelease upgrade --all'
       'skills:gh skill update --all'
-      'uv:uv tool upgrade --all'
+      'uv:uv tool upgrade --all (skips releases younger than 10 days)'
     )
     # sysup runs the steps in this order, so keep it
     _describe -V -t steps 'step' steps

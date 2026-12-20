@@ -21,9 +21,17 @@ if command -v fzf &> /dev/null; then
     # fzf-tab, which runs Tab completion, does not read FZF_DEFAULT_OPTS, as
     # some options there would break it, so it gets the colors on their own. A
     # style for one command replaces the general one, so each repeats them.
-    # --no-sort keeps the Dependabot pull requests newest-first while
-    # filtering. omz/zshrc turns off the sort of the whole list.
-    zstyle ':fzf-tab:complete:ghdr:*' fzf-flags $colors --no-sort
+    #
+    # The lists of commits and of Dependabot pull requests keep the newest-first
+    # order their completers give them. zsh's own menu keeps it already, but
+    # fzf-tab sorts a list unless the sort style says not to, and fzf ranks the
+    # matches while filtering unless --no-sort says not to, which each such
+    # list gets from the same style, in unsorted.
+    zstyle ':completion:*:(gciaf|gcif|ghdr|ghist|gshp|grias|gresign):*' sort false
+    zstyle ':completion:*:gcfuh:option-*' sort false
+    zstyle ':completion:*:git_tag_semver:argument-[12]*' sort false
+    local unsorted='zstyle -T ":completion:$_ftb_curcontext" sort || reply+=(--no-sort)'
+    zstyle -e ':fzf-tab:complete:ghdr:*' fzf-flags "reply=(${(q)colors}); $unsorted"
 
     # fzf-tab tells the groups of a list apart, such as the files and the
     # options, by their descriptions, and < and > move between them
@@ -79,14 +87,10 @@ if command -v fzf &> /dev/null; then
     zstyle ":fzf-tab:complete:$vars:*" fzf-flags $colors "$tab_preview var {2}" --preview-window=down,3,wrap
     zstyle ":fzf-tab:complete:$vars:*" fzf-command fzf
 
-    # --no-sort is for the lists of commits, as above
-    local order
-    for context order in \
-      '(gciaf|gcif|ghist|gshp|grias|gresign):*' --no-sort \
-      'git_tag_semver:argument-[12]' --no-sort \
-      'gcfuh:option-*' --no-sort \
-      'gwtland:*' ''; do
-      zstyle ":fzf-tab:complete:$context" fzf-flags $colors $order $preview $window
+    # The lists of refs, which keep their order as the sort style says, as above
+    for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' \
+      'gcfuh:option-*' 'gwtland:*'; do
+      zstyle -e ":fzf-tab:complete:$context" fzf-flags "reply=(${(q)colors} ${(q)preview} ${(@q)window}); $unsorted"
     done
     for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' 'gcfuh:option-*' \
       'gwtland:*' 'kill:*' 'systemctl-*:*' "$vars:*"; do

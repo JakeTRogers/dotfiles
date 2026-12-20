@@ -128,10 +128,21 @@ for fzf_context in 'complete:cd:' 'complete:ghdr:argument-1' 'complete:gciaf:arg
   expect "Tab completion gets the same colors in $fzf_context" "$fzf_colors" \
     "$(_fzf_tab_flags "$fzf_context" 'x ' "$fzf_ref" | grep -e '^--color')"
 done
+# A list that keeps its order is not sorted by fzf-tab, which reads the sort
+# style, nor ranked by fzf, which --no-sort tells
+_fzf_tab_order() {  # _fzf_tab_order <context> <command line> [entry...]: kept or sorted, by fzf-tab and by fzf
+  print -rn -- "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"; zstyle -T ":completion:$2" sort && print sorted || print kept' zsh "$repo/fzf/fzf.zsh" "$1") "
+  _fzf_tab_flags "$@" | grep -qxe '--no-sort' && print kept || print sorted
+}
 for fzf_context in gciaf:argument-1 gcif:argument-1 ghist: gshp: grias:argument-1 gresign:argument-1 gcfuh:option--base-1 \
   ghdr:argument-1 git_tag_semver:argument-1 git_tag_semver:argument-2; do
-  expect "${fzf_context%:*} keeps its order while filtering" '--no-sort' \
-    "$(_fzf_tab_flags "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref" | grep -xe '--no-sort')"
+  expect "${fzf_context%:*} keeps its order while filtering" 'kept kept' \
+    "$(_fzf_tab_order "complete:$fzf_context" "${fzf_context%:*} " "$fzf_ref")"
+done
+for fzf_context in 'cd:|cd' 'gwtland:argument-1|gwtland' 'git-switch:argument-1|git switch' 'gcfuh:argument-rest|gcfuh'; do
+  expect "any other list is sorted: ${fzf_context#*|}" 'sorted sorted' \
+    "$(_fzf_tab_order "complete:${fzf_context%%|*}" "${fzf_context#*|} " "$fzf_ref")"
 done
 
 # The lists that can hold a Git ref preview it, git's own commands and the omz

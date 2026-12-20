@@ -48,10 +48,13 @@ if command -v fzf &> /dev/null; then
     # command line in the code it runs: fzf would fill in the {2} of `git diff
     # stash@{2}`, or the {} of `find -exec`, there with the entry, and a
     # branch's or a file's name would run. Here {2}, the entry's text, is the
-    # only thing filled in, and fzf quotes it.
+    # only thing filled in, and fzf quotes it. The shell that fzf runs it in
+    # has none of this one's functions, so it autoloads every omz function, as
+    # the commands in omz/scripts do, and a preview can call any of them.
     local functions_dir="${(q)${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}}/functions"
-    local preview="--preview=autoload -Uz $functions_dir/_git_ref_preview $functions_dir/_use_color && _git_ref_preview {2}"
-    local tab_preview="--preview=autoload -Uz $functions_dir/_tab_preview $functions_dir/_use_color && _tab_preview"
+    local load="autoload -Uz -- $functions_dir/*(.N)"
+    local preview="--preview=$load && _git_ref_preview {2}"
+    local tab_preview="--preview=$load && _tab_preview"
     # A preview opens below the list, at 60% of the picker's height, which
     # suits a terminal taller than it is wide. In tmux, a picker with a preview
     # opens in fzf's own popup over the whole window, as the fzf-git pickers

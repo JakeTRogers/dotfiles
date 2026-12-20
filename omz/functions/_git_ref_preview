@@ -2,9 +2,9 @@
 # _git_ref_preview - Preview the Git ref named by an entry of a completion list
 #
 # fzf-tab's picker runs this, as the styles in fzf/fzf.zsh tell it to, in a
-# shell of its own that has no other omz function than _use_color. fzf draws the
-# output itself, so it is in color although stdout is no terminal, unless
-# NO_COLOR is set.
+# shell of its own that autoloads every omz function but reads no zshrc. fzf
+# draws the output itself, so it is in color although stdout is no terminal,
+# unless NO_COLOR is set.
 #
 # Arguments:
 #   $1  The entry as the list shows it: a name, or "name  -- description". The

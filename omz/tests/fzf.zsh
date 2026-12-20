@@ -383,3 +383,28 @@ for fzf_name_file in 'a b.py' ' c.py ' 'x$(id>ran).py' "x';id>ran;'.py"; do
 done
 expect "no file's name was run by the file preview" 'no' \
   "$([[ -e $sandbox/ran || -e $fzf_dir/ran ]] && print yes || print no)"
+
+# The previews of a process, a systemd unit and a variable as fzf runs them,
+# with stand-ins for ps and systemctl that print how they were run. {2}, the
+# entry's text, is all that fzf fills in.
+local fzf_stand_ins="$sandbox/stand-ins" fzf_cmd
+mkdir -p "$fzf_stand_ins"
+for fzf_cmd in ps systemctl; do
+  print -r -- '#!/bin/sh
+echo "${0##*/} $*"' > "$fzf_stand_ins/$fzf_cmd"
+  chmod +x "$fzf_stand_ins/$fzf_cmd"
+done
+_fzf_tab_run() {  # _fzf_tab_run <context> <command line> <entry's text>: the preview fzf-tab's flags give, as fzf runs it
+  local run
+  run="$(_fzf_tab_flags "$1" "$2" "$fzf_name" | sed -n 's/^--preview=//p')"
+  [[ $run == *'{2}'* ]] || { print -r -- "no {2} in: $run"; return 1; }
+  ( cd -- "$sandbox" && PATH="$fzf_stand_ins:$PATH" NO_COLOR=1 FZF_TEST_VAR='a value' \
+      zsh -f -c "${run//\{2\}/${(qq)3}}" 2>&1 )
+}
+expect "the process preview shows its whole command line as fzf runs it" 'ps -ww -o pid,user,etime,args -p 4242' \
+  "$(_fzf_tab_run complete:kill:argument-rest 'kill ' '  4242 pts/1    00:00:00 zsh')"
+expect "the systemd unit preview shows a user's own unit after --user as fzf runs it" \
+  'systemctl --user status --no-pager -- a.service' \
+  "$(_fzf_tab_run complete:systemctl-status:argument-rest 'systemctl --user status ' a.service)"
+expect "the variable preview shows its value as fzf runs it" 'a value' \
+  "$(_fzf_tab_run complete:export: 'export ' FZF_TEST_VAR)"

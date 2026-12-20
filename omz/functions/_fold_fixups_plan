@@ -5,8 +5,9 @@
 # runs _fold_fixups_rebase. The Fixups are those among the commits that a
 # rebase onto $onto would replay. The pairs come from the todo list of git's
 # own autosquash, which _fold_fixups_todo prints, rather than from matching
-# subjects. That probe is an autostashing rebase, which would unstage staged
-# changes, so it runs only when there is a Fixup to pair.
+# subjects. That probe is an autostashing rebase, which rewrites the
+# uncommitted changes in the files and puts them back, so it runs only when
+# there is a Fixup to pair.
 #
 # Usage:
 #   local -a fold_fixups fold_pairs fold_unfolded

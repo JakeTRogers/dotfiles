@@ -21,7 +21,8 @@
 #   your editor. The rebase that folds is interactive, but its todo list is
 #   taken as it is, with no editor. A fixup that conflicts with its target
 #   stops the rebase for you to resolve. Refuses a range that contains merge
-#   commits, which the rebase would flatten.
+#   commits, which the rebase would flatten, and, unless --no-squash is given,
+#   a fixup with no target among the commits, which would land unfolded.
 #   When a remote branch still has the old commits, it warns with the
 #   git push --force-with-lease command that replaces them. With
 #   rebase.updateRefs the rebase also moves every local branch stacked inside
@@ -55,7 +56,7 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: gresign [--dry-run] [--no-squash] [<ref>]
 Sign the commits after the Rewrite boundary, or after <ref>, folding fixup!, squash! and amend! commits into their targets in the same pass. Each commit keeps its tree and message, and uncommitted changes are autostashed around the rebase.
 
-The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
+The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten, and a fixup with no target among the commits, which would land unfolded: give it a subject that does not start with fixup!, squash! or amend!, or keep every fixup with --no-squash. Either way nothing changes. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
 
 When a remote branch still has the old commits, it prints the git push --force-with-lease command that replaces them. With rebase.updateRefs on, it also lists the stacked branches the rebase moved, with a command for each, and points to gpushstack.
 
@@ -140,9 +141,10 @@ fi
 # hook, git/git-template/hooks/pre-push, refuses commits by the same rule, so
 # change them together.
 oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" && $1 != "U" { print $2; exit }') || return 1
-# The plan comes from a probe, an autostashing rebase, which would unstage
-# staged edits, so only the list of fixups is made here first: a branch with
-# no fixups is left alone. A dry run makes the plan in its clone.
+# The plan comes from a probe, an autostashing rebase, which rewrites the
+# uncommitted changes in the files and puts them back, so only the list of
+# fixups is made here first: a branch with no fixups is left alone. A dry run
+# makes the plan in its clone.
 (( squash )) && { _fold_fixups_plan --list "$base" || return 1; }
 if (( ${#fold_fixups} )); then
   if (( dry_run )); then
@@ -150,6 +152,16 @@ if (( ${#fold_fixups} )); then
     return
   fi
   _fold_fixups_plan "$base" "$oldest_rewrite" || return 1
+  # A fixup with no target to fold into would be signed and land as it is
+  if (( ${#fold_unfolded} )); then
+    for sha in "${fold_unfolded[@]}"; do
+      name=$(git log -1 --no-show-signature --format='%s (%h)' "$sha") || return 1
+      # Doubled backslashes, since pprint expands escapes
+      pprint "🔴 gresign: ${name//\\/\\\\} has no target among the commits before it $scope, so it cannot fold; nothing was signed" "$fgRed" >&2
+    done
+    pprint "  Give it a subject that does not start with fixup!, squash! or amend!, or keep every fixup as it is with gresign --no-squash." >&2
+    return 1
+  fi
   oldest_rewrite=$fold_start folded=${#fold_pairs}
 fi
 if [[ -z $oldest_rewrite ]]; then

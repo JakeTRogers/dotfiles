@@ -606,6 +606,26 @@ expect "gresign --dry-run does not say that every fixup folds when one has no ta
   "$(_resign_says 'Every fixup folds')"
 expect "gresign --dry-run says how the other fixups fold when one has no target" 1 \
   "$(_resign_says '🔵 Every other fixup folds, and the files stay the same')"
+expect "gresign --dry-run says that a real run stops at a fixup with no target" 1 \
+  "$(_resign_says 'so a real run would stop without signing anything')"
+
+# A real run stops there too, before it folds or signs anything, as a fixup
+# that stays one would land unfolded. A change staged in part stays as it was.
+head_before="$(git -C "$sandbox/w" rev-parse HEAD)"
+print staged >> "$sandbox/w/own.txt"
+_fixture_git -C "$sandbox/w" add own.txt
+print unstaged >> "$sandbox/w/own.txt"
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign returns 1 when a fixup has no target among the commits" 1 "$?"
+expect "gresign names the fixup that has no target, and says how to go on" \
+  $'🔴 gresign: fixup! feat: gone has no target among the commits before it after origin/main, so it cannot fold; nothing was signed\n  Give it a subject that does not start with fixup!, squash! or amend!, or keep every fixup as it is with gresign --no-squash.' \
+  "$(print -r -- "$resign_out" | sed -E 's/ \([0-9a-f]+\)//')"
+expect "gresign leaves the branch as it is when a fixup has no target" "$head_before" \
+  "$(git -C "$sandbox/w" rev-parse HEAD)"
+expect "gresign leaves a change staged in part as it was when a fixup has no target" \
+  '1 two 3 staged|1 two 3 staged unstaged' \
+  "$(git -C "$sandbox/w" show :own.txt | xargs)|$(xargs < "$sandbox/w/own.txt")"
+_fixture_git -C "$sandbox/w" reset -q --hard
 
 # No fixups, and --no-squash with fixups: nothing to rehearse. The options are
 # read in any order.
@@ -656,8 +676,12 @@ _resign_commit own.txt 2 -S -m 'fixup! feat: gone'
 resign_out="$(_gresign_bare 'gresign --dry-run')"
 expect "gresign --dry-run returns 1 on a signed fixup with no target" 1 "$?"
 expect "gresign --dry-run names a signed fixup with no target, and has nothing to sign" \
-  $'🔵 gresign: nothing to sign after origin/main: every commit is signed\n🔴 gresign: fixup! feat: gone has no target among the commits before it after origin/main, so a real run would leave it unfolded' \
+  $'🔵 gresign: nothing to sign after origin/main: every commit is signed\n🔴 gresign: fixup! feat: gone has no target among the commits before it after origin/main, so a real run would stop without signing anything' \
   "$(print -r -- "$resign_out" | sed -E 's/ \([0-9a-f]+\)//')"
+resign_out="$(_gresign_bare 'gresign')"
+expect "gresign returns 1 on a signed fixup with no target" 1 "$?"
+expect "gresign names a signed fixup with no target" 1 \
+  "$(_resign_says '🔴 gresign: fixup! feat: gone')"
 
 # A clean fold can still change the files: the fixup adds h, which feat: b adds
 # too and feat: c removes, so the branch ends with h and the folded one without
@@ -742,8 +766,8 @@ GIT_CONFIG_GLOBAL="$sandbox/user.gitconfig" GIT_CONFIG_SYSTEM=/dev/null \
   TESTCWD="$sandbox/w" _isolated 'gresign --dry-run' >>"$setup_log" 2>&1
 expect "gresign --dry-run folds when the user's config signs every commit" 0 "$?"
 
-# Only the clone sees the probe that pairs the fixups, an autostashing rebase
-# that would unstage a staged change here
+# Only the clone sees the rebases, the probe that pairs the fixups and the
+# fold, which would unstage a staged change here
 print staged >> "$sandbox/w/own.txt"
 _fixture_git -C "$sandbox/w" add own.txt
 TMPDIR="$resign_tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \

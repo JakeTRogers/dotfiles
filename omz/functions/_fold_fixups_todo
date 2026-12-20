@@ -5,7 +5,8 @@
 # pairs Fixups with their targets rather than matching subjects: an
 # interactive rebase whose sequence editor copies the todo list and fails,
 # which ends the rebase before it starts. --autostash lets it run on a dirty
-# tree and puts the changes back, but unstaged.
+# tree and puts the changes back in the files, but unstaged, so the rebase
+# works on a copy of the index, and the index itself stays as it was.
 #
 # Usage:
 #   todo=$(_fold_fixups_todo "$base" [<rebase option>...]) || return 1
@@ -20,15 +21,20 @@
 #   The todo list, oldest commit first, without its comments: a fixup or squash
 #   line for each Fixup that folds, straight after its target, and a pick line
 #   for every other commit. Returns 1 with a message and git's own errors when
-#   git refuses to start the rebase. Either way HEAD, the working tree and the
-#   stash are left as they were. Call it only when no rebase is in progress.
+#   git refuses to start the rebase. Either way HEAD, the index, the working
+#   tree and the stash are left as they were. Call it only when no rebase is
+#   in progress.
 #######################################
 
 emulate -L zsh
-local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0} probe
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0} probe index
 
+index=${$(git rev-parse --git-path index):A} || return 1
 probe=$(mktemp -d) || return 1
 {
+  # A GIT_INDEX_FILE that a hook was given is the index that is copied
+  [[ ! -e $index ]] || cp -- "$index" "$probe/index" || return 1
+  local -x GIT_INDEX_FILE=$probe/index
   GIT_SEQUENCE_EDITOR="cp -- \"\$1\" ${(qq)probe}/todo && false" \
     git rebase --interactive --autosquash --autostash "${@:2}" ${1:-"--root"} >/dev/null 2>"$probe/err"
   # The failed editor ends the rebase; make sure of it

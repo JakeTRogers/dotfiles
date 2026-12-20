@@ -73,7 +73,7 @@ else
   pprint "🔵 $caller: nothing to sign $after: every commit is signed" "$fgBlue"
 fi
 for sha in "${fold_unfolded[@]}"; do
-  pprint "🔴 $caller: ${names[$sha]} has no target among the commits before it $after, so a real run would leave it unfolded" "$fgRed" >&2
+  pprint "🔴 $caller: ${names[$sha]} has no target among the commits before it $after, so a real run would stop without signing anything" "$fgRed" >&2
 done
 
 if [[ -n $stopped ]]; then

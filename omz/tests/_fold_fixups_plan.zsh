@@ -89,8 +89,19 @@ expect "_fold_fixups_plan with no commit to go onto folds into the root commit t
   "rc=0 fixups=fixup! R1|${${ffp_all#fixups=}%% pairs=*} pairs=fixup! R1 > R1|${${ffp_all#* pairs=}%% unfolded=*} unfolded= start=R1" \
   "$(_ffp_plan '')"
 
-# The probe is an autostashing rebase, which would unstage a staged change:
-# it runs only when there is a Fixup to pair, and never with --list
+# The probe is an autostashing rebase, which works on a copy of the index: a
+# change staged in part stays as it was, staged in the index and all of it in
+# the file
+_ffp_repo
+print 4 >> "$ffp/z"
+_fixture_git -C "$ffp" add z
+print 5 >> "$ffp/z"
+expect "_fold_fixups_plan pairs the fixups and leaves a change staged in part as it was" \
+  "rc=0 $ffp_all start=feat: a|1 4|1 4 5" \
+  "$(_ffp_plan "$ffp_base")|$(git -C "$ffp" show :z | xargs)|$(xargs < "$ffp/z")"
+
+# The probe rewrites the uncommitted changes in the files and puts them back,
+# so it runs only when there is a Fixup to pair, and never with --list
 _ffp_repo
 print 4 > "$ffp/z"
 _fixture_git -C "$ffp" add z

@@ -1,3 +1,32 @@
+## v8.1.0 (2026-12-20)
+
+### Feature
+
+- **omz**: upgrade uv tools only to releases at least 10 days old
+
+### Fix
+
+- **omz**: stop gresign at a fixup with no target to fold into
+- **omz**: say gresign covers the whole history with no boundary
+- **omz**: tell Fixups apart from fixup targets by one rule
+- **omz**: rebase grias onto the Rewrite boundary commit
+- **omz**: let gwtland land after gresign rewrote the start branch
+- **agents**: have agents run gresign --dry-run in a worktree too
+
+### Refactor
+
+- **omz**: drop the previews' search of ~/.local/bin
+- **fzf**: load every omz function in the Tab previews
+- **omz**: style Tab lists by their kind, not their command
+- **fzf**: give a Tab picker room whenever its list has a preview
+- **fzf**: keep the newest-first lists' order in one style
+- **omz**: name the fixup probe after the fold it plans
+- **omz**: rehearse a fold in a throwaway clone of its own
+- **omz**: plan a fold with one query for gresign and gwtland
+- **omz**: have the fold say whether it changed the files
+- **omz**: fold Fixups in one rebase for gresign and gwtland
+- **omz**: find the Rewrite boundary's commit and name at once
+
 ## v8.0.0 (2026-12-18)
 
 ### BREAKING CHANGE

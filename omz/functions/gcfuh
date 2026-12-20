@@ -615,5 +615,7 @@ if [[ ${#fixup_targets[@]} -gt 0 ]]; then
   local do_rebase
   printf '%b' "${fgYellow}Run autosquash rebase now? [y/N]:${txReset} "
   read -r do_rebase
-  [[ "$do_rebase" =~ ^[Yy]([Ee][Ss])?$ ]] && grias ${base_ref:+"$base_ref"}
+  # The Rewrite boundary commit, not -b's ref: a ref relative to HEAD, such as
+  # HEAD~1, names another commit now that the fixups have moved HEAD
+  [[ "$do_rebase" =~ ^[Yy]([Ee][Ss])?$ ]] && grias ${merge_boundary:+"$merge_boundary"}
 fi

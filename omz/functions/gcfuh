@@ -139,10 +139,9 @@ local diff_filter='if command -v delta >/dev/null 2>&1; then delta --paging=neve
 # Find the Rewrite boundary: the Branch base on a feature branch, the newest
 # tag on the default branch, or empty when there is none and the whole history
 # is in scope
-local merge_boundary scope_name range=HEAD
-merge_boundary=$(_gcfuh_base "$base_ref") || return 1
-scope_name=$(_gcfuh_base -n "$base_ref")
-[[ -n "$merge_boundary" ]] && range="${merge_boundary}..HEAD"
+local boundary boundary_name range=HEAD
+_rewrite_boundary "$base_ref" || return 1
+[[ -n "$boundary" ]] && range="${boundary}..HEAD"
 
 # Build list of ALL in-scope commits (not just those with current changes).
 # Leave out Fixups so we never fixup a fixup.
@@ -154,7 +153,7 @@ done < <(git log --no-show-signature --format='%h %s' "$range" 2>/dev/null)
 
 # If no in-scope commits to fixup, inform user
 if [[ ${#unique_commits[@]} -eq 0 ]]; then
-  pprint "⚠️ No commits to fixup${scope_name:+ after $scope_name}." "$fgYellow"
+  pprint "⚠️ No commits to fixup${boundary_name:+ after $boundary_name}." "$fgYellow"
   return 0
 fi
 
@@ -251,7 +250,7 @@ if (( files_mode )); then
       if [[ ${#file_candidates[@]} -eq 1 ]]; then
         matches=("${file_candidates[1]}")
       elif [[ ${#file_candidates[@]} -gt 1 && "$hist_path" == "$file" ]]; then
-        matches=("${(@f)$(_gcfuh_blame_target "$file" "$merge_boundary")}")
+        matches=("${(@f)$(_gcfuh_blame_target "$file" "$boundary")}")
         matches=("${(@)matches:#}")
       fi
 
@@ -276,7 +275,7 @@ if (( files_mode )); then
       # Skip for renames.
       local blame_hash="" candidate
       if [[ "$hist_path" == "$file" ]]; then
-        blame_hash=$(_gcfuh_blame_target "$file" "$merge_boundary")
+        blame_hash=$(_gcfuh_blame_target "$file" "$boundary")
         blame_hash="${${blame_hash%%$'\n'*}%% *}"
       fi
       if [[ -n "$blame_hash" ]]; then
@@ -432,13 +431,13 @@ while (( ! files_mode )); do
     if [[ -z "$file_last_commit" ]]; then
       # New file - no commit history
       new_files+=("$file")
-    elif [[ -z "$merge_boundary" ]] || { [[ "$file_last_commit" != "$merge_boundary" ]] && git merge-base --is-ancestor "$merge_boundary" "$file_last_commit" 2>/dev/null; }; then
+    elif [[ -z "$boundary" ]] || { [[ "$file_last_commit" != "$boundary" ]] && git merge-base --is-ancestor "$boundary" "$file_last_commit" 2>/dev/null; }; then
       # File's last commit is after the Rewrite boundary (or there is none) - in scope.
       # Prefer the commit that last touched the changed lines (blame-based);
       # fall back to the file's last commit. Skip blame for renames, whose
       # working-tree changes live under a different path than their history.
       commit_info=""
-      [[ "$hist_path" == "$file" ]] && commit_info=$(_gcfuh_blame_target "$file" "$merge_boundary")
+      [[ "$hist_path" == "$file" ]] && commit_info=$(_gcfuh_blame_target "$file" "$boundary")
       commit_info="${commit_info%%$'\n'*}"   # newest of the blamed commits
       [[ -z "$commit_info" ]] && commit_info=$(git log -1 --format='%h %s' -- "$hist_path" 2>/dev/null)
       short_hash="${commit_info%% *}"
@@ -506,7 +505,7 @@ while (( ! files_mode )); do
 
   # Out-of-scope files (last touched at or before the Rewrite boundary)
   if [[ ${#pre_merge_files[@]} -gt 0 ]]; then
-    file_list+="${DIM}${ITALIC}${SEP} ${BLUE}Out of scope${RESET}${DIM}${ITALIC} (before ${scope_name}) ${SEP}${RESET}"$'\n'
+    file_list+="${DIM}${ITALIC}${SEP} ${BLUE}Out of scope${RESET}${DIM}${ITALIC} (before ${boundary_name}) ${SEP}${RESET}"$'\n'
     for file in "${pre_merge_files[@]}"; do
       file_list+="  $file"$'\n'
     done
@@ -617,5 +616,5 @@ if [[ ${#fixup_targets[@]} -gt 0 ]]; then
   read -r do_rebase
   # The Rewrite boundary commit, not -b's ref: a ref relative to HEAD, such as
   # HEAD~1, names another commit now that the fixups have moved HEAD
-  [[ "$do_rebase" =~ ^[Yy]([Ee][Ss])?$ ]] && grias ${merge_boundary:+"$merge_boundary"}
+  [[ "$do_rebase" =~ ^[Yy]([Ee][Ss])?$ ]] && grias ${boundary:+"$boundary"}
 fi

@@ -9,12 +9,12 @@
 # files yield nothing (there are no committed lines to blame).
 #
 # Usage:
-#   targets=$(_gcfuh_blame_target path/to/file "$merge_boundary")
+#   targets=$(_gcfuh_blame_target path/to/file "$boundary")
 #   suggestion=${targets%%$'\n'*}     # just the newest
 #
 # Arguments:
 #   $1  File path (must exist in HEAD)
-#   $2  Rewrite boundary commit (output of _gcfuh_base); empty means there is
+#   $2  Rewrite boundary commit (from _rewrite_boundary); empty means there is
 #       none and the whole history is in scope, root commit included
 # Returns:
 #   One "<short-hash> <subject>" line per commit the changed lines blame to,
@@ -26,11 +26,11 @@ emulate -L zsh
 # they are declared local first. This function reads $match.
 local MATCH MBEGIN MEND
 local -a match mbegin mend
-local file=$1 merge_boundary=$2
+local file=$1 boundary=$2
 [[ -n "$file" ]] || return 0
 
 local range=HEAD
-[[ -n "$merge_boundary" ]] && range="${merge_boundary}..HEAD"
+[[ -n "$boundary" ]] && range="${boundary}..HEAD"
 
 # Only tracked files have committed lines to blame
 git cat-file -e "HEAD:$file" 2>/dev/null || return 0

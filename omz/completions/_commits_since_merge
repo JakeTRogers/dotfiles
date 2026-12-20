@@ -8,18 +8,17 @@ function _commits_since_merge() {
   if git rev-parse --git-dir >/dev/null 2>&1; then
     integer limit=0
     local -a commits range
-    local merge_base
-    local boundary_name
+    local boundary boundary_name
 
     # Same Rewrite boundary as gcfuh; empty means there is none and the whole
     # history is in scope
-    merge_base=$(_gcfuh_base)
+    _rewrite_boundary 2>/dev/null
 
     # With a Rewrite boundary, show commits since then; otherwise show recent
     # commits. Each is hash:subject (refs), as _git_history lists them, and the
     # hash, the candidate, holds no colon to escape.
-    if [[ -n "$merge_base" ]]; then
-      range=("$merge_base"..HEAD)
+    if [[ -n "$boundary" ]]; then
+      range=("$boundary"..HEAD)
     else
       limit=25
     fi
@@ -40,7 +39,6 @@ function _commits_since_merge() {
       # An empty scope is deliberate (released history stays put), so name the
       # Rewrite boundary rather than offer nothing. -r shows the message even
       # when no format style is set, which is the case in this config.
-      boundary_name=$(_gcfuh_base -n)
       _message -r "no commits ${boundary_name:+after $boundary_name }to fix up"
       return 1
     fi

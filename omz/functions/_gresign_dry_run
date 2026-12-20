@@ -10,7 +10,7 @@
 #   _gresign_dry_run "$boundary" "$unsigned" "after $boundary_name"
 #
 # Arguments:
-#   $1  Rewrite boundary commit (output of _gcfuh_base); empty means there is
+#   $1  Rewrite boundary commit (from _rewrite_boundary); empty means there is
 #       none and the whole history is in scope, root commit included
 #   $2  The oldest commit after it without a good signature; empty when every
 #       commit is signed. Signatures are judged in this repo, since the settings

@@ -73,7 +73,7 @@ EOF
   return 0
 fi
 
-local arg target base range scope oldest_rewrite plan onto rebase_merge push branch
+local arg target base range scope boundary boundary_name oldest_rewrite plan onto rebase_merge push branch
 local ref sha name old_tip push_remote push_branch tracking_ref fold_counts old_head summary changed problem
 local -A old_tips
 local -a moved stacked push_target pairs
@@ -104,14 +104,10 @@ done
 # Rebase onto the Rewrite boundary commit, not the ref that names it: on a
 # feature branch that ref is the default branch, and once it has moved on, a
 # rebase onto it would replay the commits onto its new tip and change their
-# trees. The ref name is kept for the messages.
-if [[ -n $target ]]; then
-  # Validates the ref: a commit HEAD descends from
-  base=$(_gcfuh_base "$target") || return 1
-else
-  base=$(_gcfuh_base) || return 1
-  target=$(_gcfuh_base -n) || return 1
-fi
+# trees. The ref name is kept for the messages. A ref given explicitly is
+# validated: a commit HEAD descends from.
+_rewrite_boundary "$target" || return 1
+base=$boundary target=$boundary_name
 range=${base:+$base..}HEAD
 # The commits the messages speak of. With no Rewrite boundary the root commit
 # is rewritten too, so no commit comes before them.

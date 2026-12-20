@@ -1,13 +1,14 @@
 #######################################
-# _autosquash_todo - print the todo list of an autosquash rebase without running it
+# _fold_fixups_todo - print the todo list of a fold without running it
 #
-# Asks git's own autosquash how it pairs fixups with their targets rather than
-# matching subjects: an interactive rebase whose sequence editor copies the todo
-# list and fails, which ends the rebase before it starts. --autostash lets it
-# run on a dirty tree and puts the changes back.
+# The probe behind _fold_fixups_plan, which asks git's own autosquash how it
+# pairs Fixups with their targets rather than matching subjects: an
+# interactive rebase whose sequence editor copies the todo list and fails,
+# which ends the rebase before it starts. --autostash lets it run on a dirty
+# tree and puts the changes back, but unstaged.
 #
 # Usage:
-#   todo=$(_autosquash_todo "$base" [<rebase option>...]) || return 1
+#   todo=$(_fold_fixups_todo "$base" [<rebase option>...]) || return 1
 #
 # Arguments:
 #   $1  The commit to rebase onto; empty means the whole history is in scope,
@@ -17,11 +18,10 @@
 #       that an empty one stands for
 # Returns:
 #   The todo list, oldest commit first, without its comments: a fixup or squash
-#   line for each fixup!, squash! or amend! commit that folds, straight after
-#   its target, and a pick line for every other commit. Returns 1 with a message
-#   and git's own errors when git refuses to start the rebase. Either way HEAD,
-#   the working tree and the stash are left as they were. Call it only when no
-#   rebase is in progress.
+#   line for each Fixup that folds, straight after its target, and a pick line
+#   for every other commit. Returns 1 with a message and git's own errors when
+#   git refuses to start the rebase. Either way HEAD, the working tree and the
+#   stash are left as they were. Call it only when no rebase is in progress.
 #######################################
 
 emulate -L zsh

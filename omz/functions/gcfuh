@@ -594,7 +594,7 @@ while (( ! files_mode )); do
   echo
 done
 
-# Offer to autosquash the new fixups right away (reuses grias)
+# Offer to fold the new fixups right away (reuses grias)
 if [[ ${#fixup_targets[@]} -gt 0 ]]; then
   echo
 

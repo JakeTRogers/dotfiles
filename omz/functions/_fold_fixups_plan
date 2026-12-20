@@ -4,7 +4,7 @@
 # The plan of a fold, for gresign, its dry run and gwtland, before any of them
 # runs _fold_fixups_rebase. The Fixups are those among the commits that a
 # rebase onto $onto would replay. The pairs come from the todo list of git's
-# own autosquash, which _autosquash_todo prints, rather than from matching
+# own autosquash, which _fold_fixups_todo prints, rather than from matching
 # subjects. That probe is an autostashing rebase, which would unstage staged
 # changes, so it runs only when there is a Fixup to pair.
 #
@@ -65,7 +65,7 @@ done < <(git log --no-show-signature --no-merges --format='%H %s' "${range[@]}")
 
 fold_start=$2
 (( ${#fold_fixups} )) || return 0
-todo=$(_autosquash_todo "$1" ${fork_point:+--fork-point}) || return 1
+todo=$(_fold_fixups_todo "$1" ${fork_point:+--fork-point}) || return 1
 for line in "${(@f)todo}"; do
   words=(${=line})
   case ${words[1]} in

@@ -627,6 +627,14 @@ expect "gresign --dry-run covers only the commits after a ref, given before the 
 expect "gresign --dry-run changes nothing with --no-squash" '' \
   "$(_gresign_sigs origin/main..HEAD | tr -d 'N ')"
 
+# With no Rewrite boundary, as on a default branch with no tag yet, the root
+# commit is rewritten too, so no commit comes before the ones it names
+_root_repo "$sandbox/no-boundary" 2
+resign_out="$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+  TESTCWD="$sandbox/no-boundary" _isolated 'gresign --dry-run' 2>&1)"
+expect "gresign --dry-run speaks of the whole history when there is no Rewrite boundary" 1 \
+  "$(_resign_says 'It would sign 2 commits in the whole history. There are no fixups to fold.')"
+
 # Options and arguments it does not know are refused, not taken for a ref
 resign_out="$(_gresign_bare 'gresign --dry-runs')"
 expect "gresign refuses an unknown option" 1 "$?"

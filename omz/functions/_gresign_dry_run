@@ -7,7 +7,7 @@
 # user's Git settings, but not those kept in this repo's own .git.
 #
 # Usage:
-#   _gresign_dry_run "$boundary" "$unsigned" "$boundary_name"
+#   _gresign_dry_run "$boundary" "$unsigned" "after $boundary_name"
 #
 # Arguments:
 #   $1  Rewrite boundary commit (output of _gcfuh_base); empty means there is
@@ -15,7 +15,8 @@
 #   $2  The oldest commit after it without a good signature; empty when every
 #       commit is signed. Signatures are judged in this repo, since the settings
 #       that say which keys are good can be in its own .git.
-#   $3  The boundary's name, for the messages
+#   $3  The commits in scope, for the messages: "after <boundary name>", or
+#       "in the whole history" when there is no Rewrite boundary
 # Returns:
 #   0 when every fixup folds and the files stay the same, 1 otherwise. The
 #   clone is removed either way, also when the run is interrupted.
@@ -23,7 +24,7 @@
 
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
-local boundary=$1 unsigned=$2 after="after ${3:-the root}"
+local boundary=$1 unsigned=$2 after=$3
 local head common committer tmp='' start onto range sha short subject pair stopped='' into why hook changed
 local -a settings plan pairs folded unfolded files before touching
 local -A names

@@ -73,7 +73,7 @@ EOF
   return 0
 fi
 
-local arg target base range oldest_rewrite plan onto rebase_merge push branch
+local arg target base range scope oldest_rewrite plan onto rebase_merge push branch
 local ref sha name old_tip push_remote push_branch tracking_ref fold_counts old_head summary changed problem
 local -A old_tips
 local -a moved stacked push_target pairs
@@ -113,6 +113,10 @@ else
   target=$(_gcfuh_base -n) || return 1
 fi
 range=${base:+$base..}HEAD
+# The commits the messages speak of. With no Rewrite boundary the root commit
+# is rewritten too, so no commit comes before them.
+scope="after $target"
+[[ -n $target ]] || scope="in the whole history"
 
 rebase_merge=$(git rev-parse --git-path rebase-merge) || return 1
 if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
@@ -122,13 +126,13 @@ fi
 
 merges=$(git rev-list --merges --count "$range") || return 1
 if (( merges )); then
-  pprint "🔴 gresign: $merges merge commit(s) after ${target:-the root}; a rebase would flatten them" "$fgRed" >&2
+  pprint "🔴 gresign: $merges merge commit(s) $scope; a rebase would flatten them" "$fgRed" >&2
   return 1
 fi
 
 total=$(git rev-list --count "$range") || return 1
 if (( total == 0 )); then
-  pprint "🔵 gresign: no commits after ${target:-the root} to sign" "$fgBlue"
+  pprint "🔵 gresign: no commits $scope to sign" "$fgBlue"
   return 0
 fi
 
@@ -146,7 +150,7 @@ oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" &
 if (( squash )) &&
   [[ -n $(git log --no-show-signature --format=%s "$range" | grep -m 1 -E '^(fixup|squash|amend)! ') ]]; then
   if (( dry_run )); then
-    _gresign_dry_run "$base" "$oldest_rewrite" "$target"
+    _gresign_dry_run "$base" "$oldest_rewrite" "$scope"
     return
   fi
   plan=$(_gresign_plan "$base" "$oldest_rewrite") || return 1
@@ -156,7 +160,7 @@ if (( squash )) &&
   folded=${#pairs}
 fi
 if [[ -z $oldest_rewrite ]]; then
-  pprint "🔵 gresign: nothing to sign after ${target:-the root}: every commit is signed$( (( dry_run && squash )) && print -n ", and there are no fixups to fold")" "$fgBlue"
+  pprint "🔵 gresign: nothing to sign $scope: every commit is signed$( (( dry_run && squash )) && print -n ", and there are no fixups to fold")" "$fgBlue"
   return 0
 fi
 # The commit to rebase onto, or none when the root commit must change
@@ -166,7 +170,7 @@ rewritten=$(git rev-list --count "$range") || return 1
 kept=$(( total - rewritten ))
 # With fixups to fold, _gresign_dry_run has reported above
 if (( dry_run )); then
-  pprint "🔵 gresign: dry run, nothing changed. It would sign $rewritten$( (( kept )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) after ${target:-the root}.$( (( squash )) && print -n " There are no fixups to fold.")" "$fgBlue"
+  pprint "🔵 gresign: dry run, nothing changed. It would sign $rewritten$( (( kept )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) $scope.$( (( squash )) && print -n " There are no fixups to fold.")" "$fgBlue"
   return 0
 fi
 
@@ -193,7 +197,7 @@ signed=$(git rev-list --count "$range") || return 1
 dropped=$(( rewritten - signed - folded ))
 (( folded )) && fold_counts="$folded fixup$( (( folded == 1 )) || print -n s) folded"
 (( dropped )) && fold_counts+="${fold_counts:+, }$dropped commit$( (( dropped == 1 )) || print -n s) dropped as empty"
-summary="$signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) after ${target:-the root}${fold_counts:+ ($fold_counts)}"
+summary="$signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) $scope${fold_counts:+ ($fold_counts)}"
 
 branch=$(git symbolic-ref --quiet --short HEAD)
 while read -r ref sha; do

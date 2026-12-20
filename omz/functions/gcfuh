@@ -145,12 +145,12 @@ scope_name=$(_gcfuh_base -n "$base_ref")
 [[ -n "$merge_boundary" ]] && range="${merge_boundary}..HEAD"
 
 # Build list of ALL in-scope commits (not just those with current changes).
-# Exclude autosquash commits (fixup!/squash!/amend!) so we never fixup a fixup.
+# Leave out Fixups so we never fixup a fixup.
 local -a unique_commits=()
 local commit_line
 while IFS= read -r commit_line; do
-  [[ -n "$commit_line" ]] && unique_commits+=("$commit_line")
-done < <(git log --format='%h %s' --grep='^fixup! ' --grep='^squash! ' --grep='^amend! ' --invert-grep "$range" 2>/dev/null)
+  [[ -n "$commit_line" ]] && ! _is_fixup "${commit_line#* }" && unique_commits+=("$commit_line")
+done < <(git log --no-show-signature --format='%h %s' "$range" 2>/dev/null)
 
 # If no in-scope commits to fixup, inform user
 if [[ ${#unique_commits[@]} -eq 0 ]]; then
@@ -228,12 +228,12 @@ if (( files_mode )); then
     local hist_path="$file"
     [[ -n "${rename_map[$file]}" ]] && hist_path="${rename_map[$file]}"
 
-    # Find in-scope commits that touched this file (excluding autosquash commits)
+    # Find in-scope commits that touched this file, Fixups left out
     local -a file_candidates=()
     local candidate_line
     while IFS= read -r candidate_line; do
-      [[ -n "$candidate_line" ]] && file_candidates+=("$candidate_line")
-    done < <(git log --format='%h %s' --grep='^fixup! ' --grep='^squash! ' --grep='^amend! ' --invert-grep "$range" -- "$hist_path" 2>/dev/null)
+      [[ -n "$candidate_line" ]] && ! _is_fixup "${candidate_line#* }" && file_candidates+=("$candidate_line")
+    done < <(git log --no-show-signature --format='%h %s' "$range" -- "$hist_path" 2>/dev/null)
 
     # Fallback: if no in-scope commits touched this file, offer all in-scope
     # commits. Auto mode never guesses, so it leaves such files unassigned.

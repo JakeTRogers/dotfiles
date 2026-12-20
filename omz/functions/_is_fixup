@@ -1,0 +1,20 @@
+#######################################
+# _is_fixup - tell whether a commit subject is a Fixup's
+#
+# The one rule for which commits are Fixups, the rule git's autosquash folds
+# by: the subject starts with fixup!, amend! or squash! and a space. git reads
+# only the subject, so a line of the message body that starts that way does
+# not make a Fixup. gcfuh, its completion and the Rewrite boundary's list of
+# fixup targets leave Fixups out, so that no Fixup gets a Fixup of its own.
+#
+# Usage:
+#   _is_fixup "$subject" && continue
+#
+# Arguments:
+#   $1  A commit subject
+# Returns:
+#   0 if $1 is a Fixup's subject, 1 otherwise
+#######################################
+
+emulate -L zsh
+[[ $1 == (fixup|amend|squash)'! '* ]]

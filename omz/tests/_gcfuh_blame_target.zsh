@@ -11,6 +11,17 @@ blame_out="$(TESTCWD="$w" _isolated 'boundary=$(git_find_branch_base); _gcfuh_bl
 expect "_gcfuh_blame_target picks the commit that owns the changed line" \
   "$expected_blame" "$blame_out"
 
+# A line of the message body that starts as a Fixup's subject does leaves the
+# commit a fixup target: git's autosquash reads only the subject
+printf 'a\nb\n' > "$w/body.txt"
+_fixture_git -C "$w" add body.txt
+_fixture_git -C "$w" commit -qm "add body.txt" -m "fixup! C3"
+printf 'a\nB\n' > "$w/body.txt"
+blame_out="$(TESTCWD="$w" _isolated 'boundary=$(git_find_branch_base); _gcfuh_blame_target body.txt "$boundary"')"
+expect "_gcfuh_blame_target keeps a commit whose message body has a line like a Fixup's subject" \
+  "$(git -C "$w" log -1 --format='%h %s' -- body.txt)" "$blame_out"
+_fixture_git -C "$w" checkout -q -- body.txt
+
 # pure additions have no committed lines to blame, so nothing is suggested
 printf 'a\nb\nc\nd\n' > "$w/blame.txt"        # append only
 blame_out="$(TESTCWD="$w" _isolated 'boundary=$(git_find_branch_base); _gcfuh_blame_target blame.txt "$boundary"')"

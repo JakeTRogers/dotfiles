@@ -35,14 +35,17 @@ local range=HEAD
 # Only tracked files have committed lines to blame
 git cat-file -e "HEAD:$file" 2>/dev/null || return 0
 
-# In-scope commits newest first, excluding autosquash commits, so blame
-# results can be both filtered to the scope and reported in order.
+# In-scope commits newest first, Fixups left out, so blame results can be
+# both filtered to the scope and reported in order.
 local -a order=()
 local -A in_scope=() blamed=()
-local full_hash
-while IFS= read -r full_hash; do
-  [[ -n "$full_hash" ]] && order+=("$full_hash") && in_scope[$full_hash]=1
-done < <(git log --format='%H' --grep='^fixup! ' --grep='^squash! ' --grep='^amend! ' --invert-grep "$range" 2>/dev/null)
+local full_hash commit_line
+while IFS= read -r commit_line; do
+  [[ -n "$commit_line" ]] && ! _is_fixup "${commit_line#* }" || continue
+  full_hash=${commit_line%% *}
+  order+=("$full_hash")
+  in_scope[$full_hash]=1
+done < <(git log --no-show-signature --format='%H %s' "$range" 2>/dev/null)
 [[ ${#order[@]} -eq 0 ]] && return 0
 
 # Walk the diff and record the HEAD line numbers that are actually removed or

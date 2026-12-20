@@ -198,6 +198,17 @@ _gcfuh_names_run "$names" '_fzf_git_fzf() { if (( ${argv[(Ie)--no-multi]} )); th
 expect "gcfuh commit-first mode stages the files whose names git status quotes" \
   'fixup! feat: add sub/in.txt=my notes.txt,é.txt; left: ' "$(_gcfuh_names_result)"
 
+# Yes to the rebase offer folds the new fixups after the Rewrite boundary that
+# -b named. HEAD~2 names the target once the fixup has moved HEAD, so a rebase
+# onto the ref rather than its commit would leave the fixup unfolded.
+_gcfuh_names_fixture
+print 2 >> "$names/plain.txt"
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TESTCWD="$names" \
+  _isolated "$gcfuh_stubs; GIT_SEQUENCE_EDITOR=: gcfuh -a -b HEAD~2 <<< \$'y\\ny'" >/dev/null 2>&1
+expect "gcfuh -b HEAD~2 folds its fixups into their targets when the rebase is accepted" \
+  'feat: add my notes.txt|feat: add é.txt|feat: add plain.txt|feat: add sub/in.txt|left: ' \
+  "$(git -C "$names" log --reverse --format=%s | tr '\n' '|'; print -r -- "left: $(git -C "$names" status --porcelain)")"
+
 # The completion offers each name as gcfuh takes it, never as git status quotes
 # it. _wanted is a stub, so no ZLE session is needed.
 _gcfuh_names_fixture

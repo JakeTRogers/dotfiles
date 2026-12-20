@@ -21,7 +21,8 @@
 #   your editor. The rebase that folds is interactive, but its todo list is
 #   taken as it is, with no editor. A fixup that conflicts with its target
 #   stops the rebase for you to resolve. Refuses a range that contains merge
-#   commits, which the rebase would flatten.
+#   commits, which the rebase would flatten, and, unless --no-squash is given,
+#   a fixup with no target among the commits, which would land unfolded.
 #   When a remote branch still has the old commits, it warns with the
 #   git push --force-with-lease command that replaces them. With
 #   rebase.updateRefs the rebase also moves every local branch stacked inside
@@ -38,7 +39,8 @@
 #   nothing itself.
 #   With --dry-run nothing here changes: it prints how many commits a real run
 #   with the same arguments would rewrite and sign, and each fixup with its
-#   target, then what does not fold (_gresign_dry_run).
+#   target, then what does not fold (_gresign_dry_run, in the throwaway clone
+#   of _fold_fixups_rehearse).
 # Returns:
 #   0 when the commits are signed and the files at the end of the branch are
 #   as they were, or when nothing needed signing; 1 otherwise, also when the
@@ -54,7 +56,7 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: gresign [--dry-run] [--no-squash] [<ref>]
 Sign the commits after the Rewrite boundary, or after <ref>, folding fixup!, squash! and amend! commits into their targets in the same pass. Each commit keeps its tree and message, and uncommitted changes are autostashed around the rebase.
 
-The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
+The rewrite starts at the oldest commit without a good signature, or at the oldest fixup target if that is older, so the signed commits before it keep their SHAs, and a fully signed branch with no fixups is left alone. It refuses a range with merge commits, which the rebase would flatten, and a fixup with no target among the commits, which would land unfolded: give it a subject that does not start with fixup!, squash! or amend!, or keep every fixup with --no-squash. Either way nothing changes. A fixup that conflicts with its target stops the rebase for you to resolve; a squash! commit opens your editor.
 
 When a remote branch still has the old commits, it prints the git push --force-with-lease command that replaces them. With rebase.updateRefs on, it also lists the stacked branches the rebase moved, with a command for each, and points to gpushstack.
 
@@ -73,11 +75,11 @@ EOF
   return 0
 fi
 
-local arg target base range oldest_rewrite plan onto rebase_merge push branch
-local ref sha name old_tip push_remote push_branch tracking_ref fold_counts old_head summary changed problem
+local arg target base range scope boundary boundary_name oldest_rewrite fold_start onto rebase_merge push branch
+local ref sha name old_tip push_remote push_branch tracking_ref fold_counts fold_from fold_changed summary problem
 local -A old_tips
-local -a moved stacked push_target pairs
-integer dry_run=0 squash=1 merges total rewritten signed kept folded dropped old_commits old_unpushed warned_stacked=0
+local -a moved stacked push_target fold_fixups fold_pairs fold_unfolded
+integer dry_run=0 squash=1 merges total rewritten signed kept folded dropped old_commits old_unpushed warned_stacked=0 fold=0
 
 for arg in "$@"; do
   case "$arg" in
@@ -104,15 +106,15 @@ done
 # Rebase onto the Rewrite boundary commit, not the ref that names it: on a
 # feature branch that ref is the default branch, and once it has moved on, a
 # rebase onto it would replay the commits onto its new tip and change their
-# trees. The ref name is kept for the messages.
-if [[ -n $target ]]; then
-  # Validates the ref: a commit HEAD descends from
-  base=$(_gcfuh_base "$target") || return 1
-else
-  base=$(_gcfuh_base) || return 1
-  target=$(_gcfuh_base -n) || return 1
-fi
+# trees. The ref name is kept for the messages. A ref given explicitly is
+# validated: a commit HEAD descends from.
+_rewrite_boundary "$target" || return 1
+base=$boundary target=$boundary_name
 range=${base:+$base..}HEAD
+# The commits the messages speak of. With no Rewrite boundary the root commit
+# is rewritten too, so no commit comes before them.
+scope="after $target"
+[[ -n $target ]] || scope="in the whole history"
 
 rebase_merge=$(git rev-parse --git-path rebase-merge) || return 1
 if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
@@ -122,13 +124,13 @@ fi
 
 merges=$(git rev-list --merges --count "$range") || return 1
 if (( merges )); then
-  pprint "🔴 gresign: $merges merge commit(s) after ${target:-the root}; a rebase would flatten them" "$fgRed" >&2
+  pprint "🔴 gresign: $merges merge commit(s) $scope; a rebase would flatten them" "$fgRed" >&2
   return 1
 fi
 
 total=$(git rev-list --count "$range") || return 1
 if (( total == 0 )); then
-  pprint "🔵 gresign: no commits after ${target:-the root} to sign" "$fgBlue"
+  pprint "🔵 gresign: no commits $scope to sign" "$fgBlue"
   return 0
 fi
 
@@ -139,24 +141,31 @@ fi
 # hook, git/git-template/hooks/pre-push, refuses commits by the same rule, so
 # change them together.
 oldest_rewrite=$(git log --reverse --format='%G? %H' "$range" | awk '$1 != "G" && $1 != "U" { print $2; exit }') || return 1
-# The plan comes from a probe, an autostashing rebase, which would unstage
-# staged edits, so it runs only when a subject in the range has an autosquash
-# prefix: a branch with no fixups is left alone. A dry run makes the same plan
-# in its clone.
-if (( squash )) &&
-  [[ -n $(git log --no-show-signature --format=%s "$range" | grep -m 1 -E '^(fixup|squash|amend)! ') ]]; then
+# The plan comes from a probe, an autostashing rebase, which rewrites the
+# uncommitted changes in the files and puts them back, so only the list of
+# fixups is made here first: a branch with no fixups is left alone. A dry run
+# makes the plan in its clone.
+(( squash )) && { _fold_fixups_plan --list "$base" || return 1; }
+if (( ${#fold_fixups} )); then
   if (( dry_run )); then
-    _gresign_dry_run "$base" "$oldest_rewrite" "$target"
+    _fold_fixups_rehearse _gresign_dry_run "$base" "$oldest_rewrite" "$scope"
     return
   fi
-  plan=$(_gresign_plan "$base" "$oldest_rewrite") || return 1
-  # The commit the rewrite starts at, then one line for each fixup that folds
-  plan=("${(@f)plan}")
-  oldest_rewrite=${plan[1]} pairs=("${(@)plan[2,-1]}")
-  folded=${#pairs}
+  _fold_fixups_plan "$base" "$oldest_rewrite" || return 1
+  # A fixup with no target to fold into would be signed and land as it is
+  if (( ${#fold_unfolded} )); then
+    for sha in "${fold_unfolded[@]}"; do
+      name=$(git log -1 --no-show-signature --format='%s (%h)' "$sha") || return 1
+      # Doubled backslashes, since pprint expands escapes
+      pprint "🔴 gresign: ${name//\\/\\\\} has no target among the commits before it $scope, so it cannot fold; nothing was signed" "$fgRed" >&2
+    done
+    pprint "  Give it a subject that does not start with fixup!, squash! or amend!, or keep every fixup as it is with gresign --no-squash." >&2
+    return 1
+  fi
+  oldest_rewrite=$fold_start folded=${#fold_pairs}
 fi
 if [[ -z $oldest_rewrite ]]; then
-  pprint "🔵 gresign: nothing to sign after ${target:-the root}: every commit is signed$( (( dry_run && squash )) && print -n ", and there are no fixups to fold")" "$fgBlue"
+  pprint "🔵 gresign: nothing to sign $scope: every commit is signed$( (( dry_run && squash )) && print -n ", and there are no fixups to fold")" "$fgBlue"
   return 0
 fi
 # The commit to rebase onto, or none when the root commit must change
@@ -166,7 +175,7 @@ rewritten=$(git rev-list --count "$range") || return 1
 kept=$(( total - rewritten ))
 # With fixups to fold, _gresign_dry_run has reported above
 if (( dry_run )); then
-  pprint "🔵 gresign: dry run, nothing changed. It would sign $rewritten$( (( kept )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) after ${target:-the root}.$( (( squash )) && print -n " There are no fixups to fold.")" "$fgBlue"
+  pprint "🔵 gresign: dry run, nothing changed. It would sign $rewritten$( (( kept )) && print -n " of the $total") commit$( (( total == 1 )) || print -n s) $scope.$( (( squash )) && print -n " There are no fixups to fold.")" "$fgBlue"
   return 0
 fi
 
@@ -175,10 +184,14 @@ fi
 while read -r ref sha; do
   old_tips+=("${ref#refs/heads/}" "$sha")
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
-# The last commit before the fold, to tell whether folding changes the files
-old_head=$(git rev-parse --verify HEAD) || return 1
-
-if ! _gresign_rebase "$onto" "$squash" --gpg-sign; then
+# --no-squash must not be interactive, since rebase.autoSquash would then fold
+if (( squash )); then
+  _fold_fixups_rebase --sign "$onto"
+  fold=$?
+else
+  git rebase --force-rebase --gpg-sign --autostash ${onto:-"--root"} || fold=1
+fi
+if (( fold == 1 )); then
   if [[ -d $rebase_merge ]]; then
     pprint "🔴 gresign: the rebase stopped, perhaps on a fixup that conflicts with its target; resolve it and run git rebase --continue, or git rebase --abort" "$fgRed" >&2
   fi
@@ -193,7 +206,7 @@ signed=$(git rev-list --count "$range") || return 1
 dropped=$(( rewritten - signed - folded ))
 (( folded )) && fold_counts="$folded fixup$( (( folded == 1 )) || print -n s) folded"
 (( dropped )) && fold_counts+="${fold_counts:+, }$dropped commit$( (( dropped == 1 )) || print -n s) dropped as empty"
-summary="$signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) after ${target:-the root}${fold_counts:+ ($fold_counts)}"
+summary="$signed$( (( kept )) && print -n " of the $(( kept + signed ))") commit$( (( kept + signed == 1 )) || print -n s) $scope${fold_counts:+ ($fold_counts)}"
 
 branch=$(git symbolic-ref --quiet --short HEAD)
 while read -r ref sha; do
@@ -204,30 +217,27 @@ while read -r ref sha; do
   fi
 done < <(git for-each-ref --format='%(refname) %(objectname)' refs/heads)
 
-# Every commit can apply and the files at the end of the branch still change:
-# a fixup that restores what a commit after its target removed folds in before
-# that removal, with or without a commit dropped as empty. So compare the last
-# commit before the fold with the last one after it, as the dry run does, and
-# not the working tree, which may hold uncommitted changes. Nothing is undone
-# here: the status keeps a push chained after gresign from running, and the
-# commands put back what the rebase moved. A branch name with shell syntax in
-# it is quoted, as in the force-push commands below. When git cannot compare
-# the two, the files may have changed all the same, so that fails too.
+# Every commit can apply and the fold still change the files at the end of the
+# branch, with or without a commit dropped as empty, which the dry run checks
+# too. Nothing is undone here: the status keeps a push chained after gresign
+# from running, and the commands put back what the rebase moved. A branch name
+# with shell syntax in it is quoted, as in the force-push commands below. When
+# git cannot compare the files, they may have changed all the same, so that
+# fails too.
 if (( folded )); then
-  if ! changed=$(_changed_files "$old_head" HEAD); then
-    problem="git could not compare the files before and after the fold (git says why above), so they may not be as they were on the branch"
-  elif [[ -n $changed ]]; then
-    problem="the fold changed these files, which are not as they were on the branch: $changed"
-  fi
+  case $fold in
+    2) problem="the fold changed these files, which are not as they were on the branch: $fold_changed" ;;
+    3) problem="git could not compare the files before and after the fold (git says why above), so they may not be as they were on the branch" ;;
+  esac
 fi
 if [[ -n $problem ]]; then
   pprint "🔴 gresign: signed $summary, but $problem" "$fgRed" >&2
   pprint "  To go back to the commits as they were before the fold, run:" >&2
-  pprint "    git reset --keep $old_head" >&2
+  pprint "    git reset --keep $fold_from" >&2
   for name in "${stacked[@]}"; do
     pprint "    git branch -f ${(q-)name} ${old_tips[$name]}" >&2
   done
-  [[ -n $changed ]] && pprint "  Then make the fixup that restores those files an ordinary commit, and run gresign again." >&2
+  (( fold == 2 )) && pprint "  Then make the fixup that restores those files an ordinary commit, and run gresign again." >&2
   return 1
 fi
 pprint "✅ Signed $summary" "$fgGreen"

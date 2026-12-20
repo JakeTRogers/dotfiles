@@ -1,0 +1,68 @@
+#######################################
+# _rewrite_boundary - find the Rewrite boundary, the newest commit gcfuh, grias and gresign leave alone
+#
+# On a feature branch the Rewrite boundary is the Branch base, so every commit
+# since the branch left the default branch is in scope (git_find_branch_base).
+# A detached HEAD counts as a feature branch. On the default branch itself
+# git_find_branch_base gives HEAD, which leaves nothing in scope, so the
+# Rewrite boundary moves to the newest tag reachable from HEAD instead, even
+# when the branch is ahead of origin: released history stays put and
+# everything after it is fair game. With no tag yet, or no default branch to
+# measure against, there is no Rewrite boundary and the whole history is in
+# scope, root commit included.
+#
+# It sets the commit and its name from one detection. Rebase onto the commit,
+# never the name: on a feature branch the name is the default branch, and once
+# that has moved on it names another commit, as a name relative to HEAD does
+# once HEAD moves. The name is for messages.
+#
+# Usage:
+#   local boundary boundary_name
+#   _rewrite_boundary || return 1          # detect it
+#   _rewrite_boundary "$ref" || return 1   # explicit Rewrite boundary, validated
+#
+# Arguments:
+#   $1  Explicit Rewrite boundary ref, overriding the detection above
+# Outputs:
+#   Sets boundary, the Rewrite boundary commit, which is itself out of scope,
+#   and boundary_name: "origin/main", "v1.2.0" or an explicit ref as typed.
+#   Both are empty when there is none and the root commit is in scope. The
+#   caller declares both.
+# Returns:
+#   1 if an explicit ref is not a commit that HEAD descends from, with a
+#   failure line that names the caller; both are then left empty.
+#######################################
+
+emulate -L zsh
+local ref=$1 hash base_name current
+# The function a failure is reported for: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+boundary='' boundary_name=''
+
+if [[ -n "$ref" ]]; then
+  if ! hash=$(git rev-parse --verify --quiet "${ref}^{commit}" 2>/dev/null); then
+    pprint "🔴 $caller: not a commit: $ref" "$fgRed" >&2
+    return 1
+  fi
+  if ! git merge-base --is-ancestor "$hash" HEAD 2>/dev/null; then
+    pprint "🔴 $caller: $ref is not an ancestor of HEAD" "$fgRed" >&2
+    return 1
+  fi
+else
+  base_name=$(git_find_branch_base -n)
+  current=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+  if [[ -n "$base_name" && "${base_name#origin/}" != "$current" ]]; then
+    # Feature branch: the Rewrite boundary is the Branch base
+    ref=$base_name
+    hash=$(git merge-base HEAD "$base_name" 2>/dev/null)
+  elif [[ -n "$base_name" ]] && ref=$(git describe --tags --abbrev=0 HEAD 2>/dev/null); then
+    # Default branch: the Rewrite boundary is the newest release
+    hash=$(git rev-parse --verify --quiet "${ref}^{commit}" 2>/dev/null)
+  else
+    # No default branch or no release: no Rewrite boundary, the whole history
+    ref=""
+    hash=""
+  fi
+fi
+
+boundary=$hash boundary_name=$ref

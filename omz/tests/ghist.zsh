@@ -141,6 +141,11 @@ _ghub commit -q --allow-empty -m "not fetched"
 _ghub push -q origin main
 local ghist_cached
 ghist_cached="$(git -C "$ghw" rev-parse origin/main)"
+expect "_ghist names its list as one of commits, as _git_history does" 'complete:ghist:commits' \
+  "$(TESTCWD="$ghw" _isolated "$completion_probe"'
+    curcontext=complete:ghist:
+    _describe() { print -r -- "$curcontext" }
+    _ghist')"
 completion_out="$(TESTCWD="$ghw" _isolated "$completion_probe; _ghist" | grep '^HEAD' | cut -d: -f1)"
 expect "ghist completes HEAD through HEAD~9 when nothing is ahead" \
   $'HEAD\nHEAD~1\nHEAD~2\nHEAD~3\nHEAD~4\nHEAD~5\nHEAD~6\nHEAD~7\nHEAD~8\nHEAD~9' "$completion_out"

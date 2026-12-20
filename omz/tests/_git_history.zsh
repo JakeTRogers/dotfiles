@@ -58,3 +58,15 @@ for history_spec in '_grias|1:' '_gresign|1:' '_gcfuh|(-b --base)-b[' '_gcfuh|(-
     "$history_c2:fix: C2 (HEAD -> main, tag: v1)" \
     "$(_history_argument "${history_spec%%|*}" "${history_spec#*|}" | head -1)"
 done
+
+# The kind of list takes the place of the argument in the context, where
+# fzf/fzf.zsh gives a list of commits its order, preview and height
+expect "_git_history names its list as one of commits, the branches and tags too" \
+  $'complete:gshp:commits\ncomplete:gshp:commits' \
+  "$(TESTCWD="$sandbox/g" _isolated '
+    fpath=("${fdir:h}/completions" $fpath)
+    autoload -Uz _git_history
+    curcontext=complete:gshp:argument-1 PREFIX=f
+    _describe() { print -r -- "$curcontext" }
+    _wanted() { print -r -- "$curcontext" }
+    _git_history')"

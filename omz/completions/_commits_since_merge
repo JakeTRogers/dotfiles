@@ -2,28 +2,37 @@
 
 # Shared helper function to show the commits gcfuh may fixup: the commits after
 # the Rewrite boundary, i.e. since the Branch base on a feature branch, or since
-# the newest tag on the default branch
-# Used by git fixup-related completions (gciaf, gcif)
+# the newest tag on the default branch. Its kind of list, commits, takes the
+# place of the argument in curcontext, as in _git_history.
 function _commits_since_merge() {
   if git rev-parse --git-dir >/dev/null 2>&1; then
+    integer limit=0
     local -a commits range
-    local merge_base
-    local boundary_name
+    local boundary boundary_name
+    local curcontext=${curcontext%:*}:commits
 
     # Same Rewrite boundary as gcfuh; empty means there is none and the whole
     # history is in scope
-    merge_base=$(_gcfuh_base)
+    _rewrite_boundary 2>/dev/null
 
     # With a Rewrite boundary, show commits since then; otherwise show recent
     # commits. Each is hash:subject (refs), as _git_history lists them, and the
     # hash, the candidate, holds no colon to escape.
-    if [[ -n "$merge_base" ]]; then
-      range=("$merge_base"..HEAD)
+    if [[ -n "$boundary" ]]; then
+      range=("$boundary"..HEAD)
     else
-      range=(-n 25)
+      limit=25
     fi
-    commits=(${(f)"$(git log --no-show-signature --format='%h:%s%d' --grep='^fixup! ' --invert-grep "${range[@]}" 2>/dev/null)"})
-    commits=("${(@)commits:#}")
+    # Fixups are left out, as gcfuh leaves them out: the subject follows the
+    # hash and its colon. The 25 recent commits are counted after that, so that
+    # Fixups do not crowd out older targets, and git log stops once there are
+    # enough.
+    local line
+    while IFS= read -r line; do
+      _is_fixup "${line#*:}" && continue
+      commits+=("$line")
+      (( limit && ${#commits} >= limit )) && break
+    done < <(git log --no-show-signature --format='%h:%s%d' "${range[@]}" 2>/dev/null)
 
     if [[ ${#commits[@]} -gt 0 ]]; then
       _describe -V -t commits 'commits' commits
@@ -31,7 +40,6 @@ function _commits_since_merge() {
       # An empty scope is deliberate (released history stays put), so name the
       # Rewrite boundary rather than offer nothing. -r shows the message even
       # when no format style is set, which is the case in this config.
-      boundary_name=$(_gcfuh_base -n)
       _message -r "no commits ${boundary_name:+after $boundary_name }to fix up"
       return 1
     fi

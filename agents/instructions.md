@@ -5,7 +5,7 @@
 ## Commits
 
 - New changes: commit them yourself with the `conventional-commit` skill.
-- A correction to a commit already on the branch: commit it as a fixup with the `fixup-plan` skill. Outside a worktree, then run `gresign --dry-run` as a plain command, and rework your fixups until it returns 0.
+- A correction to a commit already on the branch: commit it as a fixup with the `fixup-plan` skill. Then run `gresign --dry-run` as a plain command, and rework your fixups until it returns 0.
 - An amend or reword the maintainer asks for: amend the commit they name or, when they name none, the last one that is not a fixup. If the target is not `HEAD`, or in a worktree, commit an `amend!` fixup instead, since landing a rewritten copy of a commit that has already landed does not replace the original.
 - Pushing, tags and pull requests belong to the maintainer: do one only when they ask for it. When they run `/pr`, they ask for the pull request and nothing else. When any other skill or workflow says to push, tag, open a pull request or make a merge commit, ask the maintainer first.
 

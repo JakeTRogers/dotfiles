@@ -61,10 +61,14 @@ _sysup_summary() {  # the summary lines of the last run, from its heading on, wi
 }
 local sysup_out="$sandbox/sysup.out" every='apt-get sudo getRelease gh uv'
 local os_line="  ⏭️ os: left out, run 'sysup os' to upgrade the OS packages"  # os's summary line when no step is named
+local uv_cmd='uv tool upgrade --all --exclude-newer P10D'  # the uv step, which skips releases younger than 10 days
 
 # With no step named, every step but os: neither the package manager nor sudo runs
 expect "sysup runs every step but os, in order, when none is named" \
-  $'status 0\ngetRelease upgrade --all\ngh skill update --all\nuv tool upgrade --all' "$(_sysup_run "$every")"
+  "status 0
+getRelease upgrade --all
+gh skill update --all
+${uv_cmd}" "$(_sysup_run "$every")"
 expect "sysup's summary starts with a line that says how to run os" \
   "sysup summary:
 ${os_line}
@@ -80,7 +84,7 @@ ${sudo_}apt-get update
 ${sudo_}apt-get upgrade
 getRelease upgrade --all
 gh skill update --all
-uv tool upgrade --all" "$(_sysup_run "$every" os release skills uv)"
+${uv_cmd}" "$(_sysup_run "$every" os release skills uv)"
 expect "sysup ends with a summary line per step named, os included" \
   $'sysup summary:\n  ✅ os: done (0s)\n  ✅ release: done (0s)\n  ✅ skills: done (0s)\n  ✅ uv: done (0s)' "$(_sysup_summary)"
 expect "sysup names each command before it runs it" 1 \
@@ -88,7 +92,9 @@ expect "sysup names each command before it runs it" 1 \
 
 # The named steps only, in sysup's order whatever the order named
 expect "sysup runs the steps named, in its own order" \
-  $'status 0\ngetRelease upgrade --all\nuv tool upgrade --all' "$(_sysup_run "$every" uv release uv)"
+  "status 0
+getRelease upgrade --all
+${uv_cmd}" "$(_sysup_run "$every" uv release uv)"
 expect "sysup's summary has only the steps named" \
   $'sysup summary:\n  ✅ release: done (0s)\n  ✅ uv: done (0s)' "$(_sysup_summary)"
 
@@ -140,13 +146,19 @@ expect "sysup goes on after a step fails, and fails" \
   "status 1
 getRelease upgrade --all
 gh skill update --all
-uv tool upgrade --all" "$(SYSUP_FAIL='getRelease upgrade --all' _sysup_run "$every")"
+${uv_cmd}" "$(SYSUP_FAIL='getRelease upgrade --all' _sysup_run "$every")"
 expect "sysup's summary names the step that failed" \
   "sysup summary:
 ${os_line}
   🔴 release: getRelease upgrade --all failed with status 1 (0s)
   ✅ skills: done (0s)
   ✅ uv: done (0s)" "$(_sysup_summary)"
+expect "sysup uv fails when uv's upgrade does" \
+  "status 1
+${uv_cmd}" "$(SYSUP_FAIL="$uv_cmd" _sysup_run "$every" uv)"
+expect "sysup's summary names the whole command that failed" \
+  "sysup summary:
+  🔴 uv: ${uv_cmd} failed with status 1 (0s)" "$(_sysup_summary)"
 expect "sysup does not upgrade after a refresh that fails" \
   "status 1
 ${sudo_}apt-get update" "$(SYSUP_FAIL="${sudo_}apt-get update" _sysup_run "$every" os)"
@@ -161,7 +173,7 @@ expect "sysup says how long a step took" yes "$(_sysup_took skills '1[2-9]s')"
 expect "sysup does not add the time of one step to the next" yes "$(_sysup_took uv '[0-9]s')"
 SYSUP_SLOW="${sudo_}apt-get update" SYSUP_SECONDS=725 _sysup_run "$every" os >/dev/null
 expect "sysup gives a time of a minute or more in minutes and seconds" yes "$(_sysup_took os '12m <5-15>s')"
-SYSUP_SLOW='uv tool upgrade --all' SYSUP_FAIL='uv tool upgrade --all' SYSUP_SECONDS=12 _sysup_run "$every" >/dev/null
+SYSUP_SLOW="$uv_cmd" SYSUP_FAIL="$uv_cmd" SYSUP_SECONDS=12 _sysup_run "$every" >/dev/null
 expect "sysup says how long a step that failed took" yes "$(_sysup_took uv '1[2-9]s')"
 
 # In a terminal each summary line has its marker's colour. The checks above have
@@ -189,6 +201,8 @@ expect "sysup --dry-run runs nothing" 'status 0' "$(_sysup_run "$every" --dry-ru
 expect "sysup --dry-run prints each command" 3 "$(_sysup_said 'would run: ')"
 expect "sysup --dry-run names the command it would run" 1 \
   "$(_sysup_said '🔵 sysup: release would run: getRelease upgrade --all')"
+expect "sysup --dry-run names uv's command with its cooldown" 1 \
+  "$(_sysup_said "🔵 sysup: uv would run: ${uv_cmd}")"
 expect "sysup --dry-run says so in its summary" \
   "sysup summary:
 ${os_line}
@@ -209,5 +223,5 @@ expect "sysup --help runs nothing" 'status 0' "$(_sysup_run "$every" --help)"
 expect "sysup --help shows the usage" 1 "$(_sysup_said 'Usage: sysup [--dry-run] [<step>...]')"
 
 expect "sysup leaves no globals behind" '' \
-  "$(SYSUP_LOG="$sysup_log" SYSUP_FAIL='uv tool upgrade --all' \
+  "$(SYSUP_LOG="$sysup_log" SYSUP_FAIL="$uv_cmd" \
     _leak_diff "PATH=${(q)$(_sysup_bin ${=every})} sysup; PATH=${(q)$(_sysup_bin ${=every})} sysup --dry-run os")"

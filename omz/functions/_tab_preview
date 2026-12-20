@@ -2,9 +2,9 @@
 # _tab_preview - Preview the file, directory, process, systemd unit or variable that an entry of a completion list names
 #
 # fzf-tab's picker runs this, as the styles in fzf/fzf.zsh tell it to, in a
-# shell of its own that has no other omz function than _use_color. fzf draws the
-# output itself, so it is in color although stdout is no terminal, unless
-# NO_COLOR is set.
+# shell of its own that autoloads every omz function but reads no zshrc. fzf
+# draws the output itself, so it is in color although stdout is no terminal,
+# unless NO_COLOR is set.
 #
 # Arguments:
 #   $1  What the entries of the list name: path, pid, unit or var
@@ -32,11 +32,8 @@ case $1 in
       [[ $when == always ]] && color=(-C)
       tree "${color[@]}" -L 2 -- "$file" 2>/dev/null | head -200
     elif [[ -f $file ]]; then
-      # fzf-tab's tmux popup has the PATH of the tmux server, which can lack the
-      # directory that getRelease installs bat in
-      local bat=${commands[bat]:-$HOME/.local/bin/bat}
-      if [[ -x $bat ]]; then
-        "$bat" --color=$when --style=numbers --decorations=always --line-range=:200 -- "$file" 2>/dev/null
+      if (( $+commands[bat] )); then
+        bat --color=$when --style=numbers --decorations=always --line-range=:200 -- "$file" 2>/dev/null
       else
         head -200 -- "$file"
       fi

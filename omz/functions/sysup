@@ -3,7 +3,8 @@
 # Arguments:
 #   -n, --dry-run  Print the commands, run none
 #   -h, --help     Show help
-#   Steps (optional, all of them but os when none is named): os, release, skills, uv
+#   Steps (optional, all of them but os when none is named): os, release, skills, uv.
+#     uv skips releases younger than 10 days, as getRelease's default cooldown does
 # Outputs:
 #   Each command before it runs, and its own output. A step whose program is
 #   missing is left out with a line saying so. Ends with a summary line per
@@ -24,7 +25,7 @@ Bring this machine's software to its newest versions, one step each, and end wit
   os       Refresh the package lists, then upgrade the OS packages, with the first of apt-get, dnf, yum or zypper that the machine has, through sudo unless the shell is root. The package manager asks before it changes anything. Runs only when named, since an OS upgrade can call for a reboot.
   release  getRelease upgrade --all: the Tool upgrade of the Tools getRelease installs
   skills   gh skill update --all, when gh has the skill command
-  uv       uv tool upgrade --all
+  uv       uv tool upgrade --all --exclude-newer P10D, which skips releases younger than 10 days, for the uv tools and their dependencies alike: the same 10 days as getRelease's default cooldown
 
 A step whose program is missing is left out with a line saying so, which is not a failure. A step that fails does not stop the steps after it, and sysup then returns 1. When a refresh fails, the upgrade after it does not run.
 
@@ -123,7 +124,9 @@ for step in "${steps[@]}"; do
       ;;
     uv)
       if whence -p uv >/dev/null; then
-        cmds=('uv tool upgrade --all')
+        # P10D, not "10 days": sysup splits each command on spaces.
+        # 10 days is what getRelease's default cooldown waits too.
+        cmds=('uv tool upgrade --all --exclude-newer P10D')
       else
         left_out='uv is not installed'
       fi

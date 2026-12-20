@@ -25,11 +25,15 @@ EOF
   return 0
 fi
 
-local target=$1
+local target=$1 boundary boundary_name
 
-# Same Rewrite boundary gcfuh offers fixup targets from, so every fixup it made is squashed
+# Same Rewrite boundary gcfuh offers fixup targets from, so every fixup it made
+# is squashed. Rebase onto the Rewrite boundary commit, not the ref that names
+# it: on a feature branch that ref is the default branch, and once it has moved
+# on, a rebase onto it would replay the commits onto its new tip.
 if [[ -z $target ]]; then
-  target=$(_gcfuh_base -n) || return 1
+  _rewrite_boundary || return 1
+  target=$boundary
 fi
 
 # --autostash: gcfuh -a leaves the changes it could not place in the working

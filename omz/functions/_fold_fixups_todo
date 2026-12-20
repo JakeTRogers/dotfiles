@@ -1,0 +1,52 @@
+#######################################
+# _fold_fixups_todo - print the todo list of a fold without running it
+#
+# The probe behind _fold_fixups_plan, which asks git's own autosquash how it
+# pairs Fixups with their targets rather than matching subjects: an
+# interactive rebase whose sequence editor copies the todo list and fails,
+# which ends the rebase before it starts. --autostash lets it run on a dirty
+# tree and puts the changes back in the files, but unstaged, so the rebase
+# works on a copy of the index, and the index itself stays as it was.
+#
+# Usage:
+#   todo=$(_fold_fixups_todo "$base" [<rebase option>...]) || return 1
+#
+# Arguments:
+#   $1  The commit to rebase onto; empty means the whole history is in scope,
+#       root commit included
+#   $2... Options for git rebase that choose its commits, such as --fork-point,
+#       only with a non-empty $1: git refuses --fork-point with the --root
+#       that an empty one stands for
+# Returns:
+#   The todo list, oldest commit first, without its comments: a fixup or squash
+#   line for each Fixup that folds, straight after its target, and a pick line
+#   for every other commit. Returns 1 with a message and git's own errors when
+#   git refuses to start the rebase. Either way HEAD, the index, the working
+#   tree and the stash are left as they were. Call it only when no rebase is
+#   in progress.
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0} probe index
+
+index=${$(git rev-parse --git-path index):A} || return 1
+probe=$(mktemp -d) || return 1
+{
+  # A GIT_INDEX_FILE that a hook was given is the index that is copied
+  [[ ! -e $index ]] || cp -- "$index" "$probe/index" || return 1
+  local -x GIT_INDEX_FILE=$probe/index
+  GIT_SEQUENCE_EDITOR="cp -- \"\$1\" ${(qq)probe}/todo && false" \
+    git rebase --interactive --autosquash --autostash "${@:2}" ${1:-"--root"} >/dev/null 2>"$probe/err"
+  # The failed editor ends the rebase; make sure of it
+  if [[ -d $(git rev-parse --git-path rebase-merge) ]]; then
+    git rebase --abort >/dev/null 2>&1
+  fi
+  if [[ ! -r $probe/todo ]]; then
+    cat -- "$probe/err" >&2
+    pprint "🔴 $caller: could not list the fixups; git rebase --interactive refused to start (git says why above)" "$fgRed" >&2
+    return 1
+  fi
+  git stripspace --strip-comments < "$probe/todo"
+} always {
+  rm -rf -- "$probe"
+}

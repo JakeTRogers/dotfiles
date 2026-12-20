@@ -21,9 +21,21 @@ if command -v fzf &> /dev/null; then
     # fzf-tab, which runs Tab completion, does not read FZF_DEFAULT_OPTS, as
     # some options there would break it, so it gets the colors on their own. A
     # style for one command replaces the general one, so each repeats them.
-    # --no-sort keeps the Dependabot pull requests newest-first while
-    # filtering. omz/zshrc turns off the sort of the whole list.
-    zstyle ':fzf-tab:complete:ghdr:*' fzf-flags $colors --no-sort
+    #
+    # fzf-tab's context has no tag, only the completer, the command and the
+    # argument, so the omz completers put the kind of list where the argument
+    # goes: commits or pull-requests. Each kind has its styles here, and a
+    # command whose completer lists one needs none of its own.
+    #
+    # Those lists keep the newest-first order their completers give them.
+    # zsh's own menu keeps it already, but fzf-tab sorts a list unless the sort
+    # style says not to, and fzf ranks the matches while filtering unless
+    # --no-sort says not to, which each such list gets from the same style, in
+    # unsorted. fzf-tab reads the sort style in its own context, which none of
+    # zsh's own matches: there the completer comes after an empty field.
+    zstyle ':completion:complete:*:(commits|pull-requests)' sort false
+    local unsorted='zstyle -T ":completion:$_ftb_curcontext" sort || reply+=(--no-sort)'
+    zstyle -e ':fzf-tab:complete:*:pull-requests' fzf-flags "reply=(${(q)colors}); $unsorted"
 
     # fzf-tab tells the groups of a list apart, such as the files and the
     # options, by their descriptions, and < and > move between them
@@ -36,20 +48,24 @@ if command -v fzf &> /dev/null; then
     # command line in the code it runs: fzf would fill in the {2} of `git diff
     # stash@{2}`, or the {} of `find -exec`, there with the entry, and a
     # branch's or a file's name would run. Here {2}, the entry's text, is the
-    # only thing filled in, and fzf quotes it.
+    # only thing filled in, and fzf quotes it. The shell that fzf runs it in
+    # has none of this one's functions, so it autoloads every omz function, as
+    # the commands in omz/scripts do, and a preview can call any of them.
     local functions_dir="${(q)${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}}/functions"
-    local preview="--preview=autoload -Uz $functions_dir/_git_ref_preview $functions_dir/_use_color && _git_ref_preview {2}"
-    local tab_preview="--preview=autoload -Uz $functions_dir/_tab_preview $functions_dir/_use_color && _tab_preview"
+    local load="autoload -Uz -- $functions_dir/*(.N)"
+    local preview="--preview=$load && _git_ref_preview {2}"
+    local tab_preview="--preview=$load && _tab_preview"
     # A preview opens below the list, at 60% of the picker's height, which
     # suits a terminal taller than it is wide. In tmux, a picker with a preview
     # opens in fzf's own popup over the whole window, as the fzf-git pickers
     # do, with the input at the top. fzf-tab's popup opens by the cursor, and
     # upside down when that is above it, which put the input between the list
     # and the preview. Outside tmux, where --tmux does nothing, fzf-tab sizes
-    # the picker for its list alone, too small to hold a preview too, so give
-    # one with a preview at least 40 rows. CTRL-/ makes the preview larger,
-    # then hides it, then brings it back, as in the fzf-git pickers, and the
-    # footer says so, as the other pickers list their keys.
+    # the picker for its list alone, too small to hold a preview too, so a list
+    # whose flags have a --preview= gets at least 40 rows, by fzf-min-height
+    # below. CTRL-/ makes the preview larger, then hides it, then brings it
+    # back, as in the fzf-git pickers, and the footer says so, as the other
+    # pickers list their keys.
     local -a popup=(--tmux=100%,100% --style=full:line --border=rounded)
     local -a window=(--preview-window=down,60% '--bind=ctrl-/:change-preview-window(down,80%|hidden|)'
       '--footer=CTRL-/ (resize preview)' $popup)
@@ -65,7 +81,9 @@ if command -v fzf &> /dev/null; then
     local in_dir='local -a dirs=("${(@u)${(@)${(@)${(@M)_ftb_compcap:#*[[:cntrl:]]realdir[[:cntrl:]]*}#*[[:cntrl:]]realdir[[:cntrl:]]}%%[[:cntrl:]]*}/#/x}"); (( $#dirs == 1 ))'
     local path_preview="reply+=(${(q)tab_preview}\" path {s2} \${(q)\${dirs[1]#x}}\" ${(@q)window})"
     zstyle -e ':fzf-tab:*' fzf-flags "reply=(${(q)colors}); $in_dir && $path_preview"
-    zstyle -e ':fzf-tab:*' fzf-min-height "$in_dir && reply=(40)"
+    zstyle -e ':fzf-tab:*' fzf-min-height 'local -a flags
+      zstyle -a ":fzf-tab:$_ftb_curcontext" fzf-flags flags
+      (( ${flags[(I)--preview=*]} )) && reply=(40)'
 
     # A process shows its whole command line and an environment variable its
     # value, each in a few rows below the list, and a systemd unit its status,
@@ -79,19 +97,10 @@ if command -v fzf &> /dev/null; then
     zstyle ":fzf-tab:complete:$vars:*" fzf-flags $colors "$tab_preview var {2}" --preview-window=down,3,wrap
     zstyle ":fzf-tab:complete:$vars:*" fzf-command fzf
 
-    # --no-sort is for the lists of commits, as above
-    local order
-    for context order in \
-      '(gciaf|gcif|ghist|gshp|grias|gresign):*' --no-sort \
-      'git_tag_semver:argument-[12]' --no-sort \
-      'gcfuh:option-*' --no-sort \
-      'gwtland:*' ''; do
-      zstyle ":fzf-tab:complete:$context" fzf-flags $colors $order $preview $window
-    done
-    for context in '(gciaf|gcif|ghist|gshp|grias|gresign):*' 'git_tag_semver:argument-[12]' 'gcfuh:option-*' \
-      'gwtland:*' 'kill:*' 'systemctl-*:*' "$vars:*"; do
-      zstyle ":fzf-tab:complete:$context" fzf-min-height 40
-    done
+    # A list of commits previews them, and keeps its order as the sort style
+    # says, as above. gwtland's list of branches previews them too.
+    zstyle -e ':fzf-tab:complete:*:commits' fzf-flags "reply=(${(q)colors} ${(q)preview} ${(@q)window}); $unsorted"
+    zstyle ':fzf-tab:complete:gwtland:*' fzf-flags $colors $preview $window
     # git's own commands complete files and options too, so look at the list
     # each time: a list with a ref previews the refs, and one of files previews
     # them, as above, and keeps its size; options alone get no preview. fzf-tab
@@ -109,7 +118,6 @@ if command -v fzf &> /dev/null; then
     for context in 'git:argument-rest' 'git-*:*'; do
       zstyle -e ":fzf-tab:complete:$context" fzf-flags \
         "reply=(${(q)colors}); if $has_ref; then reply+=(${(q)preview} ${(@q)window}); elif $has_files; then $path_preview; fi"
-      zstyle -e ":fzf-tab:complete:$context" fzf-min-height "if $has_ref || { $has_files; }; then reply=(40); fi"
     done
 
     # In tmux, the picker that the --tmux among its flags asks for, fzf's own

@@ -1,3 +1,5 @@
+# covers: omz/completions/_ghdr
+#
 # ghdr, driven through a fake gh that logs each call to $ghdr_log: the pull
 # request it names, and for `pr comment` the body it would post. It answers
 # `pr view` with $GHDR_VIEW as ghdr's --jq prints it, "<author login> <STATE>",
@@ -75,3 +77,15 @@ expect "ghdr asks Dependabot to rebase its open pull request" \
   "$(_ghdr_run 'app/dependabot OPEN' 42)"
 expect "ghdr leaves no globals behind" '' \
   "$(PATH="$ghdr_bin:$PATH" GHDR_LOG="$ghdr_log" GHDR_VIEW='app/dependabot OPEN' _leak_diff 'ghdr https://github.com/o/r/pull/42')"
+
+# Its completion names its list as one of pull requests, whose kind takes the
+# place of the argument in the context, where fzf/fzf.zsh keeps their order
+expect "ghdr's completion names its list as one of pull requests" 'complete:ghdr:pull-requests 7:Bump x' \
+  "$(_isolated '
+    fpath=("${fdir:h}/completions" $fpath)
+    autoload -Uz _ghdr
+    gh() { print -r -- "7:Bump x" }
+    _arguments() { __ghdr_pull_requests }
+    _describe() { print -r -- "$curcontext ${(@P)argv[-1]}" }
+    curcontext=complete:ghdr:argument-1
+    _ghdr')"

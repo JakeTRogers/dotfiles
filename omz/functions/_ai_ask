@@ -1,0 +1,45 @@
+#######################################
+# _ai_ask - Ask an AI program, and print its answer
+#
+# wtf and the key of _ai_command_widget ask through this, so both ask the
+# program for its small model: the answer is worth waiting for only when it
+# comes in a few seconds. What it is sent, such as a pane's scrollback, is text
+# that others wrote, so it gets nothing to act on that text with: claude no
+# tool at all, and copilot no approval for one.
+#
+# Arguments:
+#   $1  The program, as _ai_program names it: claude or copilot
+#   $2  The prompt
+#   $3  The name for the 🔴 line of a caller that no function called, as a
+#       key's widget is (optional)
+# Outputs:
+#   The answer on stdout. On stderr what the program prints there, then
+#   "🔴 <function>: <program> failed with status <n>." when it fails, naming the
+#   first caller that is not a helper, or else the name given
+# Returns:
+#   The program's status
+#######################################
+
+emulate -L zsh
+local program=$1 prompt=$2
+local -a command_line
+case $program in
+  claude)
+    # No built-in tool and no MCP server, and no session left behind to resume
+    command_line=(claude -p "$prompt" --model haiku --tools '' --strict-mcp-config --no-session-persistence)
+    ;;
+  copilot)
+    # The Haiku model that ccm asks for. Without --allow-tool, as in copipe:
+    # copilot cannot ask here, so it denies a tool that no rule allows.
+    command_line=(copilot -p "$prompt" -s --no-ask-user --model claude-haiku-5.5)
+    ;;
+esac
+
+# The program gets no stdin to wait on
+command "${command_line[@]}" < /dev/null
+local -i ask_status=$?
+if (( ask_status )); then
+  local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-${3:-$0}}
+  pprint "🔴 $caller: $program failed with status $ask_status." "$fgRed" >&2
+fi
+return $ask_status

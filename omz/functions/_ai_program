@@ -1,0 +1,29 @@
+#######################################
+# _ai_program - Name the AI program to ask: claude or copilot
+#
+# claude when it is installed, otherwise copilot. No setting chooses between
+# them. An alias or a function of either name does not count as installed.
+#
+# Arguments:
+#   The name for the 🔴 line of a caller that no function called, as a key's
+#   widget is (optional)
+# Outputs:
+#   claude or copilot on stdout. With neither installed,
+#   "🔴 <function>: claude or copilot is required, but not found." on stderr,
+#   naming the first caller that is not a helper, or else the name given
+# Returns:
+#   0 with a name, 1 with neither installed
+#######################################
+
+emulate -L zsh
+local program
+for program in claude copilot; do
+  if whence -p -- "$program" >/dev/null; then
+    print -r -- "$program"
+    return 0
+  fi
+done
+# The function that asks: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-${1:-$0}}
+pprint "🔴 $caller: claude or copilot is required, but not found." "$fgRed" >&2
+return 1

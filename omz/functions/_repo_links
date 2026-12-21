@@ -1,0 +1,111 @@
+#######################################
+# _repo_links - list the repositories under ~/gitrepos with the link to each on its Git host
+#
+# The link is worked out from a remote's address alone, so nothing asks the
+# network: of origin or, when that gives none, of the first remote that does.
+# An address that ssh reads may name a host alias of ~/.ssh/config, so the Git
+# host is the one that ssh -G gives for it. A repository without such a remote
+# is left out, and its linked worktrees are no rows of their own.
+#
+# Arguments:
+#   --all  Also list the links of each repository's other remotes, for a
+#          caller that looks for a repository by its link: a fork that is
+#          cloned names the repository it was forked from in another remote
+# Outputs:
+#   "<directory>\t<link>" for each repository, as in
+#   "/home/me/gitrepos/dotfiles\thttps://github.com/me/dotfiles". The one that
+#   the current directory is in comes first, also from one of its linked
+#   worktrees, and the others follow in the order of their paths. With --all,
+#   a row for each further link of a repository follows those of every
+#   repository, so that the first row with a link is that of a repository whose
+#   origin names it, where there is one.
+# Returns:
+#   0 normally, 1 with a 🔴 line on stderr when fd is not installed
+#######################################
+
+emulate -L zsh
+setopt extended_glob
+
+local dir common current_common row_dir line url host repo link first
+local -a dirs remotes links rows others match mbegin mend
+local -A main_trees commons seen ssh_hostnames
+integer by_ssh
+# git exports these to hooks, and they override -C. Unexported locals hide them,
+# so a shell started from a hook still lists these repositories.
+local GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+dirs=("${(@f)$(_repo_dirs)}") || return 1
+dirs=("${(@o)dirs:#}")
+
+# A repository and its linked worktrees share one directory of git's, which
+# tells them apart from the others. Only a .git that is a file needs git to
+# name it: that of a linked worktree, or of a repository whose own is elsewhere.
+for dir in "${dirs[@]}"; do
+  if [[ -d $dir/.git ]]; then
+    common=$dir/.git
+    main_trees[${common:A}]=$dir
+  else
+    # A .git that git does not accept must not lead to the repository around it
+    common=$(GIT_CEILING_DIRECTORIES=${dir:A:h} git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || continue
+    [[ $common == /* ]] || common=$dir/$common
+  fi
+  commons[$dir]=${common:A}
+done
+current_common=$(git rev-parse --git-common-dir 2>/dev/null) && current_common=${current_common:A}
+
+for dir in "${dirs[@]}"; do
+  common=$commons[$dir]
+  [[ -n $common && -z $seen[$common] ]] || continue
+  seen[$common]=1
+  # The row is the main working tree's, where that is listed
+  row_dir=${main_trees[$common]:-$dir}
+  # "<name>\t<address> (fetch)" each
+  remotes=("${(@f)$(GIT_CEILING_DIRECTORIES=${row_dir:A:h} git -C "$row_dir" remote -v 2>/dev/null)}")
+  remotes=("${(@)remotes:#}")
+  links=()
+  for line in "${(@M)remotes:#origin$'\t'*}" "${remotes[@]}"; do
+    [[ $line == *' (fetch)' ]] || continue
+    url=${${line#*$'\t'}% \(fetch\)}
+    host= repo= by_ssh=0
+    if [[ $url == (#b)(#i)http(s|)://([^/]#@|)([a-z0-9][a-z0-9.-]#(:<->|))/(*) ]]; then
+      # The web server's own address, without the name and password in it
+      host=$match[3] repo=$match[5]
+    elif [[ $url == (#b)(#i)git://([a-z0-9][a-z0-9.-]#)(:<->|)/(*) ]]; then
+      host=$match[1] repo=$match[3]
+    elif [[ $url == (#b)(#i)(ssh|git+ssh|ssh+git)://([^/]#@|)([a-z0-9][a-z0-9._-]#)(:<->|)/(*) ]]; then
+      host=$match[3] repo=$match[5] by_ssh=1
+    elif [[ $url != *://* && $url == (#b)([^/:]#@|)([A-Za-z0-9][A-Za-z0-9._-]#):(*) ]]; then
+      # As in git@host:owner/repo. A path has a slash before its first colon,
+      # or no colon.
+      host=$match[2] repo=$match[3] by_ssh=1
+    fi
+    if (( by_ssh )); then
+      # One call for each host, as ssh takes longer than everything else here
+      (( $+ssh_hostnames[$host] )) ||
+        ssh_hostnames[$host]=$(ssh -G "$host" 2>/dev/null | awk '$1 == "hostname" { print $2; exit }')
+      host=${ssh_hostnames[$host]:-$host}
+      # GitHub's host for ssh on the https port, which serves no pages
+      [[ $host == ssh.github.com ]] && host=github.com
+    fi
+    repo=${${${${repo##/##}%%/##}%.git}%%/##}
+    if [[ -n $host && -n $repo ]]; then
+      links+=(https://$host/$repo)
+      [[ $1 == --all ]] || break
+    fi
+  done
+  (( ${#links} )) || continue
+  # origin was read twice, and two remotes may name one repository
+  links=("${(@u)links}")
+  if [[ $common == "$current_common" ]]; then
+    first="$row_dir"$'\t'"$links[1]"
+  else
+    rows+=("$row_dir"$'\t'"$links[1]")
+  fi
+  for link in "${(@)links[2,-1]}"; do
+    others+=("$row_dir"$'\t'"$link")
+  done
+done
+# A row whose linked worktree was listed before it is out of place
+rows=($first "${(@o)rows}" "${(@o)others}")
+(( ${#rows} )) && print -rl -- "${rows[@]}"
+return 0

@@ -1,0 +1,36 @@
+#######################################
+# ghif - Pick an open issue of the current repo with fzf and show it in the terminal
+# Arguments:
+#   -h, --help  Show help
+# Outputs:
+#   Interactive fzf selection of the open issues, then the one picked, as
+#   gh issue view --comments prints it
+# Returns:
+#   1 if nothing could be listed or nothing was picked, otherwise the status of
+#   gh issue view
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: ghif
+Pick an open issue of the current repo with fzf and show it in the terminal, with its comments, as gh issue view --comments does.
+
+The list has the newest first, each with its labels, and keeps that order while you filter. It holds the newest 100 at most, and says so when more are open. The preview shows the highlighted issue's body and comments.
+
+Outside a GitHub repository, and when gh is not logged in, it says so and lists nothing. CTRL-G I opens the same list to put the number on the command line instead.
+
+Keys:
+  ENTER   Show the issue
+  CTRL-/  Make the preview larger, hide it, or bring it back
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
+local number
+number=$(_gh_pick issue 'show') || return 1
+gh issue view --comments "$number"

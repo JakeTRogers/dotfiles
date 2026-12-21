@@ -1,0 +1,126 @@
+#######################################
+# ghrvf - Pick a pull request that waits for your review, in any repository, and get its link or check it out
+# Arguments:
+#   -h, --help  Show help
+# Outputs:
+#   Interactive fzf selection of the open pull requests that wait for the
+#   user's review on every Git host gh is logged in to, then the link to the
+#   one picked, which is also copied to the clipboard and, with CTRL-O, opened
+#   in the browser. With ALT-C, what gh pr checkout prints, in the repository
+#   under ~/gitrepos that the pull request is for, where the shell then is
+# Returns:
+#   0 with a link, the status of gh pr checkout with ALT-C, and 1 if nothing
+#   could be listed, nothing was picked or the repository is not cloned
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: ghrvf
+Pick a pull request that waits for your review with fzf, and get the link to it: the link is copied to the clipboard and printed. The list is the review queue: the open pull requests that ask you, or a team of yours, for a review, in any repository, cloned or not, on every Git host gh is logged in to.
+
+The list has the newest first and keeps that order while you filter. It holds the newest 100 of a Git host at most, and says so when more wait there. A pull request on a Git host other than github.com is listed with its Git host. The preview shows the highlighted pull request's description, its checks and its diff, through delta where that is installed.
+
+ALT-C checks the pull request out instead, where its repository is cloned under ~/gitrepos: it changes to that repository, as cdr does, and runs gh pr checkout there. A fork cloned there counts, when one of its remotes names the repository, but a repository whose origin does comes first. For a repository that is not cloned it says so and changes nothing. To find the repository, ghrvf needs fd, which Debian and Ubuntu name fdfind, and lists nothing without it.
+
+When gh is not logged in, or too old to name its Git hosts, it says so and lists nothing. A Git host that gives no answer is named, and the others are listed. Without a clipboard program or a browser, the link is still printed.
+
+Keys:
+  ENTER   Copy the link and print it
+  CTRL-O  Copy and print the link, and open it in the browser
+  ALT-C   Change to the repository under ~/gitrepos and check the pull request out
+  CTRL-/  Make the preview larger, hide it, or bring it back
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
+_require gh fzf || return 1
+# ALT-C needs fd, and a pick is too late to say so
+_repo_dirs --check || return 1
+
+local out host row name link dir REPLY
+local -a reply hosts rows repos lines
+integer limit=100 unanswered
+
+# The Git hosts that gh has an account for. gh tests each account that it
+# lists, so it is asked for the active one of each Git host alone, and not to
+# renew a token that is about to expire: gh can lose the token when it is
+# interrupted then.
+if ! _gh_ask auth status --active --no-refresh --json hosts --jq '.hosts[][].host'; then
+  # gh says no more of an option that it does not know yet
+  [[ $REPLY != 'unknown flag: '* ]] || REPLY="gh is too old to name its Git hosts, install a newer one ($REPLY)"
+  pprint "🔴 ghrvf: $REPLY" "$fgRed" >&2
+  return 1
+fi
+hosts=("${(@ou)reply}")
+
+# A row is "<created>\t<link>\t<name>\t<title>\t<detail>", so that the rows of
+# every Git host sort by their date. The name is the pull request as its link
+# names it, <owner>/<repo>#<number>, after its Git host when that is not
+# github.com. GitHub keeps a title on one line. Each Git host is asked for one
+# more than is listed of it, which tells that more wait there.
+for host in "${hosts[@]}"; do
+  if ! GH_HOST=$host _gh_ask search prs --review-requested=@me --state=open --sort=created --order=desc \
+      --limit $(( limit + 1 )) --json createdAt,url,title,author,isDraft \
+      --jq '.[] | "\(.createdAt)\t\(.url)\t\(.url | ltrimstr("https://") | ltrimstr("github.com/") | sub("/pull/"; "#"))\t\(.title | gsub("\t"; " "))\t\(.author.login)\(if .isDraft then " · draft" else "" end)"'; then
+    (( ++unanswered ))
+    pprint "⚠️ ghrvf: $host gave no answer: $REPLY" "$fgYellow" >&2
+    continue
+  fi
+  if (( ${#reply} > limit )); then
+    reply=("${(@)reply[1,limit]}")
+    pprint "⚠️ ghrvf: more than $limit pull requests wait on $host, only the newest $limit are listed" "$fgYellow" >&2
+  fi
+  rows+=("${reply[@]}")
+done
+if (( ! ${#rows} )); then
+  if (( unanswered == ${#hosts} )); then
+    pprint "🔴 ghrvf: no Git host gave an answer." "$fgRed" >&2
+  else
+    pprint "🔵 ghrvf: no pull request waits for your review." "$fgBlue" >&2
+  fi
+  return 1
+fi
+# The newest first, then without the date, as _gh_fzf reads a row
+rows=("${(@O)rows}")
+rows=("${(@)rows#*$'\t'}")
+
+# ALT-C ends fzf as the keys of _link_finish do: with the key, the prompt and
+# the row, which is "<link>\t<name>\t<what fzf showed>"
+_link_finish --fzf-options alt-c
+out=$(print -rl -- "${rows[@]}" |
+  _gh_fzf pr 'review> ' "$REPLY"$'\n''ALT-C (check out, where cloned)' "${reply[@]}") || return 1
+lines=("${(@f)out}")
+lines=("${(@)lines:#}")
+(( ${#lines} == 3 )) || return 1
+
+link=${${(@ps:\t:)lines[3]}[1]} name=${${(@ps:\t:)lines[3]}[2]}
+if [[ $lines[1] != alt-c ]]; then
+  _link_finish "$lines[1]" "$link"
+  return
+fi
+
+# The repository under ~/gitrepos with a remote that names the one that the
+# pull request is for: by its origin where there is one, and else by another
+# remote, as a fork cloned there names it. GitHub ignores case in the names of
+# an owner and a repository.
+repos=("${(@f)$(_repo_links --all)}")
+repos=("${(@)repos:#}")
+for row in "${repos[@]}"; do
+  [[ ${(L)row#*$'\t'} == ${(L)link%/pull/*} ]] || continue
+  dir=${row%%$'\t'*}
+  break
+done
+if [[ -z $dir ]]; then
+  pprint "🔴 ghrvf: ${name%\#*} is not cloned under ~/gitrepos." "$fgRed" >&2
+  return 1
+fi
+cd -- "$dir" || return 1
+pprint "🔵 ghrvf: checking out $name in ${dir/#$HOME/~}" "$fgBlue"
+# By its link, which names the Git host and the repository, whatever the
+# remotes here are
+gh pr checkout "$link"

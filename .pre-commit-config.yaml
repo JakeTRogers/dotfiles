@@ -186,6 +186,6 @@ repos:
           - pre-push
           - commit-msg
         language: pygrep
-        entry: 'setup complete|SETUP|bootstrap is|\bdev container|(?<!\.)\bdevcontainer\b(?!\.json)|the host''s|dotfiles repo path|Update with:'
+        entry: 'setup complete|SETUP|bootstrap is|\bdev container|(?<!\.)\bdevcontainer\b(?!\.json)|the host''s|\bgit host|dotfiles repo path|Update with:'
         types: [ text ]
         exclude: ^(CHANGELOG\.md|GLOSSARY\.md|\.pre-commit-config\.yaml|omz/completions/.*|omz/p10k\.zsh|(vim|neovim)/(?!configure(_test)?\.sh$).*)$

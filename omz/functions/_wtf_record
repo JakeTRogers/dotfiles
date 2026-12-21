@@ -1,0 +1,19 @@
+#######################################
+# _wtf_record - Keep the line that is about to run, for wtf to ask about
+#
+# zshrc makes this a preexec hook, so zsh calls it with every line typed at the
+# prompt, before the line runs. The history cannot tell wtf which line ran
+# last: it leaves out a line that starts with a space, and it holds the lines
+# of earlier shells, which returned no status in this one.
+#
+# Arguments:
+#   $1  The line as typed, which zsh gives even when the history leaves it out
+#   $3  The text that runs, taken when zsh has no typed line to give
+# Outputs:
+#   _wtf_typed, a global array: the line that is running, then the one that
+#   ran before it, which is empty for the first line of a shell
+#######################################
+
+emulate -L zsh
+typeset -ga _wtf_typed
+_wtf_typed=("${1:-$3}" "${_wtf_typed[1]-}")

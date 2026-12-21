@@ -1,0 +1,19 @@
+#######################################
+# _ghurl_link - print the link to the page of a repository that ghurl's prompt names
+#
+# ghurl's page keys change the prompt, and both ghurl and its preview, which
+# fzf runs in a shell of its own, read the page from it.
+#
+# Arguments:
+#   $1  The link to the repository
+#   $2  The prompt: "repo> " for the repository itself, or the page as GitHub
+#       names it in a link, such as "pulls> "
+# Outputs:
+#   The link, such as https://github.com/owner/repo/pulls
+#######################################
+
+emulate -L zsh
+
+local link=$1 page=${2%> }
+[[ -z $page || $page == repo ]] || link+=/$page
+print -r -- "$link"

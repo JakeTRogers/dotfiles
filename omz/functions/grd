@@ -1,0 +1,117 @@
+#######################################
+# grd - git range-diff between what was pushed and HEAD, to see what a rewrite changed in each commit before the force-push
+# Arguments:
+#   -h, --help  Show help
+#   old new     Compare these two refs instead (optional, both or neither)
+# Outputs:
+#   git range-diff's own output: one line per commit, = where only the
+#   signature changed, ! with the change where a rewrite, such as a Fold,
+#   altered the commit, and < or > for a commit only one side has. With no
+#   refs it compares the current branch's push target, where gpushstack pushes
+#   it and as gresign names it (_push_target), as of the last fetch, with HEAD,
+#   from the Rewrite boundary, so every commit of the branch is listed, also
+#   those the rewrite kept; with no Rewrite boundary, from where the two
+#   diverge. Two refs are compared from where they diverge (old...new).
+# Returns:
+#   0 when it has compared, or when the push target already has HEAD, so
+#   that nothing is left to compare; 1 with no push target to compare with
+#   (a detached HEAD, a branch with none, or one never pushed), for a ref
+#   that is not a commit, for any number of refs but two or none, and when
+#   git range-diff fails.
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: grd [<old> <new>]
+Show what a rewrite changed in each commit, before the force-push: git range-diff between what the current branch's push target has, as of the last fetch, and HEAD. Run it after gresign folds the Fixups, or after a rebase. gresign --dry-run says whether the files at the end of the branch stay the same; grd shows which commits changed, and how.
+
+The output is git range-diff's own: one line per commit, = where only the signature changed, and ! followed by the change where a rewrite, such as a Fold, altered the commit. A commit that only one side has is marked < (the push target's) or > (HEAD's), and so is a commit that the rewrite changed so much that git no longer pairs it with its old version.
+
+The push target is where gpushstack pushes the branch, and where gresign says to force-push it: its upstream, unless that is a local or trunk branch, or else the same-named branch on origin. Both sides are compared from the Rewrite boundary, the one gresign signs after, so every commit of the branch is listed, also those the rewrite kept as they were. With no Rewrite boundary, as on the default branch before its first tag, they are compared from where they diverge. grd does not fetch.
+
+It fails with no push target to compare with: on a detached HEAD, on a branch with none, and on a branch that was never pushed. When the push target already has HEAD, it says that there is nothing to compare.
+
+Arguments:
+  old new     Compare these two commits instead, as git range-diff old...new does: the commits of each since the two diverge, so that commits a rebase brought in under the branch are listed as new
+
+Options:
+  -h, --help  Show this help
+
+Examples:
+  See what gresign changed before the force-push
+    grd
+  See what a force-push changed since the version you reviewed
+    grd 'origin/feature@{1}' origin/feature
+EOF
+  return 0
+fi
+
+local arg ref branch target_name tracking_ref boundary boundary_name
+local -a push_target
+
+for arg in "$@"; do
+  case $arg in
+    # The guard above only sees $1, so catch --help in any other position too
+    -h|--help) grd --help; return 0 ;;
+    -*)
+      pprint "🔴 grd: unknown option: $arg" "$fgRed" >&2
+      pprint "Run 'grd --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+  esac
+done
+if (( $# != 0 && $# != 2 )); then
+  pprint "🔴 grd: give two refs or none, not $#" "$fgRed" >&2
+  pprint "Run 'grd --help' for usage." "$fgYellow" >&2
+  return 1
+fi
+if ! git rev-parse --git-dir &>/dev/null; then
+  pprint "🔴 grd: not a git repository" "$fgRed" >&2
+  return 1
+fi
+
+if (( $# == 2 )); then
+  for ref in "$@"; do
+    if ! git rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
+      pprint "🔴 grd: not a commit: $ref" "$fgRed" >&2
+      return 1
+    fi
+  done
+  git range-diff "$1...$2"
+  return
+fi
+
+if ! branch=$(git symbolic-ref --quiet --short HEAD); then
+  pprint "🔴 grd: HEAD is detached, so it has no push target; name the two refs to compare" "$fgRed" >&2
+  return 1
+fi
+# Split on the space, as gresign does: a branch name may hold shell syntax
+if ! push_target=(${(s: :)"$(_push_target "$branch")"}); then
+  pprint "🔴 grd: $branch has no push target: no upstream to use, and no remote named origin" "$fgRed" >&2
+  return 1
+fi
+# Named as gresign names it in its force-push warnings
+target_name=$push_target[1]/$push_target[2]
+tracking_ref=$push_target[3]
+if ! git rev-parse --verify --quiet "$tracking_ref" >/dev/null; then
+  pprint "🔴 grd: $branch was never pushed: there is no $target_name, as of the last fetch" "$fgRed" >&2
+  return 1
+fi
+if git merge-base --is-ancestor HEAD "$tracking_ref"; then
+  pprint "🔵 $target_name already has HEAD: nothing to compare" "$fgBlue"
+  return 0
+fi
+
+# From the Rewrite boundary rather than from where the two diverge: gresign
+# keeps the signed commits before the oldest one it must change, and those
+# would be left out. Its name, not its commit, so that a branch rebased onto a
+# newer default branch, on either side, does not list that branch's commits
+# as its own.
+_rewrite_boundary || return 1
+if [[ -n $boundary_name ]]; then
+  git range-diff "$boundary_name" "$tracking_ref" HEAD
+else
+  git range-diff "$tracking_ref...HEAD"
+fi

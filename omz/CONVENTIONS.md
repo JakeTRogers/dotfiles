@@ -27,7 +27,9 @@ remove a function, change its bullet too.
 A function that needs a program Minimal mode doesn't install checks for it first with
 `_require <command>... || return 1`. For the first command missing, `_require` prints
 `🔴 <function>: <command> is required, but not found.` and returns 1, so the function fails
-with that message rather than a bare command-not-found.
+with that message rather than a bare command-not-found. A helper that a key's widget calls
+gives `_require` the key's name first, as `_require --for "$key" <command>...`, for the line
+of a caller that no function called.
 
 ## Function Conventions
 
@@ -38,10 +40,14 @@ affect.
 - **Declare every variable `local`.** Autoloaded functions run in the caller's scope, so an
   undeclared name becomes a global that outlives the command. A test's `_leak_diff` snapshots
   the shell's namespace, runs a code path, and diffs; functions are never run without a test
-  that calls them.
+  that calls them. A value that has to outlive the function is declared with `typeset -g`:
+  `_wtf_record` keeps the lines typed in `_wtf_typed`, and `delta_toggle` exports
+  `DELTA_FEATURES`.
 - **Start with `emulate -L zsh`.** Otherwise options set in the interactive shell
   (`nullglob`, `extendedglob`, `shwordsplit`, `ksharrays`) change how the function behaves.
-  The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt.
+  The one-line passthroughs (`gdu`, `gdus`, `gciaf`, `gcif`) are exempt. Only `wtf` has a
+  line above it, `local -i last_status=$?`: it reads the status of the command that ran
+  before it, and `emulate` sets `$?`.
 - **Answer `-h` and `--help` before acting.** Every function whose name does not start with
   `_` checks for them before it does anything else, prints its help with the usage line
   first, and returns 0. One that ignored them ran anyway: `czbnt --help` deleted the tags on
@@ -136,14 +142,23 @@ the rest, and names no function. `_by_severity` holds their order and colours.
   failed. A helper names the function that called it, the first in `$funcstack` that is not
   a helper: `local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}`. A line indented under a
   list, such as `gitrebaseall`'s indented `🔴 Failed on <branch>`, needs no name.
+- **A widget's status line names its key and goes below the prompt**, as
+  `zle -M "🔴 CTRL-X CTRL-A: <text>"`: no function called the widget, and a line on stderr
+  would land in the line being edited. The widget holds the key's name, as
+  `_ai_command_widget` and `_gh_pick_widget` do, and gives it to each helper that can print
+  a status line. The helper names it when no function is above it in `$funcstack`, with
+  that argument in place of `$0` in the idiom above, and the widget shows what the helper
+  printed with `zle -M`.
 - **A declined prompt or a cancelled picker** is a ⏭️ line, such as `⏭️ Aborted.`, not a
   ⚠️ one: nothing is wrong. A function may also end without a line, as `cdr` does.
 - **An unknown option or argument** is a 🔴 line, such as `🔴 sysup: unknown step: pins`,
   followed by `pprint "Run '<function> --help' for usage." "$fgYellow" >&2`. The usage line
   belongs to the help: printed on its own, it does not say what was wrong.
 - **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
-  says, rather than with a 🔴 line of the function's own. `_repo_dirs`, which lists the
-  repositories for `cdr` and `repos` and takes either `fd` or `fdfind`, is the exception.
+  says, rather than with a 🔴 line of the function's own. The exceptions are the two helpers
+  that take either of two programs: `_repo_dirs`, which lists the repositories for `cdr`,
+  `ghurl`, `ghrvf` and `repos` with `fd` or `fdfind`, and `_ai_program`, which names
+  `claude` or `copilot` for `wtf` and the `CTRL-X CTRL-A` key.
 
 ## Completions
 

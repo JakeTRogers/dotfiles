@@ -1,0 +1,64 @@
+#######################################
+# _tmux_label_ssh - Keep the machine that ssh connects to in the tmux pane, for the window's name
+#
+# zshrc makes this a preexec and a precmd hook inside tmux. tmux.conf names a
+# window ssh:<machine> while its active pane runs ssh and the pane's @ssh_host
+# option holds a name. The name is the destination of an ssh command line,
+# without user@ and from its first dot on, so admin@db01.example.com is db01.
+# An IP address stays whole.
+#
+# As preexec, zsh calls it with the line about to run. A line that is not an
+# ssh command clears the name, and so does a call with no line, as precmd's
+# at the next prompt.
+#
+# Arguments:
+#   $3  The text that runs, with aliases expanded, which zsh gives preexec as
+#       its third argument
+# Outputs:
+#   _tmux_ssh_host, a global: the name stored in the pane, empty for none
+#######################################
+
+emulate -L zsh
+[[ -n ${TMUX_PANE-} ]] || return 0
+
+local host='' word
+local -a words
+words=("${(@Q)${(z)${3-}}}")
+# Assignments and precommand modifiers come before the command
+while [[ ${words[1]-} == (*=*|command|exec|noglob|nocorrect) ]]; do
+  shift words
+done
+if [[ ${words[1]-} == (ssh|*/ssh) ]]; then
+  shift words
+  while (( ${#words} )); do
+    word=${words[1]}
+    shift words
+    if [[ $word == (\;|\&|\&\&|\||\|\||\|\&) ]]; then
+      break
+    elif [[ $word == -- ]]; then
+      host=${words[1]-}
+      break
+    elif [[ $word == -?* ]]; then
+      # The first of these letters in a cluster of options takes a value: the
+      # rest of the word, or the next word when it ends the word
+      [[ $word == *[BbcDEeFIiJLlmOoPpRSWw]* && -z ${word#*[BbcDEeFIiJLlmOoPpRSWw]} ]] && shift words
+    else
+      host=$word
+      break
+    fi
+  done
+  if [[ $host == ssh://* ]]; then
+    host=${${host#ssh://}%:<->}
+  fi
+  host=${host##*@}
+  host=${${host#\[}%\]}
+  [[ $host == (<->.<->.<->.<->|*:*) ]] || host=${host%%.*}
+fi
+
+[[ $host != "${_tmux_ssh_host-}" ]] || return 0
+typeset -g _tmux_ssh_host=$host
+if [[ -n $host ]]; then
+  tmux set-option -p -t "$TMUX_PANE" @ssh_host "$host" 2>/dev/null
+else
+  tmux set-option -pu -t "$TMUX_PANE" @ssh_host 2>/dev/null
+fi

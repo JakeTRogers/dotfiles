@@ -1,0 +1,306 @@
+#######################################
+# _gship_step - one step of gship: read whether it runs, is skipped or stops the run, or run it
+#
+# What gship knows of a step is here, in the arms of that step: how its state
+# is read, and what runs. gship keeps no state file. It reads every step for
+# its plan, and each step again right before it runs it, so a second run skips
+# what the first one did. A step that follows one that is yet to run is read as
+# it will be then, where that can be told: a push follows a rewrite.
+#
+# Usage:
+#   _gship_step "$step" plan || return 1   # verdict and detail, for the plan
+#   _gship_step "$step" run || return 1    # the same, right before it runs
+#   _gship_step "$step" act || return 1    # run it, after a verdict of run
+#
+# Arguments:
+#   $1  The step: sign, bump, push, pr, checks, merge or tag
+#   $2  plan to read it for the plan, changing and waiting for nothing; run to
+#       read it right before it runs, when the checks and the merge wait for
+#       GitHub to catch up; or act to run it
+# Inputs:
+#   The caller's current (the branch), method (-m, -s or -r), target (the words
+#   of _push_target), commitizen (1 in a commitizen repo) and outcome: the
+#   verdict of each step as it was last read, or done once it ran. A step whose
+#   outcome is run is yet to run, which only the plan has of a step before
+#   this one.
+# Outputs:
+#   plan and run set verdict to run, skip or stop, or to open for a pull
+#   request, where nothing runs, and detail to what the step runs, why it is
+#   skipped or what the run stops for. Two things are kept for the steps that
+#   follow: pr (_gship_pr), and version_to_tag, the version that the merge
+#   will bring in, empty when it brings none. The caller declares them all.
+# Returns:
+#   0 with a verdict, or when the step ran; 1 when its state cannot be read or
+#   the step fails, with a failure line that names the caller
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local step=$1 mode=$2
+local out line range scope counts head why failed boundary boundary_name
+# Where the branch is pushed, and its commit there as this checkout knows it,
+# if it has one
+local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
+local -a parts tags push_flags
+integer unsigned=0 fixups=0 mergeable=0 ahead behind rc i
+[[ $mode == act ]] || verdict=run detail=''
+
+case $step-$mode in
+  sign-(plan|run))
+    # gresign --dry-run decides whether the run may start, also with nothing
+    # left to sign: what does not fold stops it, and so does a merge commit.
+    # The real run reports for itself.
+    if [[ $mode == plan ]] && ! out=$(gresign --dry-run 2>&1); then
+      print -r -- "$out" >&2
+      pprint "🔴 $caller: gresign --dry-run failed, so the branch cannot be signed as it is; nothing changed" "$fgRed" >&2
+      return 1
+    fi
+    _rewrite_boundary || return 1
+    range=${boundary:+$boundary..}HEAD
+    scope="after $boundary_name"
+    [[ -n $boundary_name ]] || scope="in the whole history"
+    # A good signature as gresign and the pre-push hook judge one: G, or U for
+    # a key of unknown trust
+    unsigned=$(git log --format='%G?' "$range" | grep -cv '^[GU]$')
+    while read -r line; do
+      _is_fixup "$line" && (( fixups++ ))
+    done < <(git log --no-show-signature --format=%s "$range")
+    (( unsigned )) && parts+=("$unsigned unsigned commit$( (( unsigned == 1 )) || print -n s)")
+    (( fixups )) && parts+=("$fixups fixup$( (( fixups == 1 )) || print -n s)")
+    if (( ${#parts} )); then
+      detail="gresign: ${(j: and :)parts} $scope"
+    else
+      verdict=skip detail="all signed"
+    fi
+    ;;
+  sign-act)
+    if ! gresign; then
+      pprint "🔴 $caller: gresign failed, so nothing was pushed or merged" "$fgRed" >&2
+      return 1
+    fi
+    ;;
+
+  bump-(plan|run))
+    version_to_tag=''
+    if (( ! commitizen )); then
+      verdict=skip detail="not a commitizen repo"
+      return 0
+    fi
+    # cz bump counts from the newest version tag, and czbnt leaves none on the
+    # bump commit, so after one bump it would find the same increment again
+    while read -r line; do
+      [[ ${line#* } == bump:* ]] || continue
+      verdict=skip detail="the branch already has a bump commit (${line%% *})"
+      break
+    done < <(git log --no-show-signature --format='%h %s' "$(git_find_branch_base)..HEAD")
+    if [[ $verdict == run ]]; then
+      _require cz || return 1
+      out=$(cz bump --dry-run --yes 2>&1)
+      rc=$?
+      case $rc in
+        0)
+          version_to_tag=${${(M)${(f)out}:#tag to create: *}[1]#tag to create: }
+          detail="czbnt: ${version_to_tag:-a new version}"
+          ;;
+        # No commits since the newest version tag, or none that call for a
+        # version, so the merge brings none in
+        3|21)
+          verdict=skip detail="cz bump finds no increment"
+          return 0
+          ;;
+        *)
+          print -r -- "$out" >&2
+          pprint "🔴 $caller: cz bump --dry-run failed with status $rc, so there is no telling whether to bump; nothing changed" "$fgRed" >&2
+          return 1
+          ;;
+      esac
+    fi
+    # cz may not name the tag, and a bump commit made before is not asked for it
+    version_to_tag=${version_to_tag:-the version the merge brings in}
+    ;;
+  bump-act)
+    # The plan was confirmed, so cz asks nothing either
+    if ! czbnt --yes; then
+      pprint "🔴 $caller: czbnt failed, so nothing was pushed or merged" "$fgRed" >&2
+      return 1
+    fi
+    ;;
+
+  push-(plan|run))
+    if [[ $outcome[sign] == run || $outcome[bump] == run ]]; then
+      detail="to $to, once the steps above have changed HEAD"
+    elif [[ -z $tip ]]; then
+      detail="to $to, a new branch"
+    elif git merge-base --is-ancestor HEAD "$tip"; then
+      verdict=skip detail="$to has HEAD"
+    else
+      counts=$(git rev-list --left-right --count "HEAD...$tip")
+      ahead=${counts%%[[:space:]]*}
+      behind=${counts##*[[:space:]]}
+      detail="to $to, $ahead ahead"
+      (( behind )) && detail+=" and $behind behind, with --force-with-lease"
+    fi
+    ;;
+  push-act)
+    # As gpushstack pushes a rewritten branch. --force-if-includes refuses
+    # every push to a branch of another name.
+    push_flags=(--force-with-lease --force-if-includes)
+    [[ $current == "$target[2]" ]] || push_flags[2]=--no-force-if-includes
+    if ! git push "${push_flags[@]}" "$target[1]" "refs/heads/${current}:refs/heads/$target[2]"; then
+      pprint "🔴 $caller: the push to $to failed, so nothing was merged" "$fgRed" >&2
+      return 1
+    fi
+    ;;
+
+  # Nothing runs for an open pull request: the steps after it need one
+  pr-(plan|run))
+    _gship_pr || return 1
+    case $pr[state] in
+      OPEN) verdict=open detail="#$pr[number] $pr[url]" ;;
+      '')   verdict=stop detail="no pull request for $current: create one with /pr, then run gship again" ;;
+      *)    verdict=stop detail="no open pull request for $current (#$pr[number] is ${pr[state]:l}): create one with /pr, then run gship again" ;;
+    esac
+    ;;
+
+  checks-(plan|run))
+    case $outcome[push] in
+      run)
+        detail="the checks of the pushed commit, if any appear within a minute"
+        return 0
+        ;;
+      done)
+        # GitHub reports no checks for a short time after a push, and the old
+        # head's until it has the new one. No sign of them after a minute means
+        # the pull request has none.
+        head=$(git rev-parse HEAD)
+        for (( i = 0; i <= 12; i++ )); do
+          (( i )) && sleep 5
+          _gship_pr || return 1
+          [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )) && break
+          (( i )) || pprint "🔄 Checks: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
+        done
+        if [[ $pr[head] != "$head" ]]; then
+          verdict=stop detail="GitHub does not show ${head[1,7]}, which was pushed, as the head of #$pr[number] yet: run gship again"
+          return 0
+        fi
+        if (( ! ${pr[checks]:-0} )); then
+          verdict=skip detail="no checks appeared within a minute of the push"
+          return 0
+        fi
+        ;;
+      # The plan has the pull request as the step above read it
+      *) [[ $mode == plan ]] || _gship_pr || return 1 ;;
+    esac
+    if (( ${pr[checks]:-0} )); then
+      detail="gh pr checks --watch: $pr[checks] check$( (( pr[checks] == 1 )) || print -n s)"
+    else
+      verdict=skip detail="no checks"
+    fi
+    ;;
+  checks-act)
+    gh pr checks --watch --fail-fast
+    rc=$?
+    if (( rc )); then
+      # The first that failed, as "name<tab>link"
+      failed=$(gh pr checks --json name,link,bucket \
+        --jq '.[] | select(.bucket == "fail" or .bucket == "cancel") | "\(.name)\t\(.link)"' 2>/dev/null)
+      failed=${${(f)failed}[1]}
+      if [[ -n $failed ]]; then
+        pprint "🔴 $caller: the check ${failed%%$'\t'*} failed, so #$pr[number] was not merged: ${failed#*$'\t'}" "$fgRed" >&2
+      else
+        pprint "🔴 $caller: gh pr checks failed with status $rc, so #$pr[number] was not merged" "$fgRed" >&2
+      fi
+      return 1
+    fi
+    ;;
+
+  merge-(plan|run))
+    if [[ $mode == run ]]; then
+      # GitHub takes a moment to work out whether a pull request can merge,
+      # after a push and after its checks
+      for (( i = 0; i <= 6; i++ )); do
+        (( i )) && sleep 5
+        _gship_pr || return 1
+        [[ $pr[merge] == UNKNOWN ]] || break
+      done
+    fi
+    detail="gh pr merge -d $method"
+    case $pr[merge] in
+      CLEAN|HAS_HOOKS|UNSTABLE) mergeable=1 ;;
+    esac
+    # What no push and no check changes
+    if (( ! mergeable )); then
+      if [[ $pr[draft] == true ]]; then
+        why="is a draft: mark it ready for review, then run gship again"
+      elif [[ $pr[review] == CHANGES_REQUESTED ]]; then
+        why="waits for the changes a review requested: run gship again once it is approved"
+      elif [[ $pr[review] == REVIEW_REQUIRED ]]; then
+        why="waits for a review: run gship again once it is approved"
+      fi
+    fi
+    if [[ -n $why ]]; then
+      verdict=stop detail="#$pr[number] $why"
+    elif [[ $outcome[push] == run ]] ||
+         { (( ! mergeable )) && [[ $outcome[checks] == run || ( $mode == plan && $pr[merge] == UNKNOWN ) ]] }; then
+      # A push to come changes GitHub's answer, and so can the checks. The plan
+      # does not wait for an answer either.
+      detail+=", if GitHub then says it can merge"
+    elif (( ! mergeable )); then
+      case $pr[merge] in
+        DIRTY)   why="conflicts with $pr[base]: resolve that, then run gship again" ;;
+        BEHIND)  why="waits for $current to be brought up to date with $pr[base]: do that, then run gship again" ;;
+        BLOCKED) why="waits for something that the rules of $pr[base] require, such as a check: see $pr[url], then run gship again" ;;
+        UNKNOWN) why="has no answer from GitHub yet on whether it can merge: run gship again" ;;
+        *)       why="cannot merge, and GitHub gives ${pr[merge]:-no reason} for it: see $pr[url]" ;;
+      esac
+      verdict=stop detail="#$pr[number] $why"
+    fi
+    ;;
+  merge-act)
+    # Only the commit that this checkout knows as the branch's, whose checks
+    # were waited for. gh pulls the default branch before it deletes the
+    # branches, and the post-merge hook's reminder to run czt has no place in
+    # a run that tags for itself.
+    if ! CZT_REMINDER_FILE=/dev/null gh pr merge -d "$method" --match-head-commit "${tip:-$(git rev-parse HEAD)}"; then
+      pprint "🔴 $caller: gh pr merge failed, so #$pr[number] may not be merged: see $pr[url]" "$fgRed" >&2
+      return 1
+    fi
+    ;;
+
+  tag-(plan|run))
+    if (( ! commitizen )); then
+      verdict=skip detail="not a commitizen repo"
+      return 0
+    fi
+    # What git_tag_semver would tag: it asks origin, so a rehearsal of it is
+    # the one answer that its real run cannot differ from, and what it refuses
+    # stops the run before it starts. Its failure lines are on stderr.
+    if ! out=$(git_tag_semver --dry-run); then
+      if [[ $outcome[merge] == done ]]; then
+        pprint "🔴 $caller: git_tag_semver --dry-run failed, so #$pr[number] is merged, but its version may not be tagged: run czt" "$fgRed" >&2
+      else
+        pprint "🔴 $caller: git_tag_semver --dry-run failed, so the version could not be tagged after the merge; nothing changed" "$fgRed" >&2
+      fi
+      return 1
+    fi
+    # A row for each tag, as "  <tag>  <commit>  <subject>  (<what happens>)"
+    for line in ${(f)out}; do
+      [[ $line == '  '[^\ ]*' ('*')' && $line != *' (already tagged)' ]] && tags+=("${${line#  }%% *}")
+    done
+    # The version that the merge is yet to bring in is not on origin
+    [[ $outcome[merge] == run && -n $version_to_tag ]] && tags+=("$version_to_tag")
+    if (( ${#tags} )); then
+      detail="czt: ${(j:, :)tags}"
+    else
+      verdict=skip detail="no version without a tag"
+    fi
+    ;;
+  tag-act)
+    # --yes: the plan was confirmed, and this is a step of it
+    if ! git_tag_semver --yes; then
+      pprint "🔴 $caller: #$pr[number] is merged, but its version is not tagged: run czt" "$fgRed" >&2
+      return 1
+    fi
+    ;;
+esac
+return 0

@@ -119,6 +119,71 @@ if [ "$mode" = full ]; then
         { echo "prefix + $key does not run ~/.local/bin/tmux-fingers"; exit 1; }
     done
   fi
+  # tmux.conf recolors the Dracula plugin in Tokyo Night's night palette, which
+  # fzf, delta and bat use: folke/tokyonight.nvim's colors/storm.lua with the
+  # backgrounds of its colors/night.lua. Each of the plugin's twelve palette
+  # names is one of these colors, and so is every color the plugin draws the
+  # bar, the windows, messages and pane borders in. The bar keeps its segments,
+  # the window flags and its place at the top.
+  if ! excluded tmux; then
+    tokyo_night='#1a1b26 #16161e #0c0e14 #292e42 #414868 #c0caf5 #a9b1d6 #3b4261 #545c7e #565f89 #737aa2 #3d59a1
+      #7aa2f7 #7dcfff #2ac3de #0db9d7 #89ddff #b4f9f8 #394b70 #bb9af7 #ff007c #9d7cd8 #ff9e64 #e0af68 #9ece6a
+      #73daca #41a6b5 #1abc9c #f7768e #db4b4b'
+    # not_tokyo_night COLOR... prints each COLOR that is not one of those
+    not_tokyo_night() {
+      for color in "$@"; do
+        case " $tokyo_night " in *[[:space:]]"$color"[[:space:]]*) ;; *) printf ' %s' "$color" ;; esac
+      done
+    }
+    tmux -L smoke_verify new-session -d
+    dracula_colors="$(tmux -L smoke_verify show-options -gqv @dracula-colors)"
+    status_right="$(tmux -L smoke_verify show-options -gv status-right)"
+    window_format="$(tmux -L smoke_verify show-options -gv window-status-format)"
+    current_window_format="$(tmux -L smoke_verify show-options -gv window-status-current-format)"
+    theme_styles="$(for option in status-style status-left message-style pane-border-style pane-active-border-style; do
+      tmux -L smoke_verify show-options -gv "$option"
+    done; printf '%s\n' "$status_right" "$window_format" "$current_window_format")"
+    status_position="$(tmux -L smoke_verify show-options -gv status-position)"
+    tmux -L smoke_verify kill-server
+    # The plugin evaluates @dracula-colors as shell code, as this does
+    for name in white gray dark_gray light_purple dark_purple cyan green orange red purple pink yellow; do
+      value="$(unset "$name"; eval "$dracula_colors" && eval "printf '%s' \"\${$name-}\"")" || value=''
+      [ -n "$value" ] && [ -z "$(not_tokyo_night "$value")" ] ||
+        { echo "@dracula-colors sets $name to '$value', not a Tokyo Night color: $dracula_colors"; exit 1; }
+    done
+    drawn="$(printf '%s\n' "$theme_styles" | grep -oE '#[0-9A-Fa-f]{6}' | tr 'A-F' 'a-f' | sort -u)"
+    [ -n "$drawn" ] || { echo "the tmux theme draws in no color: $theme_styles"; exit 1; }
+    # shellcheck disable=SC2086  # one color per word
+    others="$(not_tokyo_night $drawn)"
+    [ -z "$others" ] || { echo "the tmux theme draws in colors that are not Tokyo Night's:$others"; exit 1; }
+    case "$status_right" in
+      *'/git.sh)'*'/cpu_info.sh)'*'%R '*) ;;
+      *) echo "the tmux bar does not show git, CPU usage and the 24-hour time, in that order: $status_right"; exit 1 ;;
+    esac
+    for format in "$window_format" "$current_window_format"; do
+      case "$format" in *'#{window_flags}'*) ;; *) echo "a tmux window format does not show the window flags: $format"; exit 1 ;; esac
+    done
+    [ "$status_position" = top ] || { echo "the tmux bar is not at the top: $status_position"; exit 1; }
+  fi
+  # tmux.conf names each window after its active pane. At the first prompt of
+  # a zsh in $HOME, zshrc's hook labels the pane ~, and a program other than a
+  # shell follows the label as :<program>.
+  if ! excluded tmux zsh omz; then
+    tmux -L smoke_verify new-session -d -s labels -c "$HOME"
+    tmux -L smoke_verify new-window -d -t labels:9 'sleep 60'
+    tmux -L smoke_verify set-option -p -t labels:9 @dir_label smoke
+    shell_name='' program_name='' tries=0
+    while [ "$tries" -lt 30 ] && { [ "$shell_name" != '~' ] || [ "$program_name" != smoke:sleep ]; }; do
+      sleep 0.5
+      tries=$((tries + 1))
+      shell_name="$(tmux -L smoke_verify display-message -p -t labels:1 '#{E:automatic-rename-format}')"
+      program_name="$(tmux -L smoke_verify display-message -p -t labels:9 '#{E:automatic-rename-format}')"
+    done
+    tmux -L smoke_verify kill-server
+    [ "$shell_name" = '~' ] || { echo "the tmux window of a zsh in ~ is named '$shell_name', not ~"; exit 1; }
+    [ "$program_name" = smoke:sleep ] ||
+      { echo "a tmux window that runs sleep, labelled smoke, is named '$program_name', not smoke:sleep"; exit 1; }
+  fi
 else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
   excluded zsh omz || zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"

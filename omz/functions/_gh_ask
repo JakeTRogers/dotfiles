@@ -1,0 +1,43 @@
+#######################################
+# _gh_ask - Ask gh for a list, and for why when it gives none
+#
+# The pickers of GitHub's ask gh through this. What gh prints to stderr says
+# why it failed, and each picker puts that in a status line of its own.
+#
+# Arguments:
+#   The arguments for gh
+# Outputs:
+#   Nothing is printed. reply is set to the lines that gh printed, without the
+#   empty ones, and after a failure REPLY to why, on one line: that gh is not
+#   logged in, what gh said first, or the status it failed with. The caller
+#   declares reply and REPLY.
+# Returns:
+#   The status of gh, and 4, which is gh's for no account, when auth status
+#   names no Git host
+#######################################
+
+emulate -L zsh
+
+local out errors
+integer rc
+
+reply=() REPLY=
+# What gh prints to stderr goes to a file that zsh removes
+() {
+  out=$(gh "${@:2}" 2>$1)
+  rc=$?
+  errors=$(<$1)
+} =(:) "$@"
+if (( ! rc )); then
+  reply=("${(@f)out}")
+  reply=("${(@)reply:#}")
+fi
+
+# gh returns 4 when it has no account to ask GitHub with, but auth status
+# returns 0 then, and names no Git host
+if (( rc == 4 )) || [[ $rc -eq 0 && $1 == auth && ${#reply} -eq 0 ]]; then
+  REPLY='gh is not logged in, run gh auth login'
+  return 4
+fi
+(( rc )) && REPLY=${${${errors%%$'\n'*}#gh: }:-gh failed with status $rc}
+return rc

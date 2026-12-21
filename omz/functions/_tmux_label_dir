@@ -1,0 +1,34 @@
+#######################################
+# _tmux_label_dir - Keep the label of the shell's directory in its tmux pane, for the window's name
+#
+# zshrc makes this a precmd hook inside tmux. tmux.conf names a window after
+# its active pane with automatic-rename-format, which reads this label from the
+# pane's @dir_label option. The label is the repository's name, repo/worktree
+# in a linked worktree, ~ for $HOME, or else the directory's own name.
+#
+# It asks git and tmux only at the first prompt in a directory. It runs at the
+# prompt rather than from chpwd, which zsh also runs in a subshell: a line such
+# as ( cd build && make ) would label the pane with a directory the shell never
+# stayed in.
+#
+# Outputs:
+#   _tmux_label_pwd, a global: the directory the pane was last labelled for
+#######################################
+
+emulate -L zsh
+[[ -n ${TMUX_PANE-} && $PWD != "${_tmux_label_pwd-}" ]] || return 0
+typeset -g _tmux_label_pwd=$PWD
+
+local label=${PWD:t}
+local -a git_dirs
+git_dirs=("${(@f)$(git rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir 2>/dev/null)}")
+git_dirs=("${(@)git_dirs:#}")
+if (( ${#git_dirs} == 3 )); then
+  label=${git_dirs[1]:t}
+  # A linked worktree's git directory is <common>/worktrees/<id>, where the
+  # main working tree's is the common one, <main>/.git
+  [[ ${git_dirs[2]} == "${git_dirs[3]}" ]] || label="${git_dirs[3]:h:t}/$label"
+elif [[ $PWD == "$HOME" ]]; then
+  label='~'
+fi
+tmux set-option -p -t "$TMUX_PANE" @dir_label "$label" 2>/dev/null

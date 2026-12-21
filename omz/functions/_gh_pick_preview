@@ -1,0 +1,39 @@
+#######################################
+# _gh_pick_preview - Preview a pull request or an issue in a picker of GitHub's
+#
+# fzf runs this for the highlighted row of ghprf, ghif, ghrvf and the CTRL-G P
+# and CTRL-G I keys, in a shell of its own that autoloads every omz function
+# but reads no zshrc. fzf draws the output itself, so gh prints as it does in a
+# terminal although stdout is none, at the width of the preview.
+#
+# Arguments:
+#   $1  What to show: pr or issue
+#   $2  Its number in the current repo, or the link to it, which names its
+#       repository and Git host
+# Outputs:
+#   For a pull request, its description, its checks and its diff, through delta
+#   where it is installed and color is on. For an issue, its body and comments.
+#######################################
+
+emulate -L zsh
+
+local kind=$1 target=$2 columns=${FZF_PREVIEW_COLUMNS:-80}
+# No pager: nobody is there to leave it
+local -x GH_PAGER=cat GH_FORCE_TTY=$columns
+
+if [[ $kind == issue ]]; then
+  gh issue view --comments "$target"
+  return 0
+fi
+
+gh pr view "$target"
+print
+# gh says so itself where no check ran
+gh pr checks "$target" 2>&1
+print
+if _use_color --color && (( $+commands[delta] )); then
+  gh pr diff --color=never "$target" | delta --paging=never --width="$columns"
+else
+  gh pr diff "$target"
+fi
+return 0

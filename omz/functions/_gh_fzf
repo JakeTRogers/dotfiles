@@ -1,0 +1,53 @@
+#######################################
+# _gh_fzf - Show pull requests or issues in fzf, each with the preview of _gh_pick_preview
+#
+# The list of _gh_pick and of ghrvf, in the frame of the other pickers. It
+# keeps the order of its rows while filtering, so a caller gives it the newest
+# first.
+#
+# Arguments:
+#   $1     What the rows are, for the preview: pr or issue
+#   $2     The prompt
+#   $3     What the footer says of the caller's keys. CTRL-/, which is bound
+#          here, follows it.
+#   $4...  More options for fzf, such as those of _link_finish (optional)
+#   stdin  A row for each pull request or issue, as
+#          "<id>\t<name>\t<title>\t<detail>": what names it to gh, its number
+#          or its link, which fzf hides, then the name to show for it, its
+#          title and what follows the title in grey, which may be empty
+# Outputs:
+#   What fzf prints: for an Enter that the options do not bind, the row picked,
+#   as "<id>\t<name>\t<what fzf showed>"
+# Returns:
+#   The status of fzf
+#######################################
+
+emulate -L zsh
+
+local kind=$1 prompt=$2 footer=$3 row name preview cyan grey reset functions_dir=${${(%):-%x}:A:h}
+local -a rows shown fields
+integer width
+shift 3
+
+rows=("${(@f)$(</dev/stdin)}")
+rows=("${(@)rows:#}")
+
+# The names are a column, in which a number, such as #79, is right aligned
+_use_color --color && cyan=$fgCyan grey=$fgGrey reset=$txReset
+for row in "${rows[@]}"; do
+  name=${${(@ps:\t:)row}[2]}
+  (( ${#name} <= width )) || width=${#name}
+done
+for row in "${rows[@]}"; do
+  fields=("${(@ps:\t:)row}")
+  [[ $fields[2] == \#<-> ]] && name=${(l:width:)fields[2]} || name=${(r:width:)fields[2]}
+  shown+=("$fields[1]"$'\t'"$fields[2]"$'\t'"$cyan$name$reset  $fields[3]${fields[4]:+  $grey$fields[4]$reset}")
+done
+
+# fzf runs the preview in a shell of its own, which has none of these
+# functions. It fills in the number or the link, quoted.
+preview="zsh -fc 'fpath=(\"\$1\" \$fpath); autoload -Uz \"\$1\"/*(:t); _gh_pick_preview \"\$2\" \"\$3\"' zsh ${(qq)functions_dir} $kind {1}"
+
+print -rl -- "${shown[@]}" | fzf --ansi --no-multi --no-sort --delimiter=$'\t' --with-nth=3 --prompt="$prompt" \
+  --footer="$footer ╱ CTRL-/ (resize preview)" --preview-window='down,60%' --preview="$preview" \
+  --bind='ctrl-/:change-preview-window(down,80%|hidden|)' "$@"

@@ -215,3 +215,18 @@ expect "zshrc finds bat's cache under ~/.cache when XDG_CACHE_HOME is relative" 
   "$(_zshrc_bat .cache/bat newer repo XDG_CACHE_HOME=xdg)"
 expect "zshrc finds bat's cache at BAT_CACHE_PATH first" $'shell done\nbat cache --build' \
   "$(_zshrc_bat own newer repo XDG_CACHE_HOME="$bat_home/xdg" BAT_CACHE_PATH="$bat_home/own")"
+
+# Inside tmux, zshrc has each prompt label the pane with its directory, and
+# each line that runs label it with the machine an ssh command connects to,
+# which the next prompt clears. Outside tmux, or where tmux is missing, it adds
+# neither hook.
+local tmux_bin="$scratch/tmux-bin"
+mkdir -p "$tmux_bin"
+print -r -- '#!/bin/sh' > "$tmux_bin/tmux"
+chmod +x "$tmux_bin/tmux"
+local tmux_hooks='print -r -- ${(M)precmd_functions:#_tmux*} / ${(M)preexec_functions:#_tmux*}'
+expect "zshrc labels the tmux pane from a prompt hook and an ssh hook inside tmux" \
+  '_tmux_label_dir _tmux_label_ssh / _tmux_label_ssh' \
+  "$(_zshrc_signing "$tmux_hooks" PATH="$tmux_bin" TMUX_PANE=%1)"
+expect "zshrc adds no tmux hook outside tmux" '/' "$(_zshrc_signing "$tmux_hooks" PATH="$tmux_bin")"
+expect "zshrc adds no tmux hook where tmux is missing" '/' "$(_zshrc_signing "$tmux_hooks" TMUX_PANE=%1)"

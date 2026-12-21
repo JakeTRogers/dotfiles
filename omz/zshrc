@@ -264,5 +264,41 @@ for keymap in emacs viins vicmd; do
 done
 unset keymap
 
+# CTRL-G P and CTRL-G I pick an open pull request or issue of the current repo
+# and put its number on the command line, as the fzf-git chords put a branch
+# there. Like those, each is bound with and without the second CTRL, in the
+# same keymaps, and fzf-git binds neither letter. CTRL-G CTRL-I is CTRL-G Tab
+# to a terminal.
+zle -N gh-pr-widget _gh_pick_widget
+zle -N gh-issue-widget _gh_pick_widget
+for keymap in emacs vicmd viins; do
+  bindkey -M "$keymap" '^gp' gh-pr-widget
+  bindkey -M "$keymap" '^g^p' gh-pr-widget
+  bindkey -M "$keymap" '^gi' gh-issue-widget
+  bindkey -M "$keymap" '^g^i' gh-issue-widget
+done
+unset keymap
+
+# CTRL-X CTRL-A sends the words on the command line to an AI program, and puts
+# the shell command it answers in their place. Nothing runs until Enter. The
+# key was unbound in the emacs keymap, and no terminal, tmux or VS Code setting
+# takes it.
+zle -N ai-command-widget _ai_command_widget
+bindkey -M emacs '^x^a' ai-command-widget
+
+# wtf asks about the line that ran before it, which zsh hands to this hook as
+# it was typed, before the line runs
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _wtf_record
+
+# tmux names each window after its active pane, from what these hooks store in
+# the pane's options: the repository of the directory at each prompt, and the
+# machine that a line running ssh connects to, until the next prompt
+if [[ -n ${TMUX_PANE-} ]] && (( $+commands[tmux] )); then
+  add-zsh-hook precmd _tmux_label_dir
+  add-zsh-hook preexec _tmux_label_ssh
+  add-zsh-hook precmd _tmux_label_ssh
+fi
+
 # To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
 [ ! -f ~/.p10k.zsh ] || source ~/.p10k.zsh

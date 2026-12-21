@@ -40,8 +40,9 @@ local functions_dir="$zc/functions"
 # ---------------------------------------------------------------------------
 # 1. Curated key bindings.
 #
-# Sourced from omz/zshrc (^space), `fzf --zsh` (^t/^r/alt-c), and the chord
-# loop plus picker --header/--bind strings in fzf-git.sh, pinned in fzf/pins.
+# Sourced from omz/zshrc (^space, ^g?, ^gp, ^gi, ^x^a), `fzf --zsh`
+# (^t/^r/alt-c), and the chord loop plus picker --header/--bind strings in
+# fzf-git.sh, pinned in fzf/pins.
 # ---------------------------------------------------------------------------
 local -a curated
 curated=(
@@ -51,6 +52,9 @@ curated=(
   $'keys\tkey\tALT-C\tfzf cd into a subdirectory\ttxt:Fuzzy-find a directory below the current one and cd into it.\\nfd lists them, leaving out what .gitignore names.\\n\\nPreview pane shows the directory tree.'
   $'keys\tkey\t< >\tPrevious / next group of a Tab completion list\ttxt:fzf-tab names the groups of a list above it, such as the\\nprocesses and the process groups of kill. < shows the previous\\ngroup and > the next.\\n\\nSet in fzf/fzf.zsh.'
   $'keys\tkey\tCTRL-G ?\tThis cheatsheet\ttxt:Opens the searchable cheatsheet picker.\\n\\nReplaces the stock fzf-git binding list, which showed only the\\nCTRL-G chords in a cramped zle message area.'
+  $'keys\tkey\tCTRL-G P\tPick an open pull request of the repo, inserts its number\ttxt:Lists the open pull requests of the current repo, the newest\\nfirst, and inserts the number of the one picked at the cursor, so\\nit completes any command that takes one: ghm, ghdr, gh co.\\n\\nThe preview shows the description, the checks and the diff.\\n\\n  CTRL-/  resize the preview\\n\\nOutside a GitHub repository, or when gh is not logged in, a\\nmessage below the prompt says so and the line stays as typed.\\nSee also ghprf, which checks the pick out, and ghrvf, which lists\\nthe pull requests that wait for your review in any repository.\\n\\nAlso bound with the second CTRL: CTRL-G CTRL-P\\nBound in omz/zshrc to functions/_gh_pick_widget.'
+  $'keys\tkey\tCTRL-G I\tPick an open issue of the repo, inserts its number\ttxt:Lists the open issues of the current repo with their labels,\\nthe newest first, and inserts the number of the one picked at the\\ncursor, so it completes any command that takes one.\\n\\nThe preview shows the body and the comments.\\n\\n  CTRL-/  resize the preview\\n\\nOutside a GitHub repository, or when gh is not logged in, a\\nmessage below the prompt says so and the line stays as typed.\\nSee also ghif, which shows the pick in the terminal.\\n\\nAlso bound with the second CTRL: CTRL-G CTRL-I, which is CTRL-G TAB\\nBound in omz/zshrc to functions/_gh_pick_widget.'
+  $'keys\tkey\tCTRL-X CTRL-A\tTurn the words on the command line into a shell command\ttxt:Sends what is typed on the command line to an AI program, with a\\nrequest for one shell command, and puts the answer on the line in\\nplace of the words. Nothing runs until Enter, so read the command\\nfirst. Undo, CTRL-_, brings the words back.\\n\\n⚠ The words leave the machine. They go to claude when that is\\ninstalled, otherwise to copilot, each asked for its small model.\\n\\nWhen the program fails or answers nothing, the line stays as typed\\nand a message below it says why.\\n\\nBound in omz/zshrc to functions/_ai_command_widget.'
 
   $'fzf-git\tkey\tCTRL-G CTRL-F\tFiles - git status\ttxt:Pick from files git reports as changed or untracked.\\n\\n  CTRL-O  open in browser      ALT-E   open in editor\\n  CTRL-/  cycle preview        TAB     multi-select\\n\\nAlso bound without the second CTRL: CTRL-G f'
   $'fzf-git\tkey\tCTRL-G CTRL-B\tBranches\ttxt:Pick from local branches.\\n\\n  CTRL-O     open in browser    ALT-A  show all branches\\n  ALT-ENTER  accept without the remote prefix\\n  CTRL-/     cycle preview     TAB    multi-select\\n\\nAlso bound without the second CTRL: CTRL-G b'
@@ -128,7 +132,7 @@ for f in "$functions_dir"/*(.N); do
     fp|fp[a-z]*)                     cat=podman ;;
     decode_*)                        cat=crypto ;;
     install_*)                       cat=install ;;
-    copipe|ccm)                      cat=ai ;;
+    copipe|ccm|wtf)                  cat=ai ;;
     cdr|ff|rgd|rgf)                  cat=files ;;
     delta_toggle)                    cat=git ;;
     g*|czbnt|repos|update_git_mirrors_in_subdirs) cat=git ;;

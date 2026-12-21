@@ -51,6 +51,7 @@ curated=(
   $'keys\tkey\tALT-C\tfzf cd into a subdirectory\ttxt:Fuzzy-find a directory below the current one and cd into it.\\nfd lists them, leaving out what .gitignore names.\\n\\nPreview pane shows the directory tree.'
   $'keys\tkey\t< >\tPrevious / next group of a Tab completion list\ttxt:fzf-tab names the groups of a list above it, such as the\\nprocesses and the process groups of kill. < shows the previous\\ngroup and > the next.\\n\\nSet in fzf/fzf.zsh.'
   $'keys\tkey\tCTRL-G ?\tThis cheatsheet\ttxt:Opens the searchable cheatsheet picker.\\n\\nReplaces the stock fzf-git binding list, which showed only the\\nCTRL-G chords in a cramped zle message area.'
+  $'keys\tkey\tCTRL-X CTRL-A\tTurn the words on the command line into a shell command\ttxt:Sends what is typed on the command line to an AI program, with a\\nrequest for one shell command, and puts the answer on the line in\\nplace of the words. Nothing runs until Enter, so read the command\\nfirst. Undo, CTRL-_, brings the words back.\\n\\n⚠ The words leave the machine. They go to claude when that is\\ninstalled, otherwise to copilot, each asked for its small model.\\n\\nWhen the program fails or answers nothing, the line stays as typed\\nand a message below it says why.\\n\\nBound in omz/zshrc to functions/_ai_command_widget.'
 
   $'fzf-git\tkey\tCTRL-G CTRL-F\tFiles - git status\ttxt:Pick from files git reports as changed or untracked.\\n\\n  CTRL-O  open in browser      ALT-E   open in editor\\n  CTRL-/  cycle preview        TAB     multi-select\\n\\nAlso bound without the second CTRL: CTRL-G f'
   $'fzf-git\tkey\tCTRL-G CTRL-B\tBranches\ttxt:Pick from local branches.\\n\\n  CTRL-O     open in browser    ALT-A  show all branches\\n  ALT-ENTER  accept without the remote prefix\\n  CTRL-/     cycle preview     TAB    multi-select\\n\\nAlso bound without the second CTRL: CTRL-G b'
@@ -128,7 +129,7 @@ for f in "$functions_dir"/*(.N); do
     fp|fp[a-z]*)                     cat=podman ;;
     decode_*)                        cat=crypto ;;
     install_*)                       cat=install ;;
-    copipe|ccm)                      cat=ai ;;
+    copipe|ccm|wtf)                  cat=ai ;;
     cdr|ff|rgd|rgf)                  cat=files ;;
     delta_toggle)                    cat=git ;;
     g*|czbnt|repos|update_git_mirrors_in_subdirs) cat=git ;;

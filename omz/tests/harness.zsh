@@ -151,6 +151,74 @@ exec find "$2" -name "$1" -type "$types" \( -type d -printf "%p/\n" -o -print \)
   chmod +x "$1"
 }
 
+# --- AI programs -------------------------------------------------------------
+# No check asks the real claude or copilot. A check that reaches either runs
+# with a PATH of directories it made, which hold a stand-in for each program
+# it wants installed and no other claude or copilot.
+
+# _ai_stub <path>...: put a stand-in claude or copilot at each path. It writes
+# its name and its arguments, one per line, to $AI_LOG, then prints $AI_ANSWER
+# and returns $AI_RC.
+_ai_stub() {
+  local stub
+  for stub in "$@"; do
+    print -r -- '#!/bin/sh
+printf "%s\n" "${0##*/}" "$@" > "$AI_LOG"
+[ -z "${AI_ANSWER-}" ] || printf "%s\n" "$AI_ANSWER"
+exit "${AI_RC:-0}"' > "$stub"
+    chmod +x "$stub"
+  done
+}
+_ai_asked() {  # _ai_asked <log>: the program that was asked, and the model it was asked for
+  print -r -- "$(head -n 1 -- "$1" 2>/dev/null) $(grep -x -A 1 -e --model -- "$1" 2>/dev/null | tail -n 1)"
+}
+# The model that ccm asks copilot for, which wtf and CTRL-X CTRL-A ask it for
+# too. It is read from what ccm runs, not from its source: ccm, in a repo with
+# a change, asks a stand-in copilot.
+_ccm_model() {
+  local dir="$sandbox/ccm-model" tool
+  mkdir -p "$dir/bin"
+  for tool in zsh ls git env; do
+    ln -s "${commands[$tool]}" "$dir/bin/"
+  done
+  _ai_stub "$dir/bin/copilot"
+  _root_repo "$dir/repo" 1
+  print change > "$dir/repo/change"
+  AI_LOG="$dir/log" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$dir/bin" \
+    TESTCWD="$dir/repo" _isolated 'ccm' >/dev/null 2>&1
+  grep -x -A 1 -e --model -- "$dir/log" 2>/dev/null | tail -n 1
+}
+
+# --- An interactive zsh on the real zshrc ------------------------------------
+
+# _prompt_home <dir> [line]...: make <dir> its home. ~/.zshrc is the real
+# zshrc, and oh-my-zsh is a stub that puts the functions on fpath, as the real
+# one does, writes the names of the shell's parameters to $PROMPT_READY when the
+# line editor is ready for keys, and runs the lines given.
+_prompt_home() {
+  mkdir -p "$1/.oh-my-zsh"
+  ln -s "$repo/omz/zshrc" "$1/.zshrc"
+  print -rl -- 'fpath=("$ZSH_CUSTOM/functions" $fpath)' \
+    'zle-line-init() { print -rl -- ${(ok)parameters} > "$PROMPT_READY" }' \
+    'zle -N zle-line-init' "${@:2}" > "$1/.oh-my-zsh/oh-my-zsh.sh"
+}
+# _prompt_zsh <home> <PATH> [NAME=value]...: start it in that home, with that
+# PATH, those variables and none that the tests run with. It reads its keys
+# from stdin and prints what it draws.
+_prompt_zsh() {
+  ( cd -- "$scratch" &&
+    env -i HOME="$1" USER=test TERM=xterm-256color PATH="$2" ZSH_CUSTOM="$repo/omz" "${@:3}" \
+      "${commands[timeout]}" 60 "${commands[script]}" -qec "${commands[zsh]} -d -i" /dev/null ) 2>&1
+}
+_wait_for() {  # _wait_for <file>: wait until it is there, 10 seconds at most
+  local i
+  for i in {1..200}; do
+    [[ -e $1 ]] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
 # The globals a snippet leaves behind, one per line. Autoloaded functions run
 # in the caller's scope, so a name they forget to declare local outlives them.
 # Ignored: names the shell itself updates on any command, funcstack and

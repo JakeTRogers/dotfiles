@@ -51,7 +51,7 @@ label=(
   podman   'Podman — fp helpers'
   files    'Files'
   crypto   'Certificates & tokens'
-  ai       'Copilot'
+  ai       'AI programs'
   install  'Install'
   date     'Dates'
   general  'General'

@@ -1,0 +1,11 @@
+#compdef grd
+
+# Completion for "grd" - git range-diff between what was pushed and HEAD, or
+# between the two refs given: a commit from the history of HEAD, or a branch or
+# tag, remote-tracking branches included, once the start of a name is typed.
+function _grd() {
+  _arguments -s -S \
+    '(- *)'{-h,--help}'[show help]' \
+    '1:old:_git_history' \
+    '2:new:_git_history'
+}

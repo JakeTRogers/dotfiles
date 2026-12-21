@@ -1,12 +1,13 @@
 # covers: omz/completions/_git_history omz/completions/_gshp omz/completions/_grias omz/completions/_gresign
-# covers: omz/completions/_gcfuh omz/completions/_git_tag_semver
+# covers: omz/completions/_gcfuh omz/completions/_git_tag_semver omz/completions/_grd
 #
 # _git_history completes an argument that names a commit from the history of
-# HEAD. gshp completes every argument with it, and grias, gresign, gcfuh --base
-# and git_tag_semver the one that names a commit. _describe and _wanted are
-# stubbed so that the candidates it would offer are printed: a commit as its
-# hash, a colon and its description, a branch or tag as its name. The fixture
-# is main with C1, which the branch feature is on, and "fix: C2", tagged v1.
+# HEAD. gshp completes every argument with it, grd both of its refs, and grias,
+# gresign, gcfuh --base and git_tag_semver the one that names a commit.
+# _describe and _wanted are stubbed so that the candidates it would offer are
+# printed: a commit as its hash, a colon and its description, a branch or tag as
+# its name. The fixture is main with C1, which the branch feature is on, and
+# "fix: C2", tagged v1.
 _fixture_git init -q -b main "$sandbox/g"
 _fixture_identity "$sandbox/g"
 _fixture_git -C "$sandbox/g" commit -q --allow-empty -m C1
@@ -53,7 +54,7 @@ _history_argument() {  # _history_argument <completion> <start of the spec>: wha
 }
 local history_spec
 for history_spec in '_grias|1:' '_gresign|1:' '_gcfuh|(-b --base)-b[' '_gcfuh|(-b --base)--base=[' \
-  '_git_tag_semver|1:' '_git_tag_semver|2:'; do
+  '_git_tag_semver|1:' '_git_tag_semver|2:' '_grd|1:' '_grd|2:'; do
   expect "the commit argument completes from the history: ${history_spec%%|*} ${history_spec#*|}" \
     "$history_c2:fix: C2 (HEAD -> main, tag: v1)" \
     "$(_history_argument "${history_spec%%|*}" "${history_spec#*|}" | head -1)"

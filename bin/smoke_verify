@@ -165,6 +165,25 @@ if [ "$mode" = full ]; then
     done
     [ "$status_position" = top ] || { echo "the tmux bar is not at the top: $status_position"; exit 1; }
   fi
+  # tmux.conf names each window after its active pane. At the first prompt of
+  # a zsh in $HOME, zshrc's hook labels the pane ~, and a program other than a
+  # shell follows the label as :<program>.
+  if ! excluded tmux zsh omz; then
+    tmux -L smoke_verify new-session -d -s labels -c "$HOME"
+    tmux -L smoke_verify new-window -d -t labels:9 'sleep 60'
+    tmux -L smoke_verify set-option -p -t labels:9 @dir_label smoke
+    shell_name='' program_name='' tries=0
+    while [ "$tries" -lt 30 ] && { [ "$shell_name" != '~' ] || [ "$program_name" != smoke:sleep ]; }; do
+      sleep 0.5
+      tries=$((tries + 1))
+      shell_name="$(tmux -L smoke_verify display-message -p -t labels:1 '#{E:automatic-rename-format}')"
+      program_name="$(tmux -L smoke_verify display-message -p -t labels:9 '#{E:automatic-rename-format}')"
+    done
+    tmux -L smoke_verify kill-server
+    [ "$shell_name" = '~' ] || { echo "the tmux window of a zsh in ~ is named '$shell_name', not ~"; exit 1; }
+    [ "$program_name" = smoke:sleep ] ||
+      { echo "a tmux window that runs sleep, labelled smoke, is named '$program_name', not smoke:sleep"; exit 1; }
+  fi
 else
   if command -v tmux; then echo "Minimal mode installed tmux"; exit 1; fi
   excluded zsh omz || zsh_stderr="$(TERM=xterm-256color zsh -ic exit 2>&1 > /dev/null)"

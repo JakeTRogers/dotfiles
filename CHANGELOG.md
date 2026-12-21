@@ -1,3 +1,15 @@
+## v8.2.0 (2026-12-21)
+
+### Feature
+
+- **tmux**: name each window after its active pane's repository
+- **tmux**: recolor the Dracula status bar in Tokyo Night
+- **omz**: add grd, the range-diff of a rewrite since the push
+- **omz**: add ghprf, ghif and ghrvf, fzf pickers for GitHub
+- **omz**: add wtf and CTRL-X CTRL-A, which ask an AI program
+- **omz**: add gship, one command from a branch to its version tag
+- **omz**: add ghurl, the link to a repository on its Git host
+
 ## v8.1.0 (2026-12-20)
 
 ### Feature

@@ -143,7 +143,7 @@ the rest, and names no function. `_by_severity` holds their order and colours.
   belongs to the help: printed on its own, it does not say what was wrong.
 - **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
   says, rather than with a 🔴 line of the function's own. `_repo_dirs`, which lists the
-  repositories for `cdr` and `repos` and takes either `fd` or `fdfind`, is the exception.
+  repositories for `cdr`, `ghurl` and `repos` and takes either `fd` or `fdfind`, is the exception.
 
 ## Completions
 

@@ -1,0 +1,60 @@
+#######################################
+# _link_finish - let a link finish a picker: Enter copies and prints it, CTRL-O also opens it
+#
+# It has two modes, which a picker calls in turn: with --fzf-options before it
+# runs fzf, for the options that bind the two keys, and with the key and the
+# link after it, to do what that key stands for. fzf prints the row, not the
+# link, so the picker works out the link of the row picked in between.
+#
+# Usage:
+#   _link_finish --fzf-options
+#   out=$(<rows> | fzf "${reply[@]}" --footer="<other keys> ╱ $REPLY" ...) || return 1
+#   lines=("${(@f)out}")  # the key, the prompt when it was pressed, and the row
+#   _link_finish "${lines[1]}" "<the link of ${lines[3]}>"
+#
+# Arguments:
+#   --fzf-options  Build the options for fzf: set reply to those that bind
+#                  Enter and CTRL-O, and REPLY to what a footer says of the
+#                  two. Either key ends fzf, which then prints three lines: the
+#                  key, as "enter" or "ctrl-o", the prompt, for a picker whose
+#                  other keys change it, and the row as it was read. The caller
+#                  declares reply and REPLY. Nothing is printed.
+#   $1 $2          Otherwise, copy and open: the key that fzf printed, then the
+#                  link
+# Outputs:
+#   With a key, the link on stdout, also where nothing copies or opens it. A ⏭️
+#   line on stderr says so, in the name of the first caller that is not a
+#   helper.
+# Returns:
+#   0
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == --fzf-options ]]; then
+  local key
+  reply=()
+  # fzf fills in {} with the row, quoted, and runs this in a shell of its own
+  for key in enter ctrl-o; do
+    reply+=(--bind "${key}:become:printf '%s\\n' $key \"\$FZF_PROMPT\" {}")
+  done
+  REPLY='ENTER (copy link) ╱ CTRL-O (copy and open)'
+  return 0
+fi
+
+local key=$1 link=$2
+# The function that gives the link: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+
+# Oh My Zsh defines clipcopy and open_command. clipcopy fails where it finds no
+# clipboard program and cannot ask the terminal to copy.
+if ! whence clipcopy > /dev/null || ! print -rn -- "$link" | clipcopy 2>/dev/null; then
+  pprint "⏭️ $caller: not copied, no clipboard program was found" "$fgYellow" >&2
+fi
+print -r -- "$link"
+[[ $key == ctrl-o ]] || return 0
+# What open_command prints is not the link
+if ! whence open_command > /dev/null || ! open_command "$link" >&2; then
+  pprint "⏭️ $caller: not opened, no browser could be started" "$fgYellow" >&2
+fi
+return 0

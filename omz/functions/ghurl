@@ -1,0 +1,84 @@
+#######################################
+# ghurl - Pick a git repository and get the link to it on GitHub, copied and printed
+# Arguments:
+#   -h, --help  Show help
+# Outputs:
+#   Interactive fzf selection of the git repositories in ~/gitrepos that have a
+#   remote, then the link to the one picked, which is also copied to the
+#   clipboard and, with CTRL-O, opened in the browser
+# Returns:
+#   0 on success, 1 if no selection made or no repository has a link
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: ghurl
+Pick a git repository under ~/gitrepos with fzf and get the link to it on its host, such as GitHub: the link is copied to the clipboard and printed. It needs fd, which Debian and Ubuntu name fdfind.
+
+The list holds every repository with a remote that names a host, with its linked worktrees in the same row, and starts with the one you are in. The link comes from the address of the origin remote, or of the first remote that names a host, so nothing asks the network: git@host:owner/repo.git and https://host/owner/repo both give https://host/owner/repo, and an SSH host alias gives the host that ssh -G names for it.
+
+The prompt names the page that the link is for, and the preview shows the link, then what cdr's shows. The pages are GitHub's, which another host may not have. Without a clipboard program or a browser, the link is still printed.
+
+Keys:
+  ENTER   Copy the link and print it
+  CTRL-O  Copy and print the link, and open it in the browser
+  ALT-P   Switch to the pull requests page, or back to the repository
+  ALT-I   Switch to the issues page, or back to the repository
+  ALT-A   Switch to the Actions page, or back to the repository
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
+_repo_dirs --check || return 1
+_require fzf || return 1
+
+local row out link key page preview cyan reset REPLY functions_dir=${${(%):-%x}:A:h}
+local -a reply rows paths shown binds footer lines
+integer width i
+
+rows=("${(@f)$(_repo_links)}")
+rows=("${(@)rows:#}")
+if (( ! ${#rows} )); then
+  pprint "🔴 ghurl: no repository under ~/gitrepos has a remote that names a host." "$fgRed" >&2
+  return 1
+fi
+
+# A row is the directory and the link, which fzf hides, then what it shows: the
+# path under ~/gitrepos and the repository as the link names it, in two columns
+_use_color --color && cyan=$fgCyan reset=$txReset
+for row in "${rows[@]}"; do
+  paths+=("${${row%%$'\t'*}#$HOME/gitrepos/}")
+  (( ${#paths[-1]} <= width )) || width=${#paths[-1]}
+done
+for (( i = 1; i <= ${#rows}; i++ )); do
+  link=${rows[i]#*$'\t'}
+  shown+=("$rows[i]"$'\t'"${(r:width:)paths[i]}  $cyan${link#https://*/}$reset")
+done
+
+# A page key changes the prompt to its page, or back from it, and the finishing
+# keys print the prompt. fzf runs this in a shell of its own, with the prompt in
+# FZF_PROMPT, and does what it prints.
+for key page in alt-p pulls alt-i issues alt-a actions; do
+  binds+=(--bind "${key}:transform:[ \"\$FZF_PROMPT\" = '$page> ' ] && page=repo || page=$page; echo \"change-prompt(\$page> )+refresh-preview\"")
+  footer+=("${(U)key} ($page)")
+done
+
+# fzf runs the preview in a shell of its own too, which has none of these
+# functions. It fills in the directory and the link, quoted.
+preview="zsh -fc 'fpath=(\"\$1\" \$fpath); autoload -Uz \"\$1\"/*(:t); _ghurl_link \"\$3\" \"\$FZF_PROMPT\"; _repo_preview \"\$2\"' zsh ${(qq)functions_dir} {1} {2}"
+
+_link_finish --fzf-options
+out=$(print -rl -- "${shown[@]}" | fzf --ansi --no-multi --delimiter=$'\t' --with-nth=3 --prompt='repo> ' \
+  --footer="${(j: ╱ :)footer}"$'\n'"$REPLY" --preview-window='down,60%' --preview="$preview" \
+  "${binds[@]}" "${reply[@]}") || return 1
+lines=("${(@f)out}")
+lines=("${(@)lines:#}")
+(( ${#lines} == 3 )) || return 1
+
+link=${${(ps:\t:)lines[3]}[2]}
+_link_finish "${lines[1]}" "$(_ghurl_link "$link" "${lines[2]}")"

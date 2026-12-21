@@ -94,6 +94,10 @@ _Avoid_: global config, gitconfig
 A machine's own Git user name, email and signing key, kept outside this repo.
 _Avoid_: user config, personal config
 
+**Git host**:
+The site a repository is on, which its remotes name: `github.com`, a GitHub Enterprise Cloud `*.ghe.com` tenant, or another such as `gitlab.com`.
+_Avoid_: host (on its own, which is a **Dev container**'s **Host**), server, instance, domain
+
 **Branch base**:
 The commit where a feature branch left the default branch.
 _Avoid_: merge base, base commit

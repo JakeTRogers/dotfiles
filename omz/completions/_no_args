@@ -1,4 +1,4 @@
-#compdef cdr ff gaf gcof gswt gundo
+#compdef cdr ff gaf gcof ghurl gswt gundo
 
 # Completion for the functions that take no arguments at all.
 #

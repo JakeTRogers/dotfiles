@@ -264,6 +264,21 @@ for keymap in emacs viins vicmd; do
 done
 unset keymap
 
+# CTRL-G P and CTRL-G I pick an open pull request or issue of the current repo
+# and put its number on the command line, as the fzf-git chords put a branch
+# there. Like those, each is bound with and without the second CTRL, in the
+# same keymaps, and fzf-git binds neither letter. CTRL-G CTRL-I is CTRL-G Tab
+# to a terminal.
+zle -N gh-pr-widget _gh_pick_widget
+zle -N gh-issue-widget _gh_pick_widget
+for keymap in emacs vicmd viins; do
+  bindkey -M "$keymap" '^gp' gh-pr-widget
+  bindkey -M "$keymap" '^g^p' gh-pr-widget
+  bindkey -M "$keymap" '^gi' gh-issue-widget
+  bindkey -M "$keymap" '^g^i' gh-issue-widget
+done
+unset keymap
+
 # CTRL-X CTRL-A sends the words on the command line to an AI program, and puts
 # the shell command it answers in their place. Nothing runs until Enter. The
 # key was unbound in the emacs keymap, and no terminal, tmux or VS Code setting

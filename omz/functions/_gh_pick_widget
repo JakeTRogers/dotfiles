@@ -1,0 +1,34 @@
+#######################################
+# _gh_pick_widget - Put the number of a picked pull request or issue on the command line
+#
+# The widget that zshrc binds to CTRL-G P, as gh-pr-widget, and to CTRL-G I, as
+# gh-issue-widget. It opens the list of ghprf or of ghif (_gh_pick) and inserts
+# the number picked at the cursor, as the fzf-git keys insert a branch, so that
+# it completes any command that takes one, such as ghm, ghdr and gh co.
+#
+# Outputs:
+#   The number on the command line, at the cursor. Below the prompt, why
+#   nothing could be listed: outside a GitHub repository, gh not logged in, or
+#   nothing open. Also there, with a number, that more are open than are listed
+# Returns:
+#   0 with a number inserted, 1 with the line left as typed
+#######################################
+
+emulate -L zsh
+
+# The key that zshrc binds this to, which the status lines name: a widget has
+# no function above it to name
+local key='CTRL-G P' kind=pr number errors
+[[ $WIDGET != gh-issue-widget ]] || key='CTRL-G I' kind=issue
+
+# A status line on stderr would land on the line being edited, so it goes to a
+# file that zsh removes, to be shown below the prompt. fzf draws on the
+# terminal itself.
+() {
+  number=$(_gh_pick "$kind" 'insert the number' "$key" 2>$1)
+  errors=$(<$1)
+} =(:)
+zle reset-prompt
+[[ -z $errors ]] || zle -M -- "$errors"
+[[ -n $number ]] || return 1
+LBUFFER+=$number

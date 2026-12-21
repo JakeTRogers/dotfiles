@@ -7,11 +7,18 @@
 # host is the one that ssh -G gives for it. A repository without such a remote
 # is left out, and its linked worktrees are no rows of their own.
 #
+# Arguments:
+#   --all  Also list the links of each repository's other remotes, for a
+#          caller that looks for a repository by its link: a fork that is
+#          cloned names the repository it was forked from in another remote
 # Outputs:
 #   "<directory>\t<link>" for each repository, as in
 #   "/home/me/gitrepos/dotfiles\thttps://github.com/me/dotfiles". The one that
 #   the current directory is in comes first, also from one of its linked
-#   worktrees, and the others follow in the order of their paths.
+#   worktrees, and the others follow in the order of their paths. With --all,
+#   a row for each further link of a repository follows those of every
+#   repository, so that the first row with a link is that of a repository whose
+#   origin names it, where there is one.
 # Returns:
 #   0 normally, 1 with a 🔴 line on stderr when fd is not installed
 #######################################
@@ -20,7 +27,7 @@ emulate -L zsh
 setopt extended_glob
 
 local dir common current_common row_dir line url host repo link first
-local -a dirs remotes rows match mbegin mend
+local -a dirs remotes links rows others match mbegin mend
 local -A main_trees commons seen ssh_hostnames
 integer by_ssh
 # git exports these to hooks, and they override -C. Unexported locals hide them,
@@ -55,7 +62,7 @@ for dir in "${dirs[@]}"; do
   # "<name>\t<address> (fetch)" each
   remotes=("${(@f)$(GIT_CEILING_DIRECTORIES=${row_dir:A:h} git -C "$row_dir" remote -v 2>/dev/null)}")
   remotes=("${(@)remotes:#}")
-  link=
+  links=()
   for line in "${(@M)remotes:#origin$'\t'*}" "${remotes[@]}"; do
     [[ $line == *' (fetch)' ]] || continue
     url=${${line#*$'\t'}% \(fetch\)}
@@ -82,18 +89,23 @@ for dir in "${dirs[@]}"; do
     fi
     repo=${${${${repo##/##}%%/##}%.git}%%/##}
     if [[ -n $host && -n $repo ]]; then
-      link=https://$host/$repo
-      break
+      links+=(https://$host/$repo)
+      [[ $1 == --all ]] || break
     fi
   done
-  [[ -n $link ]] || continue
+  (( ${#links} )) || continue
+  # origin was read twice, and two remotes may name one repository
+  links=("${(@u)links}")
   if [[ $common == "$current_common" ]]; then
-    first="$row_dir"$'\t'"$link"
+    first="$row_dir"$'\t'"$links[1]"
   else
-    rows+=("$row_dir"$'\t'"$link")
+    rows+=("$row_dir"$'\t'"$links[1]")
   fi
+  for link in "${(@)links[2,-1]}"; do
+    others+=("$row_dir"$'\t'"$link")
+  done
 done
 # A row whose linked worktree was listed before it is out of place
-rows=($first "${(@o)rows}")
+rows=($first "${(@o)rows}" "${(@o)others}")
 (( ${#rows} )) && print -rl -- "${rows[@]}"
 return 0

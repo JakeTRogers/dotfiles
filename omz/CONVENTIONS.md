@@ -27,7 +27,9 @@ remove a function, change its bullet too.
 A function that needs a program Minimal mode doesn't install checks for it first with
 `_require <command>... || return 1`. For the first command missing, `_require` prints
 `🔴 <function>: <command> is required, but not found.` and returns 1, so the function fails
-with that message rather than a bare command-not-found.
+with that message rather than a bare command-not-found. A helper that a key's widget calls
+gives `_require` the key's name first, as `_require --for "$key" <command>...`, for the line
+of a caller that no function called.
 
 ## Function Conventions
 
@@ -140,12 +142,13 @@ the rest, and names no function. `_by_severity` holds their order and colours.
   failed. A helper names the function that called it, the first in `$funcstack` that is not
   a helper: `local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}`. A line indented under a
   list, such as `gitrebaseall`'s indented `🔴 Failed on <branch>`, needs no name.
-- **A widget's 🔴 line names its key and goes below the prompt**, as
+- **A widget's status line names its key and goes below the prompt**, as
   `zle -M "🔴 CTRL-X CTRL-A: <text>"`: no function called the widget, and a line on stderr
   would land in the line being edited. The widget holds the key's name, as
-  `_ai_command_widget` does, and gives it to each helper that can print a 🔴 line. The
-  helper names it when no function is above it in `$funcstack`, with that argument in place
-  of `$0` in the idiom above, and the widget shows what the helper printed with `zle -M`.
+  `_ai_command_widget` and `_gh_pick_widget` do, and gives it to each helper that can print
+  a status line. The helper names it when no function is above it in `$funcstack`, with
+  that argument in place of `$0` in the idiom above, and the widget shows what the helper
+  printed with `zle -M`.
 - **A declined prompt or a cancelled picker** is a ⏭️ line, such as `⏭️ Aborted.`, not a
   ⚠️ one: nothing is wrong. A function may also end without a line, as `cdr` does.
 - **An unknown option or argument** is a 🔴 line, such as `🔴 sysup: unknown step: pins`,
@@ -154,8 +157,8 @@ the rest, and names no function. `_by_severity` holds their order and colours.
 - **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
   says, rather than with a 🔴 line of the function's own. The exceptions are the two helpers
   that take either of two programs: `_repo_dirs`, which lists the repositories for `cdr`,
-  `ghurl` and `repos` with `fd` or `fdfind`, and `_ai_program`, which names `claude` or
-  `copilot` for `wtf` and the `CTRL-X CTRL-A` key.
+  `ghurl`, `ghrvf` and `repos` with `fd` or `fdfind`, and `_ai_program`, which names
+  `claude` or `copilot` for `wtf` and the `CTRL-X CTRL-A` key.
 
 ## Completions
 

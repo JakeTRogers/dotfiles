@@ -15,11 +15,11 @@ emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   _print_help <<'EOF'
 Usage: ghurl
-Pick a git repository under ~/gitrepos with fzf and get the link to it on its host, such as GitHub: the link is copied to the clipboard and printed. It needs fd, which Debian and Ubuntu name fdfind.
+Pick a git repository under ~/gitrepos with fzf and get the link to it on its Git host, such as GitHub: the link is copied to the clipboard and printed. It needs fd, which Debian and Ubuntu name fdfind.
 
-The list holds every repository with a remote that names a host, with its linked worktrees in the same row, and starts with the one you are in. The link comes from the address of the origin remote, or of the first remote that names a host, so nothing asks the network: git@host:owner/repo.git and https://host/owner/repo both give https://host/owner/repo, and an SSH host alias gives the host that ssh -G names for it.
+The list holds every repository with a remote that names a Git host, with its linked worktrees in the same row, and starts with the one you are in. The link comes from the address of the origin remote, or of the first remote that names a Git host, so nothing asks the network: git@host:owner/repo.git and https://host/owner/repo both give https://host/owner/repo, and an SSH host alias gives the Git host that ssh -G names for it.
 
-The prompt names the page that the link is for, and the preview shows the link, then what cdr's shows. The pages are GitHub's, which another host may not have. Without a clipboard program or a browser, the link is still printed.
+The prompt names the page that the link is for, and the preview shows the link, then what cdr's shows. The pages are GitHub's, which another Git host may not have. Without a clipboard program or a browser, the link is still printed.
 
 Keys:
   ENTER   Copy the link and print it
@@ -44,7 +44,7 @@ integer width i
 rows=("${(@f)$(_repo_links)}")
 rows=("${(@)rows:#}")
 if (( ! ${#rows} )); then
-  pprint "🔴 ghurl: no repository under ~/gitrepos has a remote that names a host." "$fgRed" >&2
+  pprint "🔴 ghurl: no repository under ~/gitrepos has a remote that names a Git host." "$fgRed" >&2
   return 1
 fi
 

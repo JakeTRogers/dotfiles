@@ -1,0 +1,36 @@
+#######################################
+# ghprf - Pick an open pull request of the current repo with fzf and check it out
+# Arguments:
+#   -h, --help  Show help
+# Outputs:
+#   Interactive fzf selection of the open pull requests, then what
+#   gh pr checkout prints
+# Returns:
+#   1 if nothing could be listed or nothing was picked, otherwise the status of
+#   gh pr checkout
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: ghprf
+Pick an open pull request of the current repo with fzf and check it out, as gh co does.
+
+The list has the newest first and keeps that order while you filter. It holds the newest 100 at most, and says so when more are open. The preview shows the highlighted pull request's description, its checks and its diff, through delta where that is installed.
+
+Outside a GitHub repository, and when gh is not logged in, it says so and lists nothing. CTRL-G P opens the same list to put the number on the command line instead.
+
+Keys:
+  ENTER   Check the pull request out
+  CTRL-/  Make the preview larger, hide it, or bring it back
+
+Options:
+  -h, --help  Show this help
+EOF
+  return 0
+fi
+
+local number
+number=$(_gh_pick pr 'check out') || return 1
+gh pr checkout "$number"

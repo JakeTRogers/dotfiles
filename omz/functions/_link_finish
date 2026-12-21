@@ -7,7 +7,7 @@
 # link, so the picker works out the link of the row picked in between.
 #
 # Usage:
-#   _link_finish --fzf-options
+#   _link_finish --fzf-options [<key>...]
 #   out=$(<rows> | fzf "${reply[@]}" --footer="<other keys> ╱ $REPLY" ...) || return 1
 #   lines=("${(@f)out}")  # the key, the prompt when it was pressed, and the row
 #   _link_finish "${lines[1]}" "<the link of ${lines[3]}>"
@@ -19,6 +19,9 @@
 #                  key, as "enter" or "ctrl-o", the prompt, for a picker whose
 #                  other keys change it, and the row as it was read. The caller
 #                  declares reply and REPLY. Nothing is printed.
+#   <key>...       With --fzf-options, more keys to end fzf in the same way, as
+#                  fzf names them, such as alt-c. The picker says what each
+#                  does in its footer, and does it itself.
 #   $1 $2          Otherwise, copy and open: the key that fzf printed, then the
 #                  link
 # Outputs:
@@ -35,7 +38,7 @@ if [[ $1 == --fzf-options ]]; then
   local key
   reply=()
   # fzf fills in {} with the row, quoted, and runs this in a shell of its own
-  for key in enter ctrl-o; do
+  for key in enter ctrl-o "${@:2}"; do
     reply+=(--bind "${key}:become:printf '%s\\n' $key \"\$FZF_PROMPT\" {}")
   done
   REPLY='ENTER (copy link) ╱ CTRL-O (copy and open)'

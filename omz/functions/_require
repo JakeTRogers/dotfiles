@@ -5,18 +5,25 @@
 # each checks for them first rather than failing with a bare command-not-found.
 #
 # Arguments:
+#   --for <name>  The name for the 🔴 line of a caller that no function called,
+#                 as a key's widget is (optional, and first)
 #   The command names to check, in order
 # Outputs:
 #   "🔴 <function>: <command> is required, but not found." on stderr for the
-#   first one missing, naming the first caller that is not a helper
+#   first one missing, naming the first caller that is not a helper, or else
+#   the name given
 # Returns:
 #   0 if every command is found, 1 at the first one missing
 #######################################
 
 emulate -L zsh
-local cmd
+local cmd name=$0
+if [[ $1 == --for ]]; then
+  name=$2
+  shift 2
+fi
 # The function that needs the command: the first caller that is not a helper
-local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$name}
 for cmd in "$@"; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     pprint "🔴 $caller: $cmd is required, but not found." "$fgRed" >&2

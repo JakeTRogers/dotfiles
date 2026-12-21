@@ -132,10 +132,19 @@ _isolated_rc() {  # _isolated_rc <call> [arg]...: its status alone, as rc=N
   _isolated "{ $1 } >/dev/null 2>&1"'; print -r -- "rc=$?"' "${@:2}"
 }
 
+_logged() {  # _logged <file>: what a stand-in logged there, or "nothing"
+  [[ -e $1 ]] && cat -- "$1" || print nothing
+}
+
 _failing_stub() {  # _failing_stub <path>: put a program there that only fails
   print -r -- '#!/bin/sh
 echo "stub: ${0##*/} failed" >&2
 exit 1' > "$1"
+  chmod +x "$1"
+}
+_delta_stub() {  # _delta_stub <path>: put a delta there, which marks each line it is given
+  print -r -- '#!/bin/sh
+sed "s/^/delta: /"' > "$1"
   chmod +x "$1"
 }
 _fd_stub() {  # _fd_stub <path>: put an fd there, which the Lint workflow's runner lacks
@@ -187,6 +196,112 @@ _ccm_model() {
   AI_LOG="$dir/log" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$dir/bin" \
     TESTCWD="$dir/repo" _isolated 'ccm' >/dev/null 2>&1
   grep -x -A 1 -e --model -- "$dir/log" 2>/dev/null | tail -n 1
+}
+
+# --- GitHub pickers ----------------------------------------------------------
+# No check asks GitHub. gh and fzf are stand-ins, which a check puts in a
+# directory of its own.
+
+# _gh_stub <path>: put a stand-in gh there. It writes each call to $GH_LOG, as
+# "gh <arguments>" without --json and --jq and what they are given, after
+# "GH_HOST=<host> " when a Git host is set and before " in <directory>" for a
+# checkout. With $GH_FAILS it then runs that, as a gh that fails would. It
+# answers a list from the JSON that GitHub would give, through the --jq of the
+# call, so that jq runs the expression a picker wrote:
+#   pr list, issue list  $GH_DATA/pr-list.json and $GH_DATA/issue-list.json
+#   search prs           $GH_DATA/search-<host>.json, or as a Git host that does
+#                        not answer when there is no such file
+#   auth status          $GH_HOSTS, or else one account, on github.com
+# A checkout returns $GH_CHECKOUT_RC, and a view, a diff or the checks print
+# what was asked for, as "<pr view 7>".
+_gh_stub() {
+  print -r -- '#!/bin/sh
+logged=gh expr= prev= target=
+for arg; do
+  case $prev in
+    --jq) expr=$arg prev=; continue ;;
+    --json) prev=; continue ;;
+  esac
+  case $arg in --jq|--json) prev=$arg; continue ;; esac
+  logged="$logged $arg" target=$arg
+done
+[ -z "${GH_HOST-}" ] || logged="GH_HOST=$GH_HOST $logged"
+[ "$1 $2" != "pr checkout" ] || logged="$logged in $PWD"
+echo "$logged" >> "$GH_LOG"
+[ -z "${GH_FAILS-}" ] || eval "$GH_FAILS"
+one_account="{\"hosts\":{\"github.com\":[{\"state\":\"success\",\"active\":true,\"host\":\"github.com\",\"login\":\"me\"}]}}"
+case "$1 $2" in
+  "auth status") printf "%s" "${GH_HOSTS:-$one_account}" | jq -r "$expr" ;;
+  "pr list"|"issue list") jq -r "$expr" "$GH_DATA/$1-list.json" ;;
+  "search prs")
+    host=${GH_HOST:-github.com}
+    [ -e "$GH_DATA/search-$host.json" ] || { echo "error connecting to $host" >&2; exit 1; }
+    jq -r "$expr" "$GH_DATA/search-$host.json" ;;
+  "pr checkout") echo "checked out $target"; exit "${GH_CHECKOUT_RC:-0}" ;;
+  "pr view"|"pr checks"|"pr diff"|"issue view") echo "<$1 $2 $target>" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac' > "$1"
+  chmod +x "$1"
+}
+
+# _fzf_stub <path>: put a stand-in fzf there, which a snippet calls from a
+# function named fzf, since _isolated puts one that cancels first on PATH. It
+# takes the first row whose text holds $FZF_PICK, and cancels, as Esc would,
+# without one. It then presses $FZF_KEY, Enter by default: for a key bound to
+# become, it runs the command with the row filled in and prints what that
+# prints, and Enter without a binding prints the row. In the directory $FZF_LOG
+# it writes its options, one per line, the rows as it shows them, which is from
+# the field that --with-nth names, the prompt, the footer and what the preview
+# shows of the row. As fzf does, it refuses a binding for something that is no
+# key.
+_fzf_stub() {
+  {
+    print -r -- "#!${commands[zsh]} -f"
+    print -r -- '
+() {
+emulate -L zsh
+local -a rows shown binds
+local arg row key=${FZF_KEY:-enter} bind asks footer preview
+integer i nth=1
+rows=("${(@f)$(</dev/stdin)}")
+rows=("${(@)rows:#}")
+for (( i = 1; i <= $#; i++ )); do
+  arg=${@[i]}
+  case $arg in
+    --bind) binds+=("${@[++i]}") ;;
+    --bind=*) binds+=("${arg#--bind=}") ;;
+    --prompt=*) asks=${arg#*=} ;;
+    --footer=*) footer=${arg#*=} ;;
+    --preview=*) preview=${arg#*=} ;;
+    --with-nth=*) nth=${arg#*=} ;;
+  esac
+done
+for bind in "${binds[@]}"; do
+  [[ ${bind%%:*} == (enter|ctrl-[a-z/]|alt-[a-z]) ]] || { print -ru2 -- "unsupported key: ${bind%%:*}"; exit 2 }
+done
+print -rl -- "$@" > "$FZF_LOG/options"
+shown=("${rows[@]}")
+repeat $(( nth - 1 )) shown=("${(@)shown#*$'"'\t'"'}")
+print -rl -- "${shown[@]}" > "$FZF_LOG/rows"
+print -r -- "$asks" > "$FZF_LOG/prompt"
+print -r -- "$footer" > "$FZF_LOG/footer"
+[[ -n ${FZF_PICK-} ]] || exit 130
+row=${rows[${shown[(i)*${(b)FZF_PICK}*]}]}
+[[ -n $row ]] || exit 1
+if [[ -n $preview ]]; then
+  FZF_PROMPT=$asks FZF_PREVIEW_COLUMNS=100 sh -c "${preview//\{1\}/${(qq)${row%%$'"'\t'"'*}}}" > "$FZF_LOG/preview" 2>&1
+fi
+bind=${${(M)binds:#${key}:become:*}#${key}:become:}
+if [[ -n $bind ]]; then
+  FZF_PROMPT=$asks sh -c "${bind//\{\}/${(qq)row}}"
+elif [[ $key == enter ]]; then
+  print -r -- "$row"
+else
+  exit 130
+fi
+} "$@"'
+  } > "$1"
+  chmod +x "$1"
 }
 
 # --- An interactive zsh on the real zshrc ------------------------------------

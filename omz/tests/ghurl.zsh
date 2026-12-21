@@ -93,27 +93,24 @@ _ghurl_run() {
       if [[ -n $GHURL_STDERR ]]; then ghurl ${=GHURL_ARGS} 2> "$GHURL_STDERR"; else ghurl ${=GHURL_ARGS} 2>&1; fi
       print -r -- "rc=$?"' "$@"
 }
-_ghurl_log() {  # _ghurl_log <name>: what was logged there, or "nothing"
-  [[ -e $gh_log/$1 ]] && cat -- "$gh_log/$1" || print nothing
-}
 
 expect "ghurl prints the https link of an SSH remote" $'https://github.com/acme/widget\nrc=0' \
   "$(_ghurl_run widget enter)"
 expect "Enter copies the link, without a newline, and opens nothing" $'https://github.com/acme/widget|\nnothing' \
-  "$(print -r -- "$(_ghurl_log copied)|"; _ghurl_log opened)"
+  "$(print -r -- "$(_logged "$gh_log/copied")|"; _logged "$gh_log/opened")"
 
 _ghurl_repo widget-https origin https://github.com/acme/widget
 expect "ghurl gives an https remote of the same repository the same link" $'https://github.com/acme/widget\nrc=0' \
   "$(_ghurl_run widget-https enter)"
 _ghurl_repo elsewhere origin git@gitlab.example.com:group/sub/proj.git
-expect "ghurl links to the host of the remote, with the whole path of the repository there" \
+expect "ghurl links to the Git host of the remote, with the whole path of the repository there" \
   $'https://gitlab.example.com/group/sub/proj\nrc=0' "$(_ghurl_run elsewhere enter)"
 _ghurl_repo aliased origin git@work:acme/secret.git
-expect "ghurl links to the host that ssh -G gives for an SSH host alias" $'https://github.com/acme/secret\nrc=0' \
+expect "ghurl links to the Git host that ssh -G gives for an SSH host alias" $'https://github.com/acme/secret\nrc=0' \
   "$(_ghurl_run aliased enter)"
 
-# What fzf lists: a repository needs a remote that names a host, and its linked
-# worktrees share its row
+# What fzf lists: a repository needs a remote that names a Git host, and its
+# linked worktrees share its row
 _ghurl_repo local-only
 _ghurl_repo from-disk origin "$sandbox/up.git"
 _fixture_identity "$gh_repos/widget"
@@ -130,32 +127,32 @@ nested/fork   acme/fork
 widget        acme/widget
 widget-https  acme/widget'
 _ghurl_run '' enter > /dev/null
-expect "ghurl lists each repository with a link once, by its path and its name on the host" "$gh_rows" "$(_ghurl_log rows)"
+expect "ghurl lists each repository with a link once, by its path and its name on the Git host" "$gh_rows" "$(_logged "$gh_log/rows")"
 # The address is for ssh on the https port, at the host that GitHub has for it
 expect "ghurl takes the link from origin, though another remote comes first, and links to github.com" \
   $'https://github.com/them/both\nrc=0' "$(_ghurl_run both enter)"
-expect "ghurl takes the first remote that names a host, without the name and password in its address" \
+expect "ghurl takes the first remote that names a Git host, without the name and password in its address" \
   $'https://github.com:8443/acme/fork\nrc=0' "$(_ghurl_run nested/fork enter)"
-expect "ghurl links to the host of a git:// remote" $'https://git.example.org/pub/mirror\nrc=0' "$(_ghurl_run mirror enter)"
+expect "ghurl links to the Git host of a git:// remote" $'https://git.example.org/pub/mirror\nrc=0' "$(_ghurl_run mirror enter)"
 
 # The repository that ghurl is run in comes first, where fzf starts, so that
 # Enter alone gives its link
 mkdir -p "$gh_repos/elsewhere/src/deep"
 expect "ghurl run inside a repository lists it first, and Enter alone gives its link" \
   $'https://gitlab.example.com/group/sub/proj\nrc=0\nelsewhere     group/sub/proj\naliased       acme/secret' \
-  "$(TESTCWD="$gh_repos/elsewhere/src/deep" _ghurl_run '' enter; _ghurl_log rows | head -n 2)"
+  "$(TESTCWD="$gh_repos/elsewhere/src/deep" _ghurl_run '' enter; _logged "$gh_log/rows" | head -n 2)"
 expect "ghurl run inside a linked worktree lists its repository first" \
   $'https://github.com/acme/widget\nrc=0\nwidget        acme/widget\naliased       acme/secret' \
-  "$(TESTCWD="$gh_repos/a-linked" _ghurl_run '' enter; _ghurl_log rows | head -n 2)"
-expect "ghurl run inside a repository lists the same rows" "$gh_rows" "$(_ghurl_log rows | LC_ALL=C sort)"
+  "$(TESTCWD="$gh_repos/a-linked" _ghurl_run '' enter; _logged "$gh_log/rows" | head -n 2)"
+expect "ghurl run inside a repository lists the same rows" "$gh_rows" "$(_logged "$gh_log/rows" | LC_ALL=C sort)"
 # A shell started from a git hook or editor inherits git's GIT_DIR
 expect "ghurl lists the repositories under ~/gitrepos, not an inherited GIT_DIR" \
-  $'https://github.com/acme/secret\nrc=0\n'"$gh_rows" "$(GIT_DIR="$gh_repos/elsewhere/.git" _ghurl_run '' enter; _ghurl_log rows)"
+  $'https://github.com/acme/secret\nrc=0\n'"$gh_rows" "$(GIT_DIR="$gh_repos/elsewhere/.git" _ghurl_run '' enter; _logged "$gh_log/rows")"
 
 # The page keys change the prompt, which names the page that the link is for
 _ghurl_page() {  # _ghurl_page <key>...: the prompt after those keys, then what Enter gives
   local out="$(_ghurl_run widget "$@" enter)"
-  print -r -- "[$(_ghurl_log prompt)] $out"
+  print -r -- "[$(_logged "$gh_log/prompt")] $out"
 }
 expect "ghurl starts on the repository page" $'[repo> ] https://github.com/acme/widget\nrc=0' "$(_ghurl_page)"
 expect "ALT-P switches to the pull requests page" $'[pulls> ] https://github.com/acme/widget/pulls\nrc=0' \
@@ -172,11 +169,11 @@ expect "ALT-A again goes back to the repository page" $'[repo> ] https://github.
   "$(_ghurl_page alt-a alt-a)"
 expect "another page key switches from one page to the other" $'[issues> ] https://github.com/acme/widget/issues\nrc=0' \
   "$(_ghurl_page alt-p alt-i)"
-expect "a page key finishes nothing" $'rc=1\nnothing' "$(_ghurl_run widget alt-p; _ghurl_log copied)"
+expect "a page key finishes nothing" $'rc=1\nnothing' "$(_ghurl_run widget alt-p; _logged "$gh_log/copied")"
 
 expect "CTRL-O prints the link too" $'https://github.com/acme/widget/issues\nrc=0' "$(_ghurl_run widget alt-i ctrl-o)"
 expect "CTRL-O copies the link and opens it" $'https://github.com/acme/widget/issues|\nhttps://github.com/acme/widget/issues' \
-  "$(print -r -- "$(_ghurl_log copied)|"; _ghurl_log opened)"
+  "$(print -r -- "$(_logged "$gh_log/copied")|"; _logged "$gh_log/opened")"
 local gh_bare='⏭️ ghurl: not copied, no clipboard program was found
 https://github.com/acme/widget'
 expect "Enter without a clipboard program still prints the link and returns 0" "$gh_bare"$'\nrc=0' \
@@ -190,7 +187,7 @@ expect "CTRL-O in a shell without Oh My Zsh's clipcopy and open_command does the
 expect "ghurl prints only the link on stdout, for a command that reads it" $'https://github.com/acme/widget\nrc=0' \
   "$(GHURL_MACHINE=bare GHURL_STDERR=/dev/null _ghurl_run widget ctrl-o)"
 expect "ghurl prints nothing and returns 1 when the picker is cancelled" $'rc=1\nnothing nothing' \
-  "$(_ghurl_run widget esc; print -r -- "$(_ghurl_log copied) $(_ghurl_log opened)")"
+  "$(_ghurl_run widget esc; print -r -- "$(_logged "$gh_log/copied") $(_logged "$gh_log/opened")")"
 
 # The preview runs in a shell that fzf starts, with none of this one's functions
 _ghurl_plain() {  # _ghurl_plain: a preview without its colors, and its commits without their ids and dates
@@ -200,34 +197,35 @@ local gh_cdr_preview="$(HOME="$gh_home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_S
   _isolated '_repo_preview "$1"' "$gh_repos/widget" | _ghurl_plain)"
 _ghurl_run widget enter > /dev/null
 expect "ghurl's preview shows the link, then what cdr's shows" $'https://github.com/acme/widget\n'"$gh_cdr_preview" \
-  "$(_ghurl_log preview | _ghurl_plain)"
+  "$(_logged "$gh_log/preview" | _ghurl_plain)"
 # Against a literal too: an empty preview of cdr's would let the link alone pass
 expect "ghurl's preview names the repository and its commit below the link" \
   $'https://github.com/acme/widget\nwidget   main\n<commit> feat: first (HEAD -> main, topic)' \
-  "$(_ghurl_log preview | _ghurl_plain | grep -e '^https:' -e '^widget' -e '^<commit>')"
+  "$(_logged "$gh_log/preview" | _ghurl_plain | grep -e '^https:' -e '^widget' -e '^<commit>')"
 _ghurl_run widget alt-a enter > /dev/null
 expect "ghurl's preview shows the link of the page that the prompt names" 'https://github.com/acme/widget/actions' \
-  "$(_ghurl_log preview | head -n 1)"
+  "$(_logged "$gh_log/preview" | head -n 1)"
 expect "ghurl's footer lists the keys" $'ALT-P (pulls) ╱ ALT-I (issues) ╱ ALT-A (actions)\nENTER (copy link) ╱ CTRL-O (copy and open)' \
-  "$(_ghurl_log footer)"
+  "$(_logged "$gh_log/footer")"
 
 # ssh answers from its own settings with -G, and each call takes longer than the
 # rest of the list together
 _ghurl_run '' enter > /dev/null
 expect "ghurl asks ssh once for each host of an SSH remote, and only for its settings" \
-  $'ssh -G github.com\nssh -G gitlab.example.com\nssh -G ssh.github.com\nssh -G work' "$(_ghurl_log ssh | sort)"
+  $'ssh -G github.com\nssh -G gitlab.example.com\nssh -G ssh.github.com\nssh -G work' "$(_logged "$gh_log/ssh" | sort)"
 _failing_stub "$gh_bin/ssh"
-expect "ghurl links to the host that the remote names when ssh gives none" $'https://work/acme/secret\nrc=0' \
+expect "ghurl links to the Git host that the remote names when ssh gives none" $'https://work/acme/secret\nrc=0' \
   "$(_ghurl_run aliased enter)"
 
 _ghurl_help() {  # _ghurl_help <option>: how the help starts, the status, and whether fzf ran
-  GHURL_ARGS="$1" _ghurl_run '' enter | grep -oE '^(Usage: ghurl|rc=.*|https:.*)'
-  _ghurl_log rows
+  # A link is a line of its own, and the help may wrap one of its addresses to the start of a line
+  GHURL_ARGS="$1" _ghurl_run '' enter | grep -E '^(Usage: ghurl|rc=.*|https:[^ ]*)$'
+  _logged "$gh_log/rows"
 }
 expect "ghurl -h shows the help and opens no picker" $'Usage: ghurl\nrc=0\nnothing' "$(_ghurl_help -h)"
 expect "ghurl --help shows the help and opens no picker" $'Usage: ghurl\nrc=0\nnothing' "$(_ghurl_help --help)"
-expect "ghurl's help says that another host may lack GitHub's pages" '1' \
-  "$(_isolated 'ghurl --help' | grep -c 'another host may not have')"
+expect "ghurl's help says that another Git host may lack GitHub's pages" '1' \
+  "$(_isolated 'ghurl --help' | tr '\n' ' ' | grep -c 'another Git host may not have')"
 expect "ghurl without fd names it, and opens no picker" $'🔴 ghurl: fd is required, but not found.\nrc=1' \
   "$(HOME="$gh_home" _isolated '
     command() { [[ $2 != fd* ]] && builtin command "$@" }
@@ -236,8 +234,8 @@ expect "ghurl without fd names it, and opens no picker" $'🔴 ghurl: fd is requ
 mkdir -p "$sandbox/empty/gitrepos"
 _fixture_git init -q -b main "$sandbox/empty/gitrepos/local-only"
 expect "ghurl opens no picker when no repository has a link" \
-  $'🔴 ghurl: no repository under ~/gitrepos has a remote that names a host.\nrc=1\nnothing' \
-  "$(GHURL_HOME="$sandbox/empty" _ghurl_run '' enter; _ghurl_log rows)"
+  $'🔴 ghurl: no repository under ~/gitrepos has a remote that names a Git host.\nrc=1\nnothing' \
+  "$(GHURL_HOME="$sandbox/empty" _ghurl_run '' enter; _logged "$gh_log/rows")"
 
 expect "ghurl leaves no globals behind" '' \
   "$(HOME="$gh_home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null PATH="$gh_bin:$PATH" GHURL_LOG="$gh_log" \

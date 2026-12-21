@@ -1,0 +1,72 @@
+#######################################
+# _gh_pick - Pick an open pull request or issue of the current repo with fzf and print its number
+#
+# The picker of ghprf and ghif, and of the CTRL-G P and CTRL-G I keys
+# (_gh_pick_widget). gh lists the newest first, 100 at most, and the list keeps
+# that order while filtering (_gh_fzf). It needs a git repository, also where
+# GH_REPO names one on GitHub: ghprf checks the pick out in it.
+#
+# Arguments:
+#   $1  What to list: pr or issue
+#   $2  What Enter does with the pick, for the footer, such as "check out"
+#   $3  The name for the status lines of a caller that no function called, as a
+#       key's widget is (optional)
+# Outputs:
+#   The number picked on stdout. On stderr, a 🔴 line that says why nothing
+#   could be listed, a 🔵 line when nothing is open, or a ⚠️ line when more
+#   are open than are listed, naming the first caller that is not a helper, or
+#   else the name given
+# Returns:
+#   0 with a number, 1 without one
+#######################################
+
+emulate -L zsh
+
+local kind=$1 enter=$2 what out REPLY
+# The function that picks: the first caller that is not a helper
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-${3:-$0}}
+local -a query reply
+integer limit=100
+
+_require ${3:+--for} ${3:+"$3"} gh fzf || return 1
+
+# What to ask gh for. A row is "<number>\t#<number>\t<title>\t<detail>", as
+# _gh_fzf reads it. GitHub keeps a title on one line.
+case $kind in
+  pr)
+    what='pull requests'
+    query=(pr list --json number,title,author,headRefName,isDraft --jq
+      '.[] | "\(.number)\t#\(.number)\t\(.title | gsub("\t"; " "))\t\(.author.login) · \(.headRefName)\(if .isDraft then " · draft" else "" end)"')
+    ;;
+  issue)
+    what='issues'
+    query=(issue list --json number,title,labels --jq
+      '.[] | "\(.number)\t#\(.number)\t\(.title | gsub("\t"; " "))\t\([.labels[].name] | join(", "))"')
+    ;;
+  *)
+    pprint "🔴 $caller: unknown kind: $kind" "$fgRed" >&2
+    return 1
+    ;;
+esac
+
+if ! git rev-parse --git-dir > /dev/null 2>&1; then
+  pprint "🔴 $caller: not a git repository" "$fgRed" >&2
+  return 1
+fi
+# One more than the list holds, which tells that more are open
+if ! _gh_ask "${query[@]}" --state open --limit $(( limit + 1 )); then
+  pprint "🔴 $caller: $REPLY" "$fgRed" >&2
+  return 1
+fi
+if (( ! ${#reply} )); then
+  pprint "🔵 $caller: no open $what." "$fgBlue" >&2
+  return 1
+fi
+if (( ${#reply} > limit )); then
+  reply=("${(@)reply[1,limit]}")
+  pprint "⚠️ $caller: more than $limit $what are open, only the newest $limit are listed" "$fgYellow" >&2
+fi
+
+out=$(print -rl -- "${reply[@]}" | _gh_fzf "$kind" "$kind> " "ENTER ($enter)") || return 1
+[[ -n $out ]] || return 1
+print -r -- "${out%%$'\t'*}"

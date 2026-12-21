@@ -83,7 +83,7 @@ The following are only installed in Full mode:
   - A bare `tmux` runs Oh My Zsh's tmux plugin, which attaches to a running session and starts one only when none is running; `tmux new` starts another
   - [.tmux.conf](https://github.com/tmux/tmux/blob/master/example_tmux.conf)
   - [Tmux Plugin Manager](https://github.com/tmux-plugins/tpm) - tpm and all plugins are pinned to specific commits in [tmux/pins](tmux/pins) to reduce supply chain risk. The Installer fetches them and tpm only loads them, so a plugin moves only when its pin does: `prefix + I` finds every plugin in place and fetches nothing, and `prefix + U` fails on each one, since a pinned directory has no branch and no remote to pull from. The exception is a plugin named in `tmux.conf` without a line in `tmux/pins`, which `prefix + I` would fetch from its default branch
-    - [dracula/tmux-dracula](https://draculatheme.com/tmux)
+    - [dracula/tmux-dracula](https://draculatheme.com/tmux) - Draws the status bar, with git, CPU usage and the time, recolored in the Tokyo Night colors of bat, delta and fzf through its `@dracula-colors` option
     - [tmux-logging](https://github.com/tmux-plugins/tmux-logging)
     - [tmux-pain-control](https://github.com/tmux-plugins/tmux-pain-control)
     - [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect)

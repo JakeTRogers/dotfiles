@@ -1,0 +1,40 @@
+#######################################
+# _gship_pr - read the current branch's pull request from GitHub, for gship
+#
+# One request for everything gship reads of a pull request, asked again by
+# every step that needs it, since gship keeps no state between steps or runs.
+#
+# Usage:
+#   local -A pr
+#   _gship_pr || return 1
+#   [[ $pr[state] == OPEN ]] || ...
+#
+# Outputs:
+#   Sets pr, which the caller declares: number, url, state (OPEN, CLOSED or
+#   MERGED), draft (true or false), head (the commit GitHub has as its head),
+#   base (the branch it merges into), merge (GitHub's mergeStateStatus, such as
+#   CLEAN, BLOCKED or UNKNOWN), review (its reviewDecision, such as
+#   REVIEW_REQUIRED, or empty when no review is asked for) and checks (how many
+#   checks its head has). pr is empty when the branch has no pull request.
+# Returns:
+#   0 normally, 1 when gh fails for any other reason than a branch without a
+#   pull request, with a failure line that names the caller and what gh said
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local out line
+pr=()
+
+if ! out=$(gh pr view --json number,url,state,isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,statusCheckRollup \
+  --jq '"number=\(.number)", "url=\(.url)", "state=\(.state)", "draft=\(.isDraft)", "head=\(.headRefOid)", "base=\(.baseRefName)", "merge=\(.mergeStateStatus)", "review=\(.reviewDecision)", "checks=\(.statusCheckRollup | length)"' 2>&1); then
+  [[ $out == *'no pull requests found'* ]] && return 0
+  pprint "🔴 $caller: could not read the pull request of this branch; gh says:" "$fgRed" >&2
+  print -r -- "$out" >&2
+  return 1
+fi
+# Only the lines asked for: gh can add a notice of its own
+for line in ${(f)out}; do
+  [[ $line == (number|url|state|draft|head|base|merge|review|checks)=* ]] && pr[${line%%=*}]=${line#*=}
+done
+return 0

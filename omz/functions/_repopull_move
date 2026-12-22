@@ -1,0 +1,44 @@
+#######################################
+# _repopull_move - fast-forward a repository's default branch to origin's
+#
+# It asks _repopull_state again first: the window may have been open for a
+# while, and a branch may have been checked out or a file changed since.
+#
+# Arguments:
+#   $1  The top of a main working tree, or a bare repository
+# Outputs:
+#   One line, as _repopull_state prints it when the branch cannot move after
+#   all, or in place of its "move":
+#     moved <branch> <text>    it moved
+#     failed <branch> <text>   git refused, and why
+#######################################
+
+emulate -L zsh
+
+local dir=$1 state out
+local -a fields
+# A checkout can fetch what a partial clone or Git LFS left out
+local -x GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
+
+state=$(_repopull_state "$dir")
+fields=("${(@ps:\t:)state}")
+if [[ $fields[1] != move ]]; then
+  print -r -- "$state"
+  return 0
+fi
+
+local branch=$fields[2] text=$fields[3] tree=$fields[4]
+local remote_ref=refs/remotes/origin/$branch
+# Neither can move it anywhere but forward, and the second does not touch a
+# working tree. What the shared post-merge hook says of a missing tag is left
+# out: repos shows it.
+if [[ -n $tree ]]; then
+  out=$(git -C "$tree" merge --ff-only --quiet "$remote_ref" 2>&1)
+else
+  out=$(git -C "$dir" fetch --quiet . "${remote_ref}:refs/heads/$branch" 2>&1)
+fi
+if (( $? )); then
+  print -r -- $'failed\t'"$branch"$'\t'"could not move: $(_git_reason "$out")"
+else
+  print -r -- $'moved\t'"$branch"$'\t'"$text"
+fi

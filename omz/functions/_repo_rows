@@ -1,0 +1,34 @@
+#######################################
+# _repo_rows - lay out one line for each repository, with the names and the branches in columns
+#
+# Usage:
+#   local -a reply
+#   _repo_rows --color ⚠️ dotfiles main '2 files' 🔵 tools fix '1 unpushed'
+#
+# Arguments:
+#   --color  Print the name in bold and the branch in cyan
+#   Four for each repository: its status marker, its name, its branch, and what
+#   to say about it. With an empty branch, what to say takes its place.
+# Outputs:
+#   Sets reply, an array that the caller declares, to the lines, in the order
+#   given
+#######################################
+
+emulate -L zsh
+
+local marker name branch text bold cyan reset
+integer name_width branch_width
+if [[ $1 == --color ]]; then
+  bold=$txBold cyan=$fgCyan reset=$txReset
+  shift
+fi
+
+for marker name branch text in "$@"; do
+  (( ${(m)#name} > name_width )) && name_width=${(m)#name}
+  (( ${(m)#branch} > branch_width )) && branch_width=${(m)#branch}
+done
+reply=()
+for marker name branch text in "$@"; do
+  [[ -n $branch ]] && text="$cyan${(mr:branch_width:)branch}$reset   $text"
+  reply+=("$marker $bold${(mr:name_width:)name}$reset   $text")
+done

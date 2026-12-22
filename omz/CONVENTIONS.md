@@ -131,6 +131,8 @@ entry, which `cheat` highlights, and in the help that explains that edge.
 what a repository needs: 🔴, ⚠️, 🔵 or 🏷️, from most to least severe, or ✅ for nothing. Those
 report no action of the function, so they are not status lines: a 🔴 one goes to stdout with
 the rest, and names no function. `_by_severity` holds their order and colours.
+The rows of `repopull`'s table are not status lines either: each starts with ✅ for a branch
+that moved, ⚠️ for one that had to stay or 🔴 for a failure.
 
 - **`pprint` prints the color only where `_use_color` allows it**: in a terminal that shows
   color, and without `NO_COLOR`. So give it the color and do not test for this yourself, and
@@ -157,8 +159,8 @@ the rest, and names no function. `_by_severity` holds their order and colours.
 - **Check for a command with `_require`**, as [Adding New Functions](#adding-new-functions)
   says, rather than with a 🔴 line of the function's own. The exceptions are the two helpers
   that take either of two programs: `_repo_dirs`, which lists the repositories for `cdr`,
-  `ghurl`, `ghrvf` and `repos` with `fd` or `fdfind`, and `_ai_program`, which names
-  `claude` or `copilot` for `wtf` and the `CTRL-X CTRL-A` key.
+  `ghurl`, `ghrvf`, `repopull` and `repos` with `fd` or `fdfind`, and `_ai_program`, which
+  names `claude` or `copilot` for `wtf` and the `CTRL-X CTRL-A` key.
 
 ## Completions
 

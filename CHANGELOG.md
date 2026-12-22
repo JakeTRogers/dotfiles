@@ -1,3 +1,13 @@
+## v8.3.0 (2026-12-22)
+
+### Feature
+
+- **omz**: add repopull, fetch and fast-forward many repositories
+
+### Refactor
+
+- **omz**: share how repos finds repositories and prints rows
+
 ## v8.2.0 (2026-12-21)
 
 ### Feature

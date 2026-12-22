@@ -1,0 +1,40 @@
+#######################################
+# _repopull_fetch - fetch a repository's origin, then tell whether its default branch can move
+#
+# Nothing may prompt: no terminal credential prompts, an askpass that fails at
+# once in place of any GUI one, SSH in batch mode. The whole fetch is bounded by
+# a hard timeout: TERM at 30s, then KILL a second later.
+#
+# Arguments:
+#   $1  The top of a main working tree, or a bare repository
+# Outputs:
+#   One line, as _repopull_state prints it, or in its place:
+#     no-origin                it has no remote named origin
+#     failed <branch> <text>   the fetch failed, and why. The branch is empty.
+#######################################
+
+emulate -L zsh
+
+local dir=$1 out ssh_command
+local -a remotes
+local -x GIT_CEILING_DIRECTORIES=${dir:A:h}
+
+if ! out=$(git -C "$dir" remote 2>&1); then
+  print -r -- $'failed\t\t'"git cannot read it: $(_git_reason "$out")"
+  return 0
+fi
+remotes=("${(@f)out}")
+if (( ! ${remotes[(Ie)origin]} )); then
+  print -r -- no-origin
+  return 0
+fi
+
+ssh_command=${GIT_SSH_COMMAND:-$(git -C "$dir" config core.sshCommand 2>/dev/null)}
+out=$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false \
+  GIT_SSH_COMMAND="${ssh_command:-ssh} -o BatchMode=yes -o ConnectTimeout=3" \
+  timeout -k 1 30 git -C "$dir" fetch --quiet origin 2>&1)
+case $? in
+  0)       _repopull_state "$dir" ;;
+  124|137) print -r -- $'failed\t\tcould not fetch: timed out after 30 seconds' ;;
+  *)       print -r -- $'failed\t\t'"could not fetch: $(_git_reason "$out")" ;;
+esac

@@ -1,0 +1,14 @@
+#compdef repopull
+
+# Completion for "repopull" - fetch the repositories under a directory and
+# fast-forward the default branches picked.
+_repopull() {
+  _arguments -S \
+    '(- *)'{-h,--help}'[Show help]' \
+    '(-a --all 1)'{-a,--all}'[Cover everything under ~/gitrepos]' \
+    '(-y --yes -n --dry-run)'{-y,--yes}'[Move every branch that can move, without the window]' \
+    '(-y --yes -n --dry-run)'{-n,--dry-run}'[Fetch and print what would move, then stop]' \
+    '(-a --all)1:directory:_files -/'
+}
+
+_repopull "$@"

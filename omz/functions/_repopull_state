@@ -1,0 +1,87 @@
+#######################################
+# _repopull_state - tell whether a repository's default branch can be fast-forwarded to origin's
+#
+# The default branch is the one that origin/HEAD names. It reads what the
+# repository holds already: it writes nothing there and contacts no remote.
+#
+# Arguments:
+#   $1  The top of a main working tree, or a bare repository
+# Outputs:
+#   One line of fields with a tab between them:
+#     current                        nothing to move: it has what origin has, or
+#                                    there is no local copy of it
+#     move <branch> <text> <tree>    it can move. The tree is the working tree
+#                                    that has it checked out, empty when none
+#                                    has.
+#     left <branch> <text>           it is behind and has to stay, or it is not
+#                                    known, and then the branch is empty
+#   The text says how far behind it is, why it has to stay, and which other
+#   branch is checked out.
+#######################################
+
+emulate -L zsh
+
+local dir=$1 out line tree head on default local_ref remote_ref default_tree note text
+local -a lines
+integer listed own behind files
+
+# Without this, git status refreshes the index
+local -x GIT_OPTIONAL_LOCKS=0
+# A .git that git does not accept must not lead to the repository around it
+local -x GIT_CEILING_DIRECTORIES=${dir:A:h}
+
+remote_ref=$(git -C "$dir" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+default=${remote_ref#refs/remotes/origin/}
+# origin/HEAD goes on naming a branch that origin has renamed since
+if [[ -z $default ]] || ! git -C "$dir" show-ref --verify --quiet "$remote_ref"; then
+  print -r -- $'left\t\torigin/HEAD names no branch that origin has: run git remote set-head origin --auto'
+  return 0
+fi
+local_ref=refs/heads/$default
+out=$(git -C "$dir" rev-list --left-right --count "$local_ref...$remote_ref" -- 2>/dev/null) &&
+  own=${out%%$'\t'*} behind=${out##*$'\t'}
+if (( ! behind )); then
+  print -r -- current
+  return 0
+fi
+
+# The main working tree is listed first, or a bare repository in its place
+out=$(git -C "$dir" worktree list --porcelain 2>/dev/null)
+for line in "${(@f)out}"; do
+  case $line in
+    'worktree '*) (( ++listed )); tree=${line#worktree } ;;
+    'HEAD '*)     (( listed == 1 )) && head=${line#HEAD } ;;
+    'branch '*)
+      line=${line#branch }
+      [[ $line == "$local_ref" ]] && default_tree=$tree
+      (( listed == 1 )) && on=${line#refs/heads/}
+      ;;
+  esac
+done
+if [[ -n $on && $on != "$default" ]]; then
+  note="on $on"
+  [[ -z $(git -C "$dir" rev-list --max-count=1 "$head" --not "$remote_ref" -- 2>&1) ]] &&
+    note+=", which has nothing $default lacks"
+elif [[ -z $on && -n $head ]]; then
+  note="detached at $(git -C "$dir" describe --tags --exact-match "$head" 2>/dev/null ||
+    git -C "$dir" rev-parse --short "$head")"
+fi
+
+if (( own )); then
+  text="$own commit$( (( own == 1 )) || print -n s) of its own"
+elif [[ -n $default_tree ]]; then
+  if out=$(git -C "$default_tree" status --porcelain --untracked-files=no 2>/dev/null); then
+    lines=("${(@f)out}")
+    lines=("${(@)lines:#}")
+    files=${#lines}
+    (( files )) && text="$files changed file$( (( files == 1 )) || print -n s)"
+  else
+    text="git cannot read ${(D)default_tree}, which has it checked out"
+  fi
+fi
+note=${note:+ ($note)}
+if [[ -n $text ]]; then
+  print -r -- $'left\t'"$default"$'\t'"$behind behind, not moved: $text$note"
+else
+  print -r -- $'move\t'"$default"$'\t'"$behind commit$( (( behind == 1 )) || print -n s)$note"$'\t'"$default_tree"
+fi

@@ -18,7 +18,7 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: repos [--github]
 Show the state of every git repository under ~/gitrepos: a row for each one that needs attention, with every reason why, and a line that counts the rest. The most severe come first.
 
-It changes nothing and never fetches, so what a remote has is as of the last fetch. It needs fd, which Debian and Ubuntu name fdfind. To go to a repository, use cdr, which shows the same state in its preview.
+It changes nothing and never fetches, so what a remote has is as of the last fetch, which repopull makes. It needs fd, which Debian and Ubuntu name fdfind. To go to a repository, use cdr, which shows the same state in its preview.
 
 A linked worktree counts under its repository: its changed files and its commits are in that row, and it has no row of its own. A bare repository that is not named .git has a row only when one of its worktrees is under ~/gitrepos.
 

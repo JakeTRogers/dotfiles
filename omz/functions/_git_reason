@@ -1,0 +1,21 @@
+#######################################
+# _git_reason - take the line out of git's output that says why it failed
+#
+# Arguments:
+#   $1  What git printed, its errors included
+# Outputs:
+#   The first line that is no warning, without its "fatal: " or "error: ". One
+#   that ends in a colon is followed by the line it introduces.
+#######################################
+
+emulate -L zsh
+setopt extended_glob
+
+local reason
+local -a lines
+lines=("${(@f)${1//$'\r'/}}")
+# ssh frames a warning of its own with **
+lines=("${(@)lines:#((#i)(warning|hint): *|\*\**|)}")
+reason=${lines[1]##(#i)(fatal|error): }
+[[ $reason == *: ]] && reason+=" ${lines[2]##[[:space:]]##}"
+print -r -- "${reason:-git did not say why}"

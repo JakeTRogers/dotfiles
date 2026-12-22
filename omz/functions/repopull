@@ -1,0 +1,231 @@
+#######################################
+# repopull - Fetch the repositories under a directory, then fast-forward the default branches picked with fzf
+# Arguments:
+#   $1             Directory (optional, defaults to the current one)
+#   -a, --all      Cover everything under ~/gitrepos
+#   -y, --yes      Move every branch that can move, without the window
+#   -n, --dry-run  Fetch and print what would move, move nothing
+#   -h, --help     Show help
+# Outputs:
+#   A row for each repository whose default branch moved, had to stay or failed,
+#   "<marker> <path> <branch> <text>", then a line that counts the others
+# Returns:
+#   0 normally, also when a branch had to stay. 1 when a fetch or a move
+#   failed, when the window was left with Esc, or for a range it cannot cover
+#######################################
+
+emulate -L zsh
+
+if [[ $1 == "--help" || $1 == "-h" ]]; then
+  _print_help <<'EOF'
+Usage: repopull [--dry-run] [--yes] [--all | <directory>]
+Fetch origin in the git repositories under a directory, show in fzf which default branches are behind it, and fast-forward the ones picked. It never pushes. To see what else needs attention in them, use repos.
+
+It covers the repositories under the directory given, at any depth, or else under the current one. Inside a repository it covers that one alone, also from a linked worktree, and moves its default branch without the window. Outside ~/gitrepos it needs a directory or --all, since it would contact the remote of every plugin in a home directory; . names the current one.
+
+In the window every row starts marked:
+  Enter   Move the marked ones or, with none marked, the highlighted one
+  TAB     Mark or unmark one
+  CTRL-A  Mark all
+  CTRL-D  Unmark all
+  CTRL-/  Resize the preview, which shows the commits that would come in
+  Esc     Move nothing; what was fetched stays
+
+With a search typed, CTRL-A and CTRL-D act on the rows that match it, but Enter also moves the marked rows that it hides.
+
+Only the default branch moves, the one that origin/HEAD names, and only forward. When another branch or a detached HEAD is checked out, that and its files stay as they are. The default branch has to stay, with a row that says why, when it has commits of its own, or when it is checked out and tracked files have changes.
+
+Arguments:
+  directory  Where to look for repositories (default: the current directory)
+
+Options:
+  -a, --all      Cover everything under ~/gitrepos, from anywhere
+  -y, --yes      Move every default branch that can move, without the window
+  -n, --dry-run  Fetch and print what would move, then stop
+  -h, --help     Show this help
+
+Examples:
+  Pick among the repositories in one directory
+    repopull ~/gitrepos/go
+  Bring everything up to date without being asked
+    repopull --all --yes
+EOF
+  return 0
+fi
+
+local arg
+local -a args
+integer all yes dry_run
+for arg in "$@"; do
+  case $arg in
+    -a|--all)     all=1 ;;
+    -y|--yes)     yes=1 ;;
+    -n|--dry-run) dry_run=1 ;;
+    # The guard above only sees the first argument
+    -h|--help)    repopull --help; return 0 ;;
+    -*)
+      pprint "🔴 repopull: unknown option: $arg" "$fgRed" >&2
+      pprint "Run 'repopull --help' for usage." "$fgYellow" >&2
+      return 1
+      ;;
+    *) args+=("$arg") ;;
+  esac
+done
+if (( ${#args} + all > 1 )); then
+  pprint "🔴 repopull: more than one range: name one directory, or --all" "$fgRed" >&2
+  pprint "Run 'repopull --help' for usage." "$fgYellow" >&2
+  return 1
+fi
+
+local root=$HOME/gitrepos range
+local dir fd line picked text preview when=never green reset checkout=${${(%):-%x}:A:h:h:h}
+local -a dirs batch fds fields movable chosen last moved left failed rows counts reply color
+local -A names states colours
+integer i single aborted current unchosen no_origin n
+
+if _use_color; then
+  color=(--color) green=$fgGreen reset=$txReset
+  colours=(✅ "$fgGreen" 🔵 "$fgBlue" ⚠️ "$fgYellow" 🔴 "$fgRed")
+fi
+
+# git exports these to hooks, and they override -C. Unexported locals hide them,
+# so a shell started from a hook still reaches each repository here.
+local GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+# --- Find the repositories ---------------------------------------------------
+if (( all )); then
+  range=$root
+elif (( ${#args} )); then
+  if [[ ! -d $args[1] ]]; then
+    pprint "🔴 repopull: no such directory: $args[1]" "$fgRed" >&2
+    return 1
+  fi
+  range=${args[1]:A}
+elif [[ ${PWD:A} == "${root:A}"(|/*) ]]; then
+  range=${PWD:A}
+else
+  pprint "🔴 repopull: ${(D)PWD} is not under ~/gitrepos: name a directory, such as . for this one, or use --all for ~/gitrepos" "$fgRed" >&2
+  return 1
+fi
+
+# A home directory that is a repository is not the one meant in a directory below
+if (( ! all )) &&
+   line=$(GIT_CEILING_DIRECTORIES=${HOME:A} git -C "$range" worktree list --porcelain 2>/dev/null); then
+  # The main working tree is listed first, or a bare repository in its place
+  single=1
+  dir=${${line%%$'\n'*}#worktree }
+  dirs=("$dir")
+  names[$dir]=${dir#"${root:A}"/}
+  [[ $names[$dir] == /* ]] && names[$dir]=${(D)dir}
+else
+  if (( ! yes && ! dry_run )); then
+    if [[ ! -t 0 ]]; then
+      pprint "🔴 repopull: the window needs a terminal: use --yes to move every branch that can move, or --dry-run to list them" "$fgRed" >&2
+      return 1
+    fi
+    _require fzf || return 1
+  fi
+  _repo_list "$range" || return 1
+  dirs=("${reply[@]}")
+  if (( ! ${#dirs} )); then
+    pprint "🔵 No git repositories under ${(D)range}" "$fgBlue"
+    return 0
+  fi
+  for dir in "${dirs[@]}"; do
+    names[$dir]=${dir#"${range%/}"/}
+  done
+fi
+
+# --- Fetch them --------------------------------------------------------------
+pprint "🔄 Fetching ${#dirs} repositor$( (( ${#dirs} == 1 )) && print -n y || print -n ies)" "$fgBlue"
+for (( i = 1; i <= ${#dirs}; i += 16 )); do
+  batch=("${(@)dirs[i,i+15]}")
+  fds=()
+  for dir in "${batch[@]}"; do
+    exec {fd}< <(_repopull_fetch "$dir")
+    fds+=($fd)
+  done
+  for dir fd in "${(@)batch:^fds}"; do
+    IFS= read -r -u $fd line || line=$'failed\t\tcould not fetch'
+    states[$dir]=$line
+    exec {fd}<&-
+    [[ $line == move$'\t'* ]] && movable+=("$dir")
+  done
+done
+
+# --- Pick the ones to move ---------------------------------------------------
+chosen=("${movable[@]}")
+if (( ${#movable} && ! single && ! yes && ! dry_run )); then
+  for dir in "${movable[@]}"; do
+    fields=("${(@ps:\t:)states[$dir]}")
+    rows+=('' "$names[$dir]" "$fields[2]" "$fields[3]")
+  done
+  # The window is a terminal, wherever stdout goes
+  reply=()
+  if _use_color --color; then
+    when=always
+    _repo_rows --color "${rows[@]}"
+  else
+    _repo_rows "${rows[@]}"
+  fi
+  rows=()
+  for dir line in "${(@)movable:^reply}"; do
+    fields=("${(@ps:\t:)states[$dir]}")
+    rows+=("$dir"$'\t'"$fields[2]"$'\t'"${line# }")
+  done
+  preview="git -C {1} --no-pager log --max-count=200 --no-show-signature --color=$when --format='%C(yellow)%h%C(reset) %C(blue)%cr%C(reset) %s%C(auto)%d' refs/heads/{2}..refs/remotes/origin/{2} --"
+  # load, not start: at the start there are no rows to mark yet
+  picked=$(print -rl -- "${rows[@]}" | fzf --multi --ansi --no-sort --delimiter=$'\t' --with-nth=3 --prompt='sync> ' \
+    --footer='Enter (fast-forward) ╱ TAB (toggle) ╱ CTRL-A (all) ╱ CTRL-D (none) ╱ CTRL-/ (resize preview)' \
+    --bind='load:select-all' --bind='ctrl-a:select-all,ctrl-d:deselect-all' \
+    --bind='ctrl-/:change-preview-window(down,80%|hidden|)' \
+    --preview-window='down,60%' --preview="$preview") || aborted=1 picked=
+  chosen=("${(@)${(@f)picked}%%$'\t'*}")
+  chosen=("${(@)chosen:#}")
+  for dir in "${movable[@]}"; do
+    (( ${chosen[(Ie)$dir]} )) || states[$dir]=unchosen
+  done
+  rows=()
+fi
+
+# --- Move them ---------------------------------------------------------------
+if (( ! dry_run )); then
+  # The Checkout goes last: omz/functions is a link into it, and what a function
+  # here loads after that could be of another version than the function
+  for dir in "${chosen[@]}"; do
+    [[ ${${(ps:\t:)states[$dir]}[4]} == "$checkout" ]] && last+=("$dir")
+  done
+  for dir in "${(@)chosen:|last}" "${last[@]}"; do
+    states[$dir]=$(_repopull_move "$dir")
+  done
+fi
+
+# --- Print the table ---------------------------------------------------------
+for dir in "${dirs[@]}"; do
+  fields=("${(@ps:\t:)states[$dir]}")
+  case $fields[1] in
+    moved)     moved+=(✅ "$names[$dir]" "${(@)fields[2,3]}") ;;
+    move)      moved+=(🔵 "$names[$dir]" "${(@)fields[2,3]}") ;;  # with --dry-run
+    left)      left+=(⚠️ "$names[$dir]" "${(@)fields[2,3]}") ;;
+    failed)    failed+=(🔴 "$names[$dir]" "${(@)fields[2,3]}") ;;
+    unchosen)  (( ++unchosen )) ;;
+    no-origin) (( ++no_origin )) ;;
+    *)         (( ++current )) ;;
+  esac
+done
+rows=("${moved[@]}" "${left[@]}" "${failed[@]}")
+for (( i = 1; i <= ${#rows}; i += 4 )); do
+  rows[i+3]="$colours[$rows[i]]$rows[i+3]$reset"
+done
+_repo_rows "${color[@]}" "${rows[@]}"
+(( ${#reply} )) && print -rl -- "${reply[@]}"
+
+for n text in $current 'already up to date' $unchosen 'not chosen' $no_origin 'without an origin'; do
+  (( n )) || continue
+  (( ${#counts} )) || text="repositor$( (( n == 1 )) && print -n y || print -n ies) $text"
+  counts+=("$n $text")
+done
+(( ${#counts} )) && print -r -- "✅ $green${(j:, :)counts}$reset"
+(( dry_run )) && pprint "🔵 Dry run: nothing was moved." "$fgBlue"
+(( aborted )) && pprint "⏭️ Aborted." "$fgYellow"
+(( ! aborted && ! ${#failed} ))

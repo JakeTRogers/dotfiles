@@ -135,7 +135,7 @@ for f in "$functions_dir"/*(.N); do
     copipe|ccm|wtf)                  cat=ai ;;
     cdr|ff|rgd|rgf)                  cat=files ;;
     delta_toggle)                    cat=git ;;
-    g*|czbnt|repos|update_git_mirrors_in_subdirs) cat=git ;;
+    g*|czbnt|repopull|repos|update_git_mirrors_in_subdirs) cat=git ;;
     *)                               cat=misc ;;
   esac
 

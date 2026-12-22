@@ -1,0 +1,55 @@
+#######################################
+# _repo_list - find the git repositories under a directory, each of them once
+#
+# A linked worktree belongs to its repository, so it is not listed on its own,
+# and one whose repository is elsewhere is left out.
+#
+# Usage:
+#   local -a reply
+#   _repo_list "$HOME/gitrepos" || return 1
+#
+# Arguments:
+#   $1  The directory to look under, at any depth
+# Outputs:
+#   Sets reply, an array that the caller declares, to the repositories in the
+#   order of their paths: the top of the main working tree of each, or the
+#   repository itself when it is bare
+# Returns:
+#   0 normally, 1 with a 🔴 line on stderr when fd is not installed
+#######################################
+
+emulate -L zsh
+
+local root=$1 dir git_dir line
+local -a dirs shared
+local -A repo_at
+
+line=$(_repo_dirs "$root") || return 1
+dirs=("${(@f)line}")
+# By git directory, which a repository shares with its linked worktrees
+for dir in "${(@)dirs:#}"; do
+  git_dir=$dir/.git
+  if [[ -f $git_dir ]]; then
+    # "gitdir: <path>", from the file's own directory unless it is absolute
+    IFS= read -r line < "$git_dir"
+    line=${line#gitdir: }
+    [[ $line == /* ]] || line=$dir/$line
+    git_dir=$line
+    if [[ -f $git_dir/commondir ]]; then
+      IFS= read -r line < "$git_dir/commondir"
+      [[ $line == /* ]] || line=$git_dir/$line
+      shared+=("${line:A}")
+      continue
+    fi
+  fi
+  # Without a HEAD it is no git directory, whatever its name
+  [[ -e $git_dir/HEAD ]] || continue
+  # A symlink can lead to the .git of another directory here, which goes first
+  [[ -L $dir/.git && -n ${repo_at[${git_dir:A}]} ]] || repo_at[${git_dir:A}]=$dir
+done
+# A bare repository by another name than .git is found by its worktrees alone
+for git_dir in "${(@u)shared}"; do
+  [[ -z ${repo_at[$git_dir]} && $git_dir == "${root:A}"/* ]] &&
+    repo_at[$git_dir]=$root/${git_dir#"${root:A}"/}
+done
+reply=("${(@ov)repo_at}")

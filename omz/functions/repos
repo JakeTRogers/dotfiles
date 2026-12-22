@@ -66,13 +66,13 @@ if (( github )); then
   _require gh jq || return 1
 fi
 
-local root=$HOME/gitrepos dir git_dir line branch marker missing bold cyan green reset
-local -a dirs shared batch fds github_fds names branches texts rows reply color
-local -A repo_at states on_github
-integer fd i clean name_width branch_width
+local root=$HOME/gitrepos dir line branch missing green reset
+local -a dirs batch fds github_fds rows reply color
+local -A states on_github
+integer fd i clean
 
 if _use_color; then
-  color=(--color) bold=$txBold cyan=$fgCyan green=$fgGreen reset=$txReset
+  color=(--color) green=$fgGreen reset=$txReset
 fi
 
 # git exports these to hooks, and they override -C. Unexported locals hide them,
@@ -80,35 +80,8 @@ fi
 local GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 # --- Find the repositories ---------------------------------------------------
-line=$(_repo_dirs) || return 1
-dirs=("${(@f)line}")
-# By git directory, which a repository shares with its linked worktrees
-for dir in "${(@)dirs:#}"; do
-  git_dir=$dir/.git
-  if [[ -f $git_dir ]]; then
-    # "gitdir: <path>", from the file's own directory unless it is absolute
-    IFS= read -r line < "$git_dir"
-    line=${line#gitdir: }
-    [[ $line == /* ]] || line=$dir/$line
-    git_dir=$line
-    if [[ -f $git_dir/commondir ]]; then
-      IFS= read -r line < "$git_dir/commondir"
-      [[ $line == /* ]] || line=$git_dir/$line
-      shared+=("${line:A}")
-      continue
-    fi
-  fi
-  # Without a HEAD it is no git directory, whatever its name
-  [[ -e $git_dir/HEAD ]] || continue
-  # A symlink can lead to the .git of another directory here, which goes first
-  [[ -L $dir/.git && -n ${repo_at[${git_dir:A}]} ]] || repo_at[${git_dir:A}]=$dir
-done
-# A bare repository by another name than .git is found by its worktrees alone
-for git_dir in "${(@u)shared}"; do
-  [[ -z ${repo_at[$git_dir]} && $git_dir == "${root:A}"/* ]] &&
-    repo_at[$git_dir]=$root/${git_dir#"${root:A}"/}
-done
-dirs=("${(@ov)repo_at}")
+_repo_list "$root" || return 1
+dirs=("${reply[@]}")
 if (( ! ${#dirs} )); then
   pprint "🔵 No git repositories under $root" "$fgBlue"
   return 0
@@ -164,20 +137,10 @@ for dir in "${dirs[@]}"; do
     (( ++clean ))
     continue
   fi
-  names+=("${dir#$root/}") branches+=("$branch")
-  texts+=("${reply[1]%% *}" "${(j:, :)${(@)reply#* }}")
-  (( ${(m)#names[-1]} > name_width )) && name_width=${(m)#names[-1]}
-  (( ${(m)#branch} > branch_width )) && branch_width=${(m)#branch}
+  rows+=("${reply[1]%% *}" "${dir#$root/}" "$branch" "${(j:, :)${(@)reply#* }}")
 done
-i=0
-for marker line in "${texts[@]}"; do
-  (( ++i ))
-  # With no commits there is no branch to name, and the reasons take its place
-  [[ -n ${branches[i]} ]] &&
-    line="$cyan${(mr:branch_width:)branches[i]}$reset   $line"
-  rows+=("$marker $bold${(mr:name_width:)names[i]}$reset   $line")
-done
-_by_severity "${rows[@]}"
+_repo_rows "${color[@]}" "${rows[@]}"
+_by_severity "${reply[@]}"
 (( ${#reply} )) && print -rl -- "${reply[@]}"
 if (( clean )); then
   print -r -- "✅ $green$clean repositor$( (( clean == 1 )) && print -n y || print -n ies) with nothing to do$reset"

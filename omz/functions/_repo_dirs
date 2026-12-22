@@ -1,9 +1,10 @@
 #######################################
-# _repo_dirs - list the git working trees under ~/gitrepos, linked worktrees included
+# _repo_dirs - list the git working trees under a directory, linked worktrees included
 #
 # Arguments:
 #   --check  Only check that fd is installed, for a caller that pipes the list
 #            into a picker and must not open one without it
+#   $1       The directory to look under, at any depth (default: ~/gitrepos)
 # Outputs:
 #   The directory that each .git is in, one per line, as fd finds them
 # Returns:
@@ -24,5 +25,5 @@ fd_cmd=$(command -v fd || command -v fdfind) || {
 
 # A linked worktree's .git is a *file* pointing at the main repo, so matching
 # directories alone would hide every worktree. A symlink is a third kind.
-"$fd_cmd" --unrestricted --type d --type f --type l --glob '.git' "$HOME/gitrepos" 2>/dev/null |
+"$fd_cmd" --unrestricted --type d --type f --type l --glob '.git' "${1:-$HOME/gitrepos}" 2>/dev/null |
   sed 's#/.git/\?$##'

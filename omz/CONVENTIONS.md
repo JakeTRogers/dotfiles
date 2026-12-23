@@ -123,14 +123,21 @@ usage line stands in for a 🔴 line; which marker fits a message is left to rev
 📦, 🤖, 🗑️ and 🏷️ are allowed extras, where they are used today: 📦 for a program
 installed (`install_it`, `install_kubectl`), 🤖 for `ccm`'s call to Copilot, 🗑️ for a tag
 deleted (`git_delete_head_semver_tags`) and 🏷️ for a tag made (`git_tag_semver`) or missing
-(`repos`). Bare ⚠, without the variation selector that makes ⚠️, is not a status marker: it
-flags a sharp edge at the start of a docstring summary, an alias comment or a cheatsheet
-entry, which `cheat` highlights, and in the help that explains that edge.
+(`repos`). `gship` has one for each of its steps, in its plan and on the lines about the step
+during the run: 🔏 to sign, 📈 to bump, 🚀 to push, 📝 for the pull request, 🧪 for its checks,
+🔀 to merge and 🏷️ to tag, below a plan headed by 🚢. There ⏭️ takes the place of a skipped
+step's emoji and 🔴 that of one that stops the run, and what is left out is dimmed (`$txHalf`)
+rather than yellow.
+
+Bare ⚠, without the variation selector that makes ⚠️, is not a status marker: it flags a sharp
+edge at the start of a docstring summary, an alias comment or a cheatsheet entry, which `cheat`
+highlights, and in the help that explains that edge.
 
 `repos` starts each row of its table, and the preview of `cdr` each reason, with the marker of
 what a repository needs: 🔴, ⚠️, 🔵 or 🏷️, from most to least severe, or ✅ for nothing. Those
 report no action of the function, so they are not status lines: a 🔴 one goes to stdout with
 the rest, and names no function. `_by_severity` holds their order and colours.
+The rows of `gship`'s plan are not status lines either, so a 🔴 one goes to stdout there.
 The rows of `repopull`'s table are not status lines either: each starts with ✅ for a branch
 that moved, ⚠️ for one that had to stay or 🔴 for a failure.
 

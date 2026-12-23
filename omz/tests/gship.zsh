@@ -154,6 +154,29 @@ _gship_env() {  # _gship_env <command>...: run it in the clone, with the stand-i
 _gship_run() {  # _gship_run <snippet>: its output, stderr included, then its status
   _gship_env _isolated "{ $1 } 2>&1"'; print -r -- "status $?"'
 }
+# _gship_terminal <snippet> [<text> <keys>]...: run it as _gship_run does, but on
+# a terminal, with colours, and type the keys each time the terminal shows a text.
+_gship_terminal() {
+  local shown="$gship_gh/shown" keys="$gship_gh/keys" text typed i
+  rm -f -- "$keys"
+  mkfifo "$keys"
+  : > "$shown"
+  (
+    exec > "$keys"
+    for text typed in "${@:2}"; do
+      for i in {1..400}; do
+        grep -qF -- "$text" "$shown" && break
+        sleep 0.05
+      done
+      (( i < 400 )) || exit 1
+      print -rn -- "$typed"
+    done
+  ) &
+  TERMINAL_KEYS="$keys" _gship_env _isolated_terminal "$with_colours"'
+    { '"$1"' }; print -r -- "status $?"' > "$shown"
+  wait $!
+  _name_styles < "$shown"
+}
 _gship_state() {  # the branch, every ref here and on origin, and the changed files
   git -C "$gship_w" symbolic-ref HEAD 2>&1
   git -C "$gship_w" for-each-ref --format='%(refname) %(objectname)'
@@ -209,7 +232,7 @@ expect "gship --dry-run refuses uncommitted changes to tracked files too" \
 _gship_git reset -q --hard
 print new > "$gship_w/untracked"
 expect "gship does not refuse a file that git does not track" \
-  $'The plan for feat, with a squash merge:\nstatus 0' \
+  $'🚢 Ship feat with a squash merge\nstatus 0' \
   "$(_gship_run 'gship -s --dry-run' | sed -n '1p;$p')"
 rm -f -- "$gship_w/untracked"
 : > "$gship_gh/log"
@@ -240,7 +263,7 @@ _gship_refused "with a commitizen config that git_tag_semver does not read" \
 _gship_plan() {
   gship_before="$(_gship_state)"
   expect "gship --dry-run prints the plan $1" \
-    $'The plan for feat, with a squash merge:\n\n'"$2"$'\n\n🔵 Dry run: nothing changed.\nstatus 0' \
+    $'🚢 Ship feat with a squash merge\n\n'"$2"$'\n\n🔵 Dry run: nothing changed.\nstatus 0' \
     "$(_gship_run 'gship -s --dry-run')"
   expect "gship --dry-run changes nothing $1" "$gship_before" "$(_gship_state)"
 }
@@ -248,13 +271,13 @@ _gship_plan() {
 # Without commitizen: nothing is signed or pushed yet, and there is no pull request
 _gship_fixture plain
 _gship_plan "of a branch that was never pushed" \
-'  Sign and fold  run   gresign: 1 unsigned commit after origin/main
-  Bump           skip  not a commitizen repo
-  Push           run   to origin/feat, once the steps above have changed HEAD
-  Pull request   stop  no pull request for feat: create one with /pr, then run gship again
-  Checks         -     not reached
-  Merge          -     not reached
-  Tag            -     not reached'
+'  🔏 Sign and fold  gresign: 1 unsigned commit after origin/main
+  ⏭️ Bump           not a commitizen repo
+  🚀 Push           to origin/feat, once the steps above have changed HEAD
+  🔴 Pull request   no pull request for feat: create one with /pr, then run gship again
+  🧪 Checks         not reached
+  🔀 Merge          not reached
+  🏷️ Tag            not reached'
 expect "gship --dry-run asks gh only for the pull request" \
   'gh pr view --json number,url,state,isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,statusCheckRollup --jq "number=\(.number)", "url=\(.url)", "state=\(.state)", "draft=\(.isDraft)", "head=\(.headRefOid)", "base=\(.baseRefName)", "merge=\(.mergeStateStatus)", "review=\(.reviewDecision)", "checks=\(.statusCheckRollup | length)"' \
   "$(_gship_calls)"
@@ -263,13 +286,13 @@ _gship_sign
 _gship_git push -q origin feat
 _gship_pull_request
 _gship_plan "of a signed and pushed branch without commitizen, with each skipped step's reason" \
-'  Sign and fold  skip  all signed
-  Bump           skip  not a commitizen repo
-  Push           skip  origin/feat has HEAD
-  Pull request   open  #7 https://github.com/o/r/pull/7
-  Checks         skip  no checks
-  Merge          run   gh pr merge -d -s
-  Tag            skip  not a commitizen repo'
+'  ⏭️ Sign and fold  all signed
+  ⏭️ Bump           not a commitizen repo
+  ⏭️ Push           origin/feat has HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  ⏭️ Checks         no checks
+  🔀 Merge          gh pr merge -d -s
+  ⏭️ Tag            not a commitizen repo'
 
 # In a commitizen repo: an unsigned commit and its fixup, pushed before the
 # fixup was made, with commits that call for a new version
@@ -280,13 +303,13 @@ _gship_git commit -qa --fixup HEAD
 : > "$gship_cz/increment"
 _gship_pull_request checks=2
 _gship_plan "of an unsigned branch in a commitizen repo, with the version of the bump" \
-'  Sign and fold  run   gresign: 2 unsigned commits and 1 fixup after origin/main
-  Bump           run   czbnt: v1.1.0
-  Push           run   to origin/feat, once the steps above have changed HEAD
-  Pull request   open  #7 https://github.com/o/r/pull/7
-  Checks         run   the checks of the pushed commit, if any appear within a minute
-  Merge          run   gh pr merge -d -s, if GitHub then says it can merge
-  Tag            run   czt: v1.1.0'
+'  🔏 Sign and fold  gresign: 2 unsigned commits and 1 fixup after origin/main
+  📈 Bump           czbnt: v1.1.0
+  🚀 Push           to origin/feat, once the steps above have changed HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         the checks of the pushed commit, if any appear within a minute
+  🔀 Merge          gh pr merge -d -s, if GitHub then says it can merge
+  🏷️ Tag            czt: v1.1.0'
 expect "gship --dry-run asks cz only what it would bump" 'cz bump --dry-run --yes' "$(cat -- "$gship_cz/log")"
 # Signed and pushed, with a bump commit of its own
 _gship_git reset -q --hard HEAD~1
@@ -296,13 +319,13 @@ _gship_sign
 _gship_git push -q --force origin feat
 : > "$gship_cz/log"
 _gship_plan "of a branch that has its bump commit" \
-"  Sign and fold  skip  all signed
-  Bump           skip  the branch already has a bump commit ($(git -C "$gship_w" rev-parse --short HEAD))
-  Push           skip  origin/feat has HEAD
-  Pull request   open  #7 https://github.com/o/r/pull/7
-  Checks         run   gh pr checks --watch: 2 checks
-  Merge          run   gh pr merge -d -s
-  Tag            run   czt: the version the merge brings in"
+"  ⏭️ Sign and fold  all signed
+  ⏭️ Bump           the branch already has a bump commit ($(git -C "$gship_w" rev-parse --short HEAD))
+  ⏭️ Push           origin/feat has HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         gh pr checks --watch: 2 checks
+  🔀 Merge          gh pr merge -d -s
+  🏷️ Tag            czt: the version the merge brings in"
 expect "gship --dry-run does not ask cz about a branch that has its bump commit" '' "$(cat -- "$gship_cz/log")"
 # Commits that call for no new version
 _gship_fixture cz-none cz
@@ -310,13 +333,13 @@ _gship_sign
 _gship_git push -q origin feat
 _gship_pull_request checks=1
 _gship_plan "of a branch that needs no bump" \
-'  Sign and fold  skip  all signed
-  Bump           skip  cz bump finds no increment
-  Push           skip  origin/feat has HEAD
-  Pull request   open  #7 https://github.com/o/r/pull/7
-  Checks         run   gh pr checks --watch: 1 check
-  Merge          run   gh pr merge -d -s
-  Tag            skip  no version without a tag'
+'  ⏭️ Sign and fold  all signed
+  ⏭️ Bump           cz bump finds no increment
+  ⏭️ Push           origin/feat has HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         gh pr checks --watch: 1 check
+  🔀 Merge          gh pr merge -d -s
+  ⏭️ Tag            no version without a tag'
 
 # gresign --dry-run decides whether a run may start: a fixup with no target
 # among the commits does not fold
@@ -350,9 +373,44 @@ expect "gship stops before its plan when gresign --dry-run fails on a branch tha
 expect "gship merges nothing when gresign --dry-run fails on a branch that is all signed" \
   "$gship_before 0" "$(_gship_state) $(grep -c '^gh pr merge' "$gship_gh/log")"
 
+# In a terminal, what the run leaves out is dimmed. Anywhere else, and with
+# NO_COLOR, the plan and the question hold no escape sequence.
+_gship_fixture colours
+_gship_git push -q origin feat
+_gship_pull_request
+gship_before='🚢 Ship feat with a squash merge
+
+  🔏 Sign and fold  gresign: 1 unsigned commit after origin/main
+  ⏭️ Bump           not a commitizen repo
+  🚀 Push           to origin/feat, once the steps above have changed HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         the checks of the pushed commit, if any appear within a minute
+  🔀 Merge          gh pr merge -d -s, if GitHub then says it can merge
+  ⏭️ Tag            not a commitizen repo
+'
+expect "gship dims the skipped steps in a terminal" \
+"<cyan><bold>🚢 Ship feat with a squash merge<reset>
+
+  🔏 Sign and fold  gresign: 1 unsigned commit after origin/main
+<dim>  ⏭️ Bump           not a commitizen repo<reset>
+  🚀 Push           to origin/feat, once the steps above have changed HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         the checks of the pushed commit, if any appear within a minute
+  🔀 Merge          gh pr merge -d -s, if GitHub then says it can merge
+<dim>  ⏭️ Tag            not a commitizen repo<reset>
+
+<yellow>Proceed? [y/N]:<reset> n
+<yellow>⏭️ Aborted.<reset>
+status 1" "$(_gship_terminal 'gship -s' 'Proceed?' $'n\n')"
+expect "gship prints no escape sequence in a terminal with NO_COLOR" \
+  "$gship_before"$'\nProceed? [y/N]: n\n⏭️ Aborted.\nstatus 1' \
+  "$(NO_COLOR=1 _gship_terminal 'gship -s' 'Proceed?' $'n\n')"
+expect "gship prints no escape sequence in a pipe" \
+  "$gship_before"$'\nProceed? [y/N]: ⏭️ Aborted.\nstatus 1' "$(_gship_run "$with_colours gship -s" | _name_styles)"
+
 # --- A run ------------------------------------------------------------------
 _gship_lines() {  # _gship_lines <output>: the lines gship prints for its steps, and how it ended
-  print -r -- "$1" | grep -E '^(🔄|⏭️|🔵|✅|🔴) (Sign and fold|Bump|Push|Pull request|Checks|Merge|Tag|Aborted|Shipped|gship)[.: ]|^status '
+  print -r -- "$1" | grep -E '^(🔏|📈|🚀|📝|🧪|🔀|🏷️|⏭️|✅|🔴) (Sign and fold|Bump|Push|Pull request|Checks|Merge|Tag|Aborted|Shipped|gship)[.: ]|^status '
 }
 _gship_origin() {  # what origin has: its branches, then the subjects on main, newest first
   git --git-dir="$gship_up" for-each-ref --format='%(refname:short)' refs/heads | paste -sd ' '
@@ -374,13 +432,13 @@ expect "gship changes nothing when the plan is declined" "$gship_before" "$(_gsh
 gship_out="$(_gship_run 'print y | gship -s')"
 local gship_head="$(git --git-dir="$gship_up" rev-parse main^2)"
 expect "gship runs each step of its plan in turn, and waits for the checks of the commit it pushed" \
-"🔄 Sign and fold: gresign: 1 unsigned commit after origin/main
+"🔏 Sign and fold: gresign: 1 unsigned commit after origin/main
 ⏭️ Bump: not a commitizen repo
-🔄 Push: to origin/feat, a new branch
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: waiting up to a minute for the checks of ${gship_head[1,7]} to appear
-🔄 Checks: gh pr checks --watch: 2 checks
-🔄 Merge: gh pr merge -d -s
+🚀 Push: to origin/feat, a new branch
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: waiting up to a minute for the checks of ${gship_head[1,7]} to appear
+🧪 Checks: gh pr checks --watch: 2 checks
+🔀 Merge: gh pr merge -d -s
 ⏭️ Tag: not a commitizen repo
 ✅ Shipped feat
 status 0" "$(_gship_lines "$gship_out")"
@@ -406,12 +464,12 @@ print -r -- '✓ lint' > "$gship_gh/checks"
 gship_out="$(_gship_run 'print y | gship -m')"
 expect "gship bumps, pushes the bump, merges and tags the version, after the one question" \
 '⏭️ Sign and fold: all signed
-🔄 Bump: czbnt: v1.1.0
-🔄 Push: to origin/feat, 1 ahead
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: gh pr checks --watch: 1 check
-🔄 Merge: gh pr merge -d -m
-🔄 Tag: czt: v1.1.0
+📈 Bump: czbnt: v1.1.0
+🚀 Push: to origin/feat, 1 ahead
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: gh pr checks --watch: 1 check
+🔀 Merge: gh pr merge -d -m
+🏷️ Tag: czt: v1.1.0
 ✅ Shipped feat
 status 0' "$(_gship_lines "$gship_out")"
 expect "gship asks once, and the tag step does not ask again" 1 "$(print -r -- "$gship_out" | grep -c 'Proceed?')"
@@ -434,23 +492,23 @@ _gship_git push -q origin feat
 _gship_pull_request checks=1
 print -r -- '✓ lint' > "$gship_gh/checks"
 _gship_plan "with the version that origin has no tag for, in a clone without origin/HEAD" \
-'  Sign and fold  skip  all signed
-  Bump           skip  cz bump finds no increment
-  Push           skip  origin/feat has HEAD
-  Pull request   open  #7 https://github.com/o/r/pull/7
-  Checks         run   gh pr checks --watch: 1 check
-  Merge          run   gh pr merge -d -s
-  Tag            run   czt: v1.0.0'
+'  ⏭️ Sign and fold  all signed
+  ⏭️ Bump           cz bump finds no increment
+  ⏭️ Push           origin/feat has HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         gh pr checks --watch: 1 check
+  🔀 Merge          gh pr merge -d -s
+  🏷️ Tag            czt: v1.0.0'
 : > "$gship_cz/increment"
 gship_out="$(_gship_run 'gship -m --yes')"
 expect "gship tags every version without a tag in a clone without origin/HEAD" \
 '⏭️ Sign and fold: all signed
-🔄 Bump: czbnt: v1.1.0
-🔄 Push: to origin/feat, 1 ahead
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: gh pr checks --watch: 1 check
-🔄 Merge: gh pr merge -d -m
-🔄 Tag: czt: v1.0.0, v1.1.0
+📈 Bump: czbnt: v1.1.0
+🚀 Push: to origin/feat, 1 ahead
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: gh pr checks --watch: 1 check
+🔀 Merge: gh pr merge -d -m
+🏷️ Tag: czt: v1.0.0, v1.1.0
 ✅ Shipped feat
 status 0' "$(_gship_lines "$gship_out")"
 expect "gship leaves origin with a tag for each version" \
@@ -464,9 +522,9 @@ expect "gship leaves origin with a tag for each version" \
 _gship_fixture no-pr
 gship_out="$(_gship_run 'gship -s --yes')"
 expect "gship stops at a branch with no pull request and names /pr" \
-'🔄 Sign and fold: gresign: 1 unsigned commit after origin/main
+'🔏 Sign and fold: gresign: 1 unsigned commit after origin/main
 ⏭️ Bump: not a commitizen repo
-🔄 Push: to origin/feat, a new branch
+🚀 Push: to origin/feat, a new branch
 🔴 gship: no pull request for feat: create one with /pr, then run gship again
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship creates no pull request and merges nothing without one" '' "$(grep -v '^gh pr view ' "$gship_gh/log")"
@@ -475,13 +533,13 @@ expect "gship --yes asks nothing" 0 "$(print -r -- "$gship_out" | grep -c 'Proce
 gship_before="$(_gship_state)"
 gship_out="$(_gship_run 'gship -s')"
 expect "gship does not ask when its plan stops before any step runs" \
-'  Sign and fold  skip  all signed
-  Bump           skip  not a commitizen repo
-  Push           skip  origin/feat has HEAD
-  Pull request   stop  no pull request for feat: create one with /pr, then run gship again
-  Checks         -     not reached
-  Merge          -     not reached
-  Tag            -     not reached
+'  ⏭️ Sign and fold  all signed
+  ⏭️ Bump           not a commitizen repo
+  ⏭️ Push           origin/feat has HEAD
+  🔴 Pull request   no pull request for feat: create one with /pr, then run gship again
+  🧪 Checks         not reached
+  🔀 Merge          not reached
+  🏷️ Tag            not reached
 
 🔴 gship: no pull request for feat: create one with /pr, then run gship again
 status 1' "$(print -r -- "$gship_out" | tail -n +3)"
@@ -503,8 +561,8 @@ expect "gship stops at the first check that fails, and names it with its link" \
 '⏭️ Sign and fold: all signed
 ⏭️ Bump: not a commitizen repo
 ⏭️ Push: origin/feat has HEAD
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: gh pr checks --watch: 2 checks
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: gh pr checks --watch: 2 checks
 🔴 gship: the check smoke failed, so #7 was not merged: https://github.com/o/r/actions/runs/1/job/3
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship does not merge after a failed check" 0 "$(grep -c '^gh pr merge' "$gship_gh/log")"
@@ -518,21 +576,21 @@ expect "gship stops at the merge of a pull request that waits for a review" \
 '⏭️ Sign and fold: all signed
 ⏭️ Bump: not a commitizen repo
 ⏭️ Push: origin/feat has HEAD
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: gh pr checks --watch: 2 checks
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: gh pr checks --watch: 2 checks
 🔴 gship: #7 waits for a review: run gship again once it is approved
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship shows the stop in its plan" 1 \
-  "$(print -r -- "$gship_out" | grep -c '^  Merge          stop  #7 waits for a review: run gship again once it is approved$')"
+  "$(print -r -- "$gship_out" | grep -c '^  🔴 Merge          #7 waits for a review: run gship again once it is approved$')"
 _gship_pull_request checks=2 review=APPROVED
 gship_out="$(_gship_run 'gship -s --yes')"
 expect "gship run again after the review goes on at the merge" \
 '⏭️ Sign and fold: all signed
 ⏭️ Bump: not a commitizen repo
 ⏭️ Push: origin/feat has HEAD
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: gh pr checks --watch: 2 checks
-🔄 Merge: gh pr merge -d -s
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: gh pr checks --watch: 2 checks
+🔀 Merge: gh pr merge -d -s
 ⏭️ Tag: not a commitizen repo
 ✅ Shipped feat
 status 0' "$(_gship_lines "$gship_out")"
@@ -545,13 +603,13 @@ _gship_fixture no-checks
 _gship_pull_request
 gship_out="$(_gship_run 'gship -r --yes')"
 expect "gship treats a pull request as having no checks a minute after its push" \
-"🔄 Sign and fold: gresign: 1 unsigned commit after origin/main
+"🔏 Sign and fold: gresign: 1 unsigned commit after origin/main
 ⏭️ Bump: not a commitizen repo
-🔄 Push: to origin/feat, a new branch
-🔵 Pull request: #7 https://github.com/o/r/pull/7
-🔄 Checks: waiting up to a minute for the checks of $(git --git-dir="$gship_up" rev-parse --short=7 main^2) to appear
+🚀 Push: to origin/feat, a new branch
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: waiting up to a minute for the checks of $(git --git-dir="$gship_up" rev-parse --short=7 main^2) to appear
 ⏭️ Checks: no checks appeared within a minute of the push
-🔄 Merge: gh pr merge -d -r
+🔀 Merge: gh pr merge -d -r
 ⏭️ Tag: not a commitizen repo
 ✅ Shipped feat
 status 0" "$(_gship_lines "$gship_out")"
@@ -568,9 +626,9 @@ expect "gship skips the checks at once without a push of its own, and waits for 
 '⏭️ Sign and fold: all signed
 ⏭️ Bump: not a commitizen repo
 ⏭️ Push: origin/feat has HEAD
-🔵 Pull request: #7 https://github.com/o/r/pull/7
+📝 Pull request: #7 https://github.com/o/r/pull/7
 ⏭️ Checks: no checks
-🔄 Merge: gh pr merge -d -s
+🔀 Merge: gh pr merge -d -s
 ⏭️ Tag: not a commitizen repo
 ✅ Shipped feat
 status 0' "$(_gship_lines "$gship_out")"
@@ -612,9 +670,9 @@ _gship_git push -q origin feat
 _gship_pull_request
 gship_out="$(_gship_run 'gship -s --yes')"
 expect "gship stops at a push that origin refuses" \
-'🔄 Sign and fold: gresign: 1 unsigned commit after origin/main
+'🔏 Sign and fold: gresign: 1 unsigned commit after origin/main
 ⏭️ Bump: not a commitizen repo
-🔄 Push: to origin/feat, 1 ahead and 1 behind, with --force-with-lease
+🚀 Push: to origin/feat, 1 ahead and 1 behind, with --force-with-lease
 🔴 gship: the push to origin/feat failed, so nothing was merged
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship leaves the commit on origin that it never fetched, and merges nothing" \
@@ -654,7 +712,7 @@ _gship_git tag -d v1.1.0
 _gship_pull_request
 gship_out="$(_gship_run 'gship -m --yes')"
 expect "gship does not report a branch as shipped when its version cannot be tagged, and names czt" \
-'🔄 Merge: gh pr merge -d -m
+'🔀 Merge: gh pr merge -d -m
 🔴 gship: git_tag_semver --dry-run failed, so #7 is merged, but its version may not be tagged: run czt
 status 1' "$(_gship_lines "$gship_out" | tail -n 3)"
 expect "gship shows why git_tag_semver would not tag" 1 \

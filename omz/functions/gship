@@ -57,8 +57,10 @@ EOF
 fi
 
 local arg flag method current default step verdict detail stop_reason response config version_to_tag
+local emoji row dim reset
 local -a steps=(sign bump push pr checks merge tag) target rows
 local -A labels=(sign "Sign and fold" bump Bump push Push pr "Pull request" checks Checks merge Merge tag Tag)
+local -A emojis=(sign 🔏 bump 📈 push 🚀 pr 📝 checks 🧪 merge 🔀 tag 🏷️)
 local -A methods=(-m "a merge commit" -s "a squash merge" -r "a rebase merge") pr outcome
 integer commitizen=0 steps_to_run=0 dry_run=0 assume_yes=0
 
@@ -149,8 +151,9 @@ fi
 # Each step as it is now, or as the steps before it will leave it. Nothing
 # after a step that stops the run can be read yet. outcome holds the verdict
 # of each step read so far, for _gship_step to tell what is yet to run.
+_use_color && dim=$txHalf reset=$txReset
 for step in "${steps[@]}"; do
-  verdict=- detail="not reached"
+  verdict=- detail="not reached" emoji=$emojis[$step]
   if [[ -z $stop_reason ]]; then
     _gship_step "$step" plan || return 1
     outcome[$step]=$verdict
@@ -159,10 +162,18 @@ for step in "${steps[@]}"; do
       stop) stop_reason=$detail ;;
     esac
   fi
-  rows+=("$(printf '  %-13s  %-4s  %s' "$labels[$step]" "$verdict" "$detail")")
+  case $verdict in
+    skip) emoji=⏭️ ;;
+    stop) emoji=🔴 ;;
+  esac
+  # Only the label is padded: every emoji takes two columns in a terminal, but
+  # zsh counts one or none for some of them
+  row="  $emoji ${(r:13:)labels[$step]}  $detail"
+  [[ $verdict == (skip|-) ]] && row="$dim$row$reset"
+  rows+=("$row")
 done
 
-pprint "The plan for $current, with $methods[$method]:" "$fgCyan" "$txBold"
+pprint "🚢 Ship $current with $methods[$method]" "$fgCyan" "$txBold"
 echo
 print -rl -- "${rows[@]}"
 echo
@@ -176,7 +187,8 @@ if (( ! steps_to_run )); then
   return 1
 fi
 if (( ! assume_yes )); then
-  printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
+  pprint -n "Proceed? [y/N]:" "$fgYellow"
+  print -n ' '
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
     pprint "⏭️ Aborted." "$fgYellow"
@@ -192,14 +204,14 @@ for step in "${steps[@]}"; do
   _gship_step "$step" run || return 1
   outcome[$step]=$verdict
   case $verdict in
-    skip) pprint "⏭️ $labels[$step]: $detail" "$fgYellow" ;;
-    open) pprint "🔵 $labels[$step]: $detail" "$fgBlue" ;;
+    skip) pprint "⏭️ $labels[$step]: $detail" "$txHalf" ;;
+    open) pprint "$emojis[$step] $labels[$step]: $detail" "$fgBlue" ;;
     stop)
       pprint "🔴 gship: $detail" "$fgRed" >&2
       return 1
       ;;
     run)
-      pprint "🔄 $labels[$step]: $detail" "$fgBlue"
+      pprint "$emojis[$step] $labels[$step]: $detail" "$fgBlue"
       _gship_step "$step" act || return 1
       outcome[$step]=done
       ;;

@@ -93,13 +93,14 @@ _isolated() {
 }
 
 # Run a snippet as _isolated does, but on a pseudo-terminal of its own, which
-# stdout and stderr both go to.
+# stdout and stderr both go to. Nothing is typed there, unless TERMINAL_KEYS
+# names a file, such as a fifo, to type what it holds.
 _isolated_terminal() {
   local snippet="$1"; shift
   local -a run=(zsh -f -c "$isolated_zsh" zsh "$COLUMNS" "$functions_dir" "$snippet" "$@")
   ( cd -- "${TESTCWD:-$scratch}" || return 1
   PATH="$no_fzf:$PATH" TERM=xterm-256color SHELL=/bin/sh \
-    script -qec "${(j: :)${(@qq)run}}" /dev/null < /dev/null )
+    script -qec "${(j: :)${(@qq)run}}" /dev/null < "${TERMINAL_KEYS:-/dev/null}" )
 }
 
 # A start for a snippet: the colour variables as an interactive shell exports
@@ -107,7 +108,7 @@ _isolated_terminal() {
 # empty.
 local with_colours='
   fgRed=$'"'\e[31m'"' fgGreen=$'"'\e[32m'"' fgYellow=$'"'\e[33m'"' fgBlue=$'"'\e[34m'"'
-  fgCyan=$'"'\e[36m'"' txBold=$'"'\e[1m'"' txReset=$'"'\e[0m'"'
+  fgCyan=$'"'\e[36m'"' txBold=$'"'\e[1m'"' txHalf=$'"'\e[2m'"' txReset=$'"'\e[0m'"'
   '
 
 # Name each style in what a check compares, as in "<red>text<reset>", and show
@@ -116,7 +117,7 @@ local with_colours='
 _name_styles() {
   sed $'s/\r$//
     s/\e\\[31m/<red>/g; s/\e\\[32m/<green>/g; s/\e\\[33m/<yellow>/g; s/\e\\[34m/<blue>/g
-    s/\e\\[36m/<cyan>/g; s/\e\\[1m/<bold>/g; s/\e\\[0m/<reset>/g; s/\e/^[/g'
+    s/\e\\[36m/<cyan>/g; s/\e\\[1m/<bold>/g; s/\e\\[2m/<dim>/g; s/\e\\[0m/<reset>/g; s/\e/^[/g'
 }
 
 # Run a call as _isolated does and print its stdout, then "stderr: " and its

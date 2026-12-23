@@ -19,10 +19,10 @@
 #       GitHub to catch up; or act to run it
 # Inputs:
 #   The caller's current (the branch), method (-m, -s or -r), target (the words
-#   of _push_target), commitizen (1 in a commitizen repo) and outcome: the
-#   verdict of each step as it was last read, or done once it ran. A step whose
-#   outcome is run is yet to run, which only the plan has of a step before
-#   this one.
+#   of _push_target), commitizen (1 in a commitizen repo), emojis and labels
+#   (those of each step, for its lines) and outcome: the verdict of each step as
+#   it was last read, or done once it ran. A step whose outcome is run is yet to
+#   run, which only the plan has of a step before this one.
 # Outputs:
 #   plan and run set verdict to run, skip or stop, or to open for a pull
 #   request, where nothing runs, and detail to what the step runs, why it is
@@ -177,7 +177,7 @@ case $step-$mode in
           (( i )) && sleep 5
           _gship_pr || return 1
           [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )) && break
-          (( i )) || pprint "🔄 Checks: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
+          (( i )) || pprint "$emojis[$step] $labels[$step]: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
         done
         if [[ $pr[head] != "$head" ]]; then
           verdict=stop detail="GitHub does not show ${head[1,7]}, which was pushed, as the head of #$pr[number] yet: run gship again"

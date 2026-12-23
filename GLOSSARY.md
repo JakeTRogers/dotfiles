@@ -119,7 +119,7 @@ Making each **Fixup** part of its target while the branch is rewritten. A **Fixu
 _Avoid_: autosquash (as a verb), meld
 
 **Ship**:
-Taking a finished branch through signing, its pull request's checks and merge, to its version tag.
+Taking a finished branch through signing, its pull request, opened if it has none, and that pull request's checks and merge, to its version tag.
 _Avoid_: land (what gwtland does with a worktree's branch)
 
 ### GitHub

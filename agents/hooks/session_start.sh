@@ -14,6 +14,12 @@
 # glob that matches nothing stops its command, so the line drops those aliases
 # and that option.
 #
+# zsh does not split an unquoted variable into words. A command kept in one is
+# then looked up as one long name, which can read like a check that found
+# nothing, and a loop over one runs once for the whole text, with no error. So
+# the line turns on sh_word_split, which also splits an unquoted path that has a
+# space in it, as bash does.
+#
 # The directory is the one omz/configure.sh links to the Checkout's
 # omz/functions, resolved here so a Dev container that bind mounts ~/.claude
 # gets its own. Without it, or without a writable CLAUDE_ENV_FILE, nothing is
@@ -29,7 +35,7 @@ env_file="${CLAUDE_ENV_FILE-}"
 # on it yet. Single-quote the directory, so no character in it is expanded. The
 # case comes last, for its status of 0: unalias fails when it matches no alias.
 quoted="'${dir//\'/\'\\\'\'}'"
-line="[ -z \"\${ZSH_VERSION-}\" ] || { unalias -m '?'; setopt no_nomatch; case \":\${FPATH-}:\" in *:${quoted}:*) ;; *) FPATH=${quoted}\${FPATH:+\":\${FPATH}\"} ;; esac; }"
+line="[ -z \"\${ZSH_VERSION-}\" ] || { unalias -m '?'; setopt no_nomatch sh_word_split; case \":\${FPATH-}:\" in *:${quoted}:*) ;; *) FPATH=${quoted}\${FPATH:+\":\${FPATH}\"} ;; esac; }"
 
 # A resume or compaction may run the hook again on the same file
 grep -qxF -- "${line}" "${env_file}" 2>/dev/null && exit 0

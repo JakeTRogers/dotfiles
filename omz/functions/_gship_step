@@ -19,16 +19,17 @@
 #       GitHub to catch up; or act to run it
 # Inputs:
 #   The caller's current (the branch), method (-m, -s or -r), target (the words
-#   of _push_target), commitizen (1 in a commitizen repo) and outcome: the
-#   verdict of each step as it was last read, or done once it ran. A step whose
-#   outcome is run is yet to run, which only the plan has of a step before
-#   this one.
+#   of _push_target), commitizen (1 in a commitizen repo), emojis and labels
+#   (those of each step, for its lines) and outcome: the verdict of each step as
+#   it was last read, or done once it ran. A step whose outcome is run is yet to
+#   run, which only the plan has of a step before this one.
 # Outputs:
 #   plan and run set verdict to run, skip or stop, or to open for a pull
 #   request, where nothing runs, and detail to what the step runs, why it is
-#   skipped or what the run stops for. Two things are kept for the steps that
-#   follow: pr (_gship_pr), and version_to_tag, the version that the merge
-#   will bring in, empty when it brings none. The caller declares them all.
+#   skipped or what the run stops for. Three things are kept for later: pr
+#   (_gship_pr), version_to_tag, the version that the merge will bring in,
+#   empty when it brings none, and untagged, the versions that the tag step
+#   tags, as "v1.0.0, v1.1.0". The caller declares them all.
 # Returns:
 #   0 with a verdict, or when the step ran; 1 when its state cannot be read or
 #   the step fails, with a failure line that names the caller
@@ -37,11 +38,12 @@
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local step=$1 mode=$2
-local out line range scope counts head why failed boundary boundary_name
+local out line program range scope counts head answer why failed boundary boundary_name
 # Where the branch is pushed, and its commit there as this checkout knows it,
 # if it has one
 local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
-local -a parts tags push_flags
+local -a parts tags push_flags session
+local opens_with create_it="create one with /pr, then run gship again"
 integer unsigned=0 fixups=0 mergeable=0 ahead behind rc i
 [[ $mode == act ]] || verdict=run detail=''
 
@@ -152,39 +154,93 @@ case $step-$mode in
     fi
     ;;
 
-  # Nothing runs for an open pull request: the steps after it need one
+  # Nothing runs for an open pull request. For a branch that never had one, an
+  # agent opens it, in a session that needs the terminal.
+  pr-*)
+    program=$(_ai_program 2>/dev/null)
+    case $program in
+      claude) opens_with=/pr session=(claude /pr) ;;
+      # copilot has a /pr command of its own, which works on a pull request that
+      # there is, so its prompt names the skill in words
+      copilot)
+        opens_with="the pr skill"
+        session=(copilot -i "Open a pull request for the current branch with the pr skill. The branch is already pushed.")
+        ;;
+    esac
+    # On to the arm of the mode
+    ;|
   pr-(plan|run))
     _gship_pr || return 1
     case $pr[state] in
       OPEN) verdict=open detail="#$pr[number] $pr[url]" ;;
-      '')   verdict=stop detail="no pull request for $current: create one with /pr, then run gship again" ;;
-      *)    verdict=stop detail="no open pull request for $current (#$pr[number] is ${pr[state]:l}): create one with /pr, then run gship again" ;;
+      '')
+        if [[ -t 0 && -t 1 && -n $program ]]; then
+          detail="none yet: $program opens it with $opens_with"
+        else
+          verdict=stop detail="no pull request for $current: $create_it"
+        fi
+        ;;
+      *)    verdict=stop detail="no open pull request for $current (#$pr[number] is ${pr[state]:l}): $create_it" ;;
     esac
     ;;
 
+  pr-act)
+    head=$(git rev-parse HEAD)
+    command "${session[@]}"
+    # The merge deletes the branch here too, and with it a commit that was never
+    # pushed, so the next run signs and pushes what the session made. Its status
+    # says nothing of the pull request.
+    if [[ $(git symbolic-ref --quiet HEAD) != "refs/heads/$current" || $(git rev-parse HEAD) != "$head" ]]; then
+      pprint "🔴 $caller: HEAD has moved during the $program session, so the pull request may lack a commit: run gship again" "$fgRed" >&2
+      return 1
+    fi
+    if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+      pprint "🔴 $caller: tracked files have uncommitted changes after the $program session: commit or stash them, then run gship again" "$fgRed" >&2
+      return 1
+    fi
+    _gship_pr || return 1
+    if [[ $pr[state] != OPEN ]]; then
+      pprint "🔴 $caller: $program left no open pull request for $current: $create_it" "$fgRed" >&2
+      return 1
+    fi
+    pprint "$emojis[$step] $labels[$step]: #$pr[number] $pr[url]" "$fgBlue"
+    ;;
+
   checks-(plan|run))
-    case $outcome[push] in
-      run)
+    # A pull request that this run opened has no checks at first either
+    case $outcome[pr]-$outcome[push] in
+      run-*)
+        detail="the checks of the new pull request, if any appear within a minute"
+        return 0
+        ;;
+      *-run)
         detail="the checks of the pushed commit, if any appear within a minute"
         return 0
         ;;
-      done)
+      done-*|*-done)
         # GitHub reports no checks for a short time after a push, and the old
         # head's until it has the new one. No sign of them after a minute means
-        # the pull request has none.
-        head=$(git rev-parse HEAD)
+        # the pull request has none. A branch that was pushed before this run
+        # opened its pull request can have the checks of that push, finished
+        # even, before those that the pull request starts: wait for one of them,
+        # and after the minute go on with the checks there are.
+        head=${tip:-$(git rev-parse HEAD)}
         for (( i = 0; i <= 12; i++ )); do
           (( i )) && sleep 5
           _gship_pr || return 1
-          [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )) && break
-          (( i )) || pprint "🔄 Checks: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
+          if [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )); then
+            [[ $outcome[pr] == done ]] || break
+            [[ $(gh pr checks --json event \
+              --jq 'any(.event | IN("pull_request", "pull_request_target"))' 2>/dev/null) == true ]] && break
+          fi
+          (( i )) || pprint "$emojis[$step] $labels[$step]: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
         done
         if [[ $pr[head] != "$head" ]]; then
-          verdict=stop detail="GitHub does not show ${head[1,7]}, which was pushed, as the head of #$pr[number] yet: run gship again"
+          verdict=stop detail="GitHub does not show ${head[1,7]}, the commit on $to, as the head of #$pr[number] yet: run gship again"
           return 0
         fi
         if (( ! ${pr[checks]:-0} )); then
-          verdict=skip detail="no checks appeared within a minute of the push"
+          verdict=skip detail="no checks appeared within a minute"
           return 0
         fi
         ;;
@@ -240,7 +296,7 @@ case $step-$mode in
     fi
     if [[ -n $why ]]; then
       verdict=stop detail="#$pr[number] $why"
-    elif [[ $outcome[push] == run ]] ||
+    elif [[ $outcome[push] == run || $outcome[pr] == run ]] ||
          { (( ! mergeable )) && [[ $outcome[checks] == run || ( $mode == plan && $pr[merge] == UNKNOWN ) ]] }; then
       # A push to come changes GitHub's answer, and so can the checks. The plan
       # does not wait for an answer either.
@@ -290,14 +346,30 @@ case $step-$mode in
     # The version that the merge is yet to bring in is not on origin
     [[ $outcome[merge] == run && -n $version_to_tag ]] && tags+=("$version_to_tag")
     if (( ${#tags} )); then
-      detail="czt: ${(j:, :)tags}"
+      untagged=${(j:, :)tags}
+      detail="czt: $untagged"
+      [[ -t 0 ]] && detail+=", after you press Enter"
     else
       verdict=skip detail="no version without a tag"
     fi
     ;;
   tag-act)
+    # The checks can take long, and a signing key that wants a touch blinks for
+    # a short time only, so somebody has to be there first. --yes answers for
+    # the plan, not for that. Without a terminal there is nobody to wait for.
+    if [[ -t 0 ]]; then
+      # An Enter typed during the steps before is no answer to this
+      while read -t 0 -s -k 1 answer; do :; done
+      # On the terminal, also where the output goes to a pipe
+      print -n '\a' > /dev/tty
+      pprint "$emojis[$step] Merged, and waiting for a tag: $untagged. Ctrl-C leaves it untagged, and czt tags it later." "$fgBlue"
+      pprint -n "Press Enter to sign the tag and push it:" "$fgYellow"
+      print -n ' '
+      # Without an Enter, as at the end of the input, nothing is tagged
+      read -r answer || { rc=1; echo }
+    fi
     # --yes: the plan was confirmed, and this is a step of it
-    if ! git_tag_semver --yes; then
+    if (( rc )) || ! git_tag_semver --yes; then
       pprint "🔴 $caller: #$pr[number] is merged, but its version is not tagged: run czt" "$fgRed" >&2
       return 1
     fi

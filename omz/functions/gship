@@ -1,11 +1,11 @@
 #######################################
-# gship - ⚠ Ship the current branch: sign it, bump, push, wait for its pull request's checks, merge and tag
+# gship - ⚠ Ship the current branch: sign it, bump, push, open its pull request, wait for the checks, merge and tag
 # Arguments:
 #   -m, --merge    Merge with a merge commit
 #   -s, --squash   Squash and merge
 #   -r, --rebase   Rebase and merge
 #   -n, --dry-run  Print the plan, then stop
-#   -y, --yes      Skip the confirmation prompt
+#   -y, --yes      Skip the confirmation prompt, but not the wait before the tag
 #   -h, --help     Show help
 # Outputs:
 #   The plan, one row for each step, then the progress of each step
@@ -22,16 +22,16 @@ local MATCH MBEGIN MEND
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   _print_help <<'EOF'
 Usage: gship (-m | -s | -r) [--dry-run] [--yes]
-Ship the current branch: take it through signing, its pull request's checks and merge, to its version tag. It reads the state of the repository and of GitHub, prints the plan with a row for each step, asks once, then runs the steps in that order and stops at the first one that fails.
+Ship the current branch: take it through signing, its pull request, opened if it has none, and that pull request's checks and merge, to its version tag. It reads the state of the repository and of GitHub, prints the plan with a row for each step, asks once, then runs the steps in that order and stops at the first one that fails.
 
 Each step runs, is skipped with its reason, or stops the run:
   Sign and fold  gresign, when commits after the Rewrite boundary are unsigned or there are fixups. Nothing runs unless gresign --dry-run succeeds first, also when there is nothing to sign: a fixup that does not fold stops the run before it starts, and so does a merge commit on the branch.
   Bump           czbnt, in a commitizen repo (as git_tag_semver detects one), when cz bump --dry-run finds an increment and the branch has no bump commit after its Branch base. The plan shows the version.
   Push           ⚠ Pushes with --force-with-lease --force-if-includes, as gpushstack does, when the branch's upstream, or the same-named branch on origin, lacks HEAD.
-  Pull request   The branch needs an open one. gship creates none: without one the run stops there and names /pr.
-  Checks         gh pr checks --watch, when the pull request has checks. The first check that fails stops the run. After a push of its own, gship waits up to a minute for checks to appear before it takes the pull request to have none.
+  Pull request   A branch that never had one gets one from an agent: an interactive session of claude, given /pr, or of copilot, asked for the pr skill, when claude is not installed. When the session ends with an open pull request, the run goes on without another question. It stops when there is none, and also when HEAD has moved since the session began or tracked files have uncommitted changes. Without a terminal, or with neither program installed, and for a branch whose pull request is closed or merged, no session starts: the run stops there and names /pr.
+  Checks         gh pr checks --watch, when the pull request has checks. The first check that fails stops the run. After a push of its own, or for a pull request that this run opened, gship waits up to a minute for checks to appear before it takes the pull request to have none. When this run opened the pull request, the checks of an earlier push do not end that wait: it lasts until a pull request event has started one, and after the minute the run goes on with the checks there are.
   Merge          ⚠ gh pr merge -d with the method given, which deletes the branch, local and remote, when GitHub says the pull request can merge. Otherwise the run stops and says what the pull request waits for, such as a review.
-  Tag            git_tag_semver --yes (czt), in a commitizen repo, when git_tag_semver --dry-run finds a version without a tag, as the one that the merge brought in. For the plan it is asked too, so the plan fetches origin's default branch, and what it refuses stops the run before it starts.
+  Tag            git_tag_semver --yes (czt), in a commitizen repo, when git_tag_semver --dry-run finds a version without a tag, as the one that the merge brought in. For the plan it is asked too, so the plan fetches origin's default branch, and what it refuses stops the run before it starts. In a terminal, gship rings the bell and waits for Enter before it signs the tag, also with --yes, so that somebody is there to touch the key. Ctrl-C leaves the version untagged: run czt later, since the checkout is on the default branch by then and gship refuses that.
 
 The merge method is required: there is no default. The wait for the checks has no time limit: interrupt it, and run gship again.
 
@@ -44,21 +44,23 @@ Options:
   -s, --squash   Squash and merge
   -r, --rebase   Rebase and merge
   -n, --dry-run  Print the plan, then stop
-  -y, --yes      Skip the confirmation prompt
+  -y, --yes      Skip the confirmation prompt, but not the wait before the tag
   -h, --help     Show this help
 
 Examples:
   See what a run would do
     gship -s --dry-run
-  Ship the branch with a merge commit, without being asked
+  Ship the branch with a merge commit, without being asked about the plan
     gship -m --yes
 EOF
   return 0
 fi
 
-local arg flag method current default step verdict detail stop_reason response config version_to_tag
+local arg flag method current default step verdict detail stop_reason response config version_to_tag untagged
+local emoji row dim reset
 local -a steps=(sign bump push pr checks merge tag) target rows
 local -A labels=(sign "Sign and fold" bump Bump push Push pr "Pull request" checks Checks merge Merge tag Tag)
+local -A emojis=(sign 🔏 bump 📈 push 🚀 pr 📝 checks 🧪 merge 🔀 tag 🏷️)
 local -A methods=(-m "a merge commit" -s "a squash merge" -r "a rebase merge") pr outcome
 integer commitizen=0 steps_to_run=0 dry_run=0 assume_yes=0
 
@@ -149,8 +151,9 @@ fi
 # Each step as it is now, or as the steps before it will leave it. Nothing
 # after a step that stops the run can be read yet. outcome holds the verdict
 # of each step read so far, for _gship_step to tell what is yet to run.
+_use_color && dim=$txHalf reset=$txReset
 for step in "${steps[@]}"; do
-  verdict=- detail="not reached"
+  verdict=- detail="not reached" emoji=$emojis[$step]
   if [[ -z $stop_reason ]]; then
     _gship_step "$step" plan || return 1
     outcome[$step]=$verdict
@@ -159,10 +162,18 @@ for step in "${steps[@]}"; do
       stop) stop_reason=$detail ;;
     esac
   fi
-  rows+=("$(printf '  %-13s  %-4s  %s' "$labels[$step]" "$verdict" "$detail")")
+  case $verdict in
+    skip) emoji=⏭️ ;;
+    stop) emoji=🔴 ;;
+  esac
+  # Only the label is padded: every emoji takes two columns in a terminal, but
+  # zsh counts one or none for some of them
+  row="  $emoji ${(r:13:)labels[$step]}  $detail"
+  [[ $verdict == (skip|-) ]] && row="$dim$row$reset"
+  rows+=("$row")
 done
 
-pprint "The plan for $current, with $methods[$method]:" "$fgCyan" "$txBold"
+pprint "🚢 Ship $current with $methods[$method]" "$fgCyan" "$txBold"
 echo
 print -rl -- "${rows[@]}"
 echo
@@ -176,7 +187,8 @@ if (( ! steps_to_run )); then
   return 1
 fi
 if (( ! assume_yes )); then
-  printf '%b' "${fgYellow}Proceed? [y/N]:${txReset} "
+  pprint -n "Proceed? [y/N]:" "$fgYellow"
+  print -n ' '
   read -r response
   if [[ ! "$response" =~ ^[Yy]([Ee][Ss])?$ ]]; then
     pprint "⏭️ Aborted." "$fgYellow"
@@ -192,14 +204,14 @@ for step in "${steps[@]}"; do
   _gship_step "$step" run || return 1
   outcome[$step]=$verdict
   case $verdict in
-    skip) pprint "⏭️ $labels[$step]: $detail" "$fgYellow" ;;
-    open) pprint "🔵 $labels[$step]: $detail" "$fgBlue" ;;
+    skip) pprint "⏭️ $labels[$step]: $detail" "$txHalf" ;;
+    open) pprint "$emojis[$step] $labels[$step]: $detail" "$fgBlue" ;;
     stop)
       pprint "🔴 gship: $detail" "$fgRed" >&2
       return 1
       ;;
     run)
-      pprint "🔄 $labels[$step]: $detail" "$fgBlue"
+      pprint "$emojis[$step] $labels[$step]: $detail" "$fgBlue"
       _gship_step "$step" act || return 1
       outcome[$step]=done
       ;;

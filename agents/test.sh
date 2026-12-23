@@ -241,6 +241,25 @@ else
   pass "a glob that matches nothing is passed on as it is, as in bash"
 fi
 
+# zsh looks up a command kept in a variable as one long name, and runs a loop
+# over a variable once for the whole text. bash splits both into words.
+if ! out="$(stub_shell "cmd='printf <%s>'; \$cmd one two")" || [ "${out}" != '<one><two>' ]; then
+  fail "a command kept in a variable, after the env file: ${out}"
+else
+  pass "a command kept in a variable runs with its arguments, as in bash"
+fi
+if ! out="$(stub_shell "files=\$'one\ntwo\nthree'; for f in \$files; do echo \"<\$f>\"; done")" ||
+  [ "${out}" != $'<one>\n<two>\n<three>' ]; then
+  fail "a loop over a variable of several lines, after the env file: ${out}"
+else
+  pass "a loop over a variable of several lines runs once per line, as in bash"
+fi
+if ! out="$(stub_shell "name='one two'; printf '<%s>' \"\$name\"")" || [ "${out}" != '<one two>' ]; then
+  fail "a quoted variable with a space in it, after the env file: ${out}"
+else
+  pass "a quoted variable with a space in it stays one word"
+fi
+
 # Sourcing the env file again leaves the functions directory first on fpath,
 # and on it once
 if ! out="$(stub_shell "source ${env_file@Q}; print -rl -- \"\${fpath[@]}\"")" ||

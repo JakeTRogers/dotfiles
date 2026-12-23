@@ -5,7 +5,8 @@
 #   -h, --help     Show help
 #   Start branch (optional, defaults to the branch's upstream when that is a
 #   local branch, as the worktree hooks, git worktree add --track and the
-#   shared post-checkout hook set it)
+#   shared post-checkout hook set it; the default branch, as origin/HEAD names
+#   it, has to be given)
 # Outputs:
 #   Rebases the current worktree's branch, unsigned, onto the start branch,
 #   leaving out the commits the start branch has rewritten or removed since
@@ -16,9 +17,10 @@
 #   already landed stays a commit of its own, for gresign to fold. When
 #   folding changes the files at the end of the branch, as a fixup does that
 #   restores what a commit after its target removed, the fold is undone and
-#   the files are named, before the fast-forward. Each refusal or failure says
-#   what to do next and leaves the start branch as it was and the worktree in
-#   place.
+#   the files are named, before the fast-forward. When only the upstream names
+#   the default branch, it refuses, also with --dry-run. Each refusal or
+#   failure says what to do next and leaves the start branch as it was and the
+#   worktree in place.
 # Returns:
 #   0 once the branch has landed and the worktree is gone, 1 otherwise, also
 #   when folding would have changed the files
@@ -37,6 +39,8 @@ Land the branch of the linked worktree you are in on the branch it started from,
 
 The start branch is the argument, or else the branch's upstream when that is a local branch. The worktree hooks in agents/hooks set it, as does git worktree add -b <name> --track <path> <start branch>. On any other new worktree whose branch has none, such as one Copilot CLI adds, the shared post-checkout hook in git/git-template/hooks sets it to the branch of the checkout it was added from, when that branch is at the same commit and the command gave the new branch no other start point.
 
+gwtland lands on the default branch, as origin/HEAD names it, only when that is given as the argument. A worktree added while it is checked out has it as its upstream, which does not say that the commits are meant to go straight onto it, so without an argument gwtland then refuses, also with --dry-run, and changes nothing. It gives the commands that land the commits on a new branch instead, made from the default branch. In a repository without origin/HEAD, as one without a remote, any upstream that is a local branch will do.
+
 Refuses, changing nothing, in the main worktree, with a detached HEAD, with uncommitted or untracked files, with a rebase, merge, cherry-pick or revert in progress, and in a locked worktree. A rebase that stops, on a conflict or on a fixup that undoes all of its target, is left in progress for you to finish; then run gwtland again. If the fast-forward fails, the worktree is kept and the message says why.
 
 Folding can change the files at the end of the branch even when every commit applies: a fixup that restores what a commit after its target removed folds in before that removal. gwtland then undoes the fold, names the files and stops before step 3, with the start branch, the worktree and the branch in place, and does the same when run again. Make that fixup an ordinary commit, with a subject that does not start with fixup!, squash! or amend!, then run gwtland again. To land the folded result on purpose, fold by hand with the rebase of step 2 (GIT_SEQUENCE_EDITOR=: git -c commit.gpgsign=false rebase --interactive --autosquash --empty=drop --no-update-refs <start branch>), which leaves no fixups to fold, then run gwtland again.
@@ -50,7 +54,7 @@ Options:
 Examples:
   Land a worktree branch that tracks its start branch
     gwtland
-  Land it on main, whatever its upstream
+  Land it on main, whatever its upstream, also when main is the default branch
     gwtland main
 EOF
   return 0
@@ -166,6 +170,22 @@ if ! git show-ref --verify --quiet "refs/heads/$start"; then
 fi
 if [[ $start == "$branch" ]]; then
   pprint "🔴 gwtland: the start branch is $branch itself; run gwtland <start branch> with the branch it started from" "$fgRed" >&2
+  return 1
+fi
+# A worktree added while the default branch is checked out has it as its
+# upstream, so that alone does not say that the commits are meant to go
+# straight onto it. An agent reads this message, so the new branch comes first
+# and $start with its condition. The commands are there to be run as printed,
+# from this worktree: git branch checks nothing out, so unlike a switch in the
+# main worktree it also works when that one has uncommitted changes or is bare.
+# $upstream is empty when the start branch was given.
+if [[ -n $upstream && $(git symbolic-ref --quiet refs/remotes/origin/HEAD) == "refs/remotes/origin/$start" ]]; then
+  pprint "🔴 gwtland: $start, which $branch started from, is the default branch, as origin/HEAD names it, and gwtland lands there only when told to; nothing changed" "$fgRed" >&2
+  pprint "  To land on a new branch instead, make it from $start, then name it:" >&2
+  pprint "    git branch <new branch> ${(q-)start}" >&2
+  pprint "    gwtland <new branch>" >&2
+  pprint "  Only when the commits are meant to go straight onto $start, and not to get past this refusal:" >&2
+  pprint "    gwtland ${(q-)start}" >&2
   return 1
 fi
 

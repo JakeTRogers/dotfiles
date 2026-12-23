@@ -76,6 +76,7 @@ curated=(
   $'picker\tkey\tALT-ENTER\tAccept without the remote prefix\ttxt:In branches and each-ref, yields "main" rather than\\n"origin/main".'
   $'picker\tkey\tCTRL-X\tDrop stash or remove worktree\ttxt:⚠ Destructive, and takes effect immediately without a\\nconfirmation prompt.'
   $'picker\tkey\tCTRL-/\tCycle the preview window layout\ttxt:Rotates through down / hidden / default. Set for the fzf-git\\npickers by the _fzf_git_fzf override in fzf/fzf.zsh.'
+  $'picker\tkey\tALT-W\tWrap the preview, or cut its long lines off\ttxt:The fzf-git pickers wrap the long lines of a preview. ALT-W\\nshows them cut off, one row each, and wraps them again. fzf\\ncannot scroll a preview sideways.\\n\\nSet by the _fzf_git_fzf override in fzf/fzf.zsh.'
   $'picker\tkey\tTAB\tMulti-select\ttxt:fzf-git pickers run with --multi, so TAB marks several\\nentries and they are all inserted, space separated.'
 
   $'tmux\tkey\tALT-←/→/↑/↓\tMove between panes, no prefix\ttxt:Bound in tmux/tmux.conf with `bind -n`, so no CTRL-B first.\\n\\nThe prefixed equivalents are CTRL-B h/j/k/l and CTRL-B arrows.'

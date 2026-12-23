@@ -328,6 +328,101 @@ gwl_out="$(_gwl_run 'gwtland main')"; gwl_rc=$?
 expect "gwtland <start branch> lands a branch with no upstream" 0 "$gwl_rc"
 expect "gwtland <start branch> fast-forwards that branch" 'W1|C2|C1' "$(_gwl_log main)"
 
+# gwtland lands on the default branch, as origin/HEAD names it, only when that is
+# given as the argument: when only the upstream names it, gwtland refuses and
+# changes nothing. The checks above, in a repository without origin/HEAD, land on
+# main with no argument.
+_gwl_origin_head() {  # have origin/HEAD in $gwl name main, as in a clone
+  _fixture_git -C "$gwl" update-ref refs/remotes/origin/main main
+  _fixture_git -C "$gwl" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+_gwl_default_fixture() {  # a fresh fixture whose origin/HEAD names main
+  _gwl_fixture
+  _gwl_origin_head
+}
+_gwl_commands() {  # the commands that the refusal in $gwl_out gives, one per line
+  print -r -- "$gwl_out" | sed -n 's/^    //p'
+}
+_gwl_default_fixture
+_gwl_commit "$gwl" f C2
+gwl_main="$(git -C "$gwl" rev-parse main)" gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland refuses the default branch when only the upstream names it" 1 "$gwl_rc"
+expect "gwtland names the default branch it refuses, and says that nothing changed" 1 \
+  "$(print -r -- "$gwl_out" | grep -c '^🔴 gwtland: main, .* is the default branch, .*; nothing changed$')"
+expect "gwtland gives a new branch first, and the default branch last" \
+  'git branch <new branch> main|gwtland <new branch>|gwtland main' "$(_gwl_commands | paste -sd '|')"
+expect "gwtland gives the default branch only with its condition" 1 \
+  "$(print -r -- "$gwl_out" | tail -n 2 | head -n 1 | grep -c '^  Only when the commits are meant to go straight onto main')"
+expect "gwtland refuses the default branch on stderr" '' "$(_gwl_run 'gwtland 2>/dev/null')"
+expect "gwtland --dry-run refuses the default branch with the same message" "$gwl_out"$'\nrc=1' \
+  "$(_gwl_run 'gwtland --dry-run; print -r -- "rc=$?"')"
+expect "gwtland changes nothing when it refuses the default branch" "$gwl_main $gwl_tip dir branch " \
+  "$(git -C "$gwl" rev-parse main wt | paste -sd ' ') $(_gwl_kept) $(_gwl_paused)"
+gwl_out="$(_gwl_run 'gwtland main')"; gwl_rc=$?
+expect "gwtland <start branch> lands on the default branch when that is the one given" '0 W1|C2|C1  ' "$gwl_rc $(_gwl_log main) $(_gwl_kept)"
+
+# Any other start branch is taken from the upstream, also one with a trunk name
+_gwl_default_fixture
+_fixture_git -C "$gwl" branch develop main
+_fixture_git -C "$gwl_wt" branch -q --set-upstream-to=develop
+gwl_main="$(git -C "$gwl" rev-parse main)"
+gwl_out="$(_gwl_run 'gwtland')"; gwl_rc=$?
+expect "gwtland lands on an upstream with a trunk name that is not the default branch" \
+  "0 W1|C1 $gwl_main  " "$gwl_rc $(_gwl_log develop) $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
+
+# The commands the refusal gives are there to be run as printed, so these checks
+# run them, with only the placeholder filled in: the first way makes a new
+# branch from the default branch, whatever the main worktree has checked out,
+# and lands there
+_gwl_first_way() {  # follow the first way of gwtland's refusal; then "rc=<status> pwd=<directory>"
+  gwl_out="$(_gwl_run 'gwtland')"
+  _gwl_run "${"$(_gwl_commands | head -n 2)"//<new branch>/feat/x}"'; print -r -- "rc=$? pwd=$PWD"' | tail -n 1
+}
+local gwl_checked_out
+for gwl_checked_out in main other; do
+  _gwl_default_fixture
+  if [[ $gwl_checked_out == other ]]; then
+    _fixture_git -C "$gwl" switch -q -c other
+    _gwl_commit "$gwl" o O1
+  fi
+  gwl_main="$(git -C "$gwl" rev-parse main)"
+  gwl_out="$(_gwl_first_way)"
+  expect "gwtland's first way on from the default branch lands on a new branch, with $gwl_checked_out checked out in the main worktree" \
+    "rc=0 pwd=$gwl W1|C1  " "$gwl_out $(_gwl_log feat/x) $(_gwl_kept)"
+  expect "gwtland's first way on from the default branch leaves that where it was, with $gwl_checked_out checked out in the main worktree" \
+    "$gwl_main" "$(git -C "$gwl" rev-parse main)"
+done
+expect "gwtland's first way on from the default branch leaves the branch that was checked out alone" \
+  'O1|C1' "$(_gwl_log other)"
+
+# Here other and main differ in f, so git would refuse to switch the main
+# worktree from one to the other over the change to f
+_gwl_default_fixture
+_fixture_git -C "$gwl" switch -q -c other
+_gwl_commit "$gwl" f O1
+print -r -- mine >> "$gwl/f"
+gwl_main="$(git -C "$gwl" rev-parse main)"
+gwl_out="$(_gwl_first_way)"
+expect "gwtland's first way on from the default branch lands on a new branch, with uncommitted changes in the main worktree" \
+  "rc=0 pwd=$gwl W1|C1 $gwl_main  " "$gwl_out $(_gwl_log feat/x) $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
+expect "gwtland's first way on from the default branch leaves uncommitted changes in the main worktree as they were" \
+  $'other M f C1\nO1\nmine' "$(git -C "$gwl" symbolic-ref --short HEAD)$(git -C "$gwl" status --porcelain --untracked-files=no) $(cat -- "$gwl/f")"
+
+# A bare main repository has no files to check a branch out in. This one is a
+# bare clone of a fixture, with a worktree of its own on wt.
+_gwl_fixture
+_fixture_git clone -q --bare "$gwl" "$gwl.git"
+gwl="$gwl.git" gwl_wt="$gwl/.worktrees/wt"
+_fixture_identity "$gwl"
+_gwl_origin_head
+_fixture_git -C "$gwl" worktree add -q "$gwl_wt" wt
+_fixture_git -C "$gwl_wt" branch -q --set-upstream-to=main
+gwl_main="$(git -C "$gwl" rev-parse main)"
+gwl_out="$(_gwl_first_way)"
+expect "gwtland's first way on from the default branch lands on a new branch from a bare main repository" \
+  "rc=0 pwd=$gwl W1|C1 $gwl_main  " "$gwl_out $(_gwl_log feat/x) $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
+
 # A rebase that conflicts stops, and is left in progress for the caller
 _gwl_fixture
 _gwl_commit "$gwl" w C2

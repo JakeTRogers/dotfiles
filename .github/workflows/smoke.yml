@@ -14,27 +14,29 @@ permissions:
 
 jobs:
   install-smoke:
+    # The ruleset on main requires these checks by name. The name holds only the
+    # package manager, so an image bump changes neither it nor the ruleset.
+    name: install-smoke (${{ matrix.package_manager }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Dev container; also covers apt for Debian-based Lab servers. Required.
-          - image: ubuntu:26.04
-            experimental: false
+          # Dev container; also covers apt for Debian-based Lab servers.
+          - package_manager: apt
+            image: ubuntu:26.04
           # Lab server (RHEL family). Release 9 is supported too, but only 10 is
-          # tested. Advisory, because getRelease API rate limits can flake.
-          - image: rockylinux:10
-            experimental: true
-          # microdnf coverage. Advisory.
-          - image: rockylinux:10-minimal
-            experimental: true
+          # tested.
+          - package_manager: dnf
+            image: rockylinux:10
+          # microdnf coverage.
+          - package_manager: microdnf
+            image: rockylinux:10-minimal
           # zypper coverage, on an image that lacks find. No machine runs SUSE in
-          # Minimal mode; the Leap Workstation runs Full mode. Advisory.
-          - image: opensuse/leap:16.1
-            experimental: true
-    continue-on-error: ${{ matrix.experimental }}
+          # Minimal mode; the Leap Workstation runs Full mode.
+          - package_manager: zypper
+            image: opensuse/leap:16.1
     container: ${{ matrix.image }}
     steps:
     - name: Bootstrap container prerequisites

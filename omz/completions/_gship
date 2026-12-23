@@ -1,7 +1,7 @@
 #compdef gship
 
-# Completion for "gship" - ship the current branch: sign it, bump, push, wait
-# for its pull request's checks, merge and tag. One merge method is required.
+# Completion for "gship" - ship the current branch: sign it, bump, push, open
+# its pull request, wait for the checks, merge and tag. One merge method is required.
 function _gship() {
   _arguments -s -S \
     '(-m --merge -s --squash -r --rebase)'{-m,--merge}'[Merge with a merge commit]' \

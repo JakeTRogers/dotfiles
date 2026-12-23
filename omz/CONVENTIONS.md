@@ -167,7 +167,7 @@ that moved, ⚠️ for one that had to stay or 🔴 for a failure.
   says, rather than with a 🔴 line of the function's own. The exceptions are the two helpers
   that take either of two programs: `_repo_dirs`, which lists the repositories for `cdr`,
   `ghurl`, `ghrvf`, `repopull` and `repos` with `fd` or `fdfind`, and `_ai_program`, which
-  names `claude` or `copilot` for `wtf` and the `CTRL-X CTRL-A` key.
+  names `claude` or `copilot` for `gship`, `wtf` and the `CTRL-X CTRL-A` key.
 
 ## Completions
 

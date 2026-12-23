@@ -2,11 +2,11 @@
 # Written by hand, not by pre-commit.
 #
 # Sets a new linked worktree's Start branch as its branch's upstream, so that
-# gwtland can land the worktree there with no argument. Claude Code's worktrees
-# have that upstream already, as the agents Tool's WorktreeCreate hook adds
-# them with --track; this gives it to the rest, such as the ones Copilot CLI
-# creates, which then runs this hook itself, and any git worktree add without
-# --track.
+# gwtland can land the worktree there with no argument, unless that is the
+# default branch, which gwtland has to be given. Claude Code's worktrees have
+# that upstream already, as the agents Tool's WorktreeCreate hook adds them with
+# --track; this gives it to the rest, such as the ones Copilot CLI creates,
+# which then runs this hook itself, and any git worktree add without --track.
 #
 # The Start branch is the branch of the checkout the command ran from: the
 # working directory of this hook's parent process, which is git worktree add,

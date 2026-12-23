@@ -1,3 +1,19 @@
+## v9.1.0 (2026-12-23)
+
+### Feature
+
+- **fzf**: wrap long lines in the fzf-git and gcfuh previews
+- **omz**: have gship wait for Enter before it tags
+- **omz**: have an agent open gship's missing pull request
+- **omz**: give each gship step an emoji of its own
+
+### Fix
+
+- **fzf**: give the ALT-F file picker the fzf-git options
+- **agents**: ask before pushing the branch for /pr
+- **omz**: refuse in gwtland to land on the default branch unnamed
+- **agents**: split unquoted variables into words in the Bash tool's zsh
+
 ## v9.0.0 (2026-12-22)
 
 ### BREAKING CHANGE

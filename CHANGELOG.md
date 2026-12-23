@@ -1,3 +1,24 @@
+## v9.0.0 (2026-12-22)
+
+### BREAKING CHANGE
+
+- a machine that saved tar or gzip as an Exclusion is
+refused on its next Installer run, because the Tool list no longer holds
+the name. `--include` does not clear it, since saved names are checked
+first. Delete the name from the `exclude=` line of the choices file,
+`${XDG_CONFIG_HOME:-~/.config}/dotfiles/choices`.
+A machine whose history already records a getRelease older than 2.4.0
+keeps that release, which runs tar to unpack other Tools. Where tar is
+missing, installing such a Tool fails, and `getRelease upgrade` cannot
+replace the old release, since it needs tar too. Run
+`getRelease/install.sh` from the Checkout, which installs the latest
+release without tar, then run the Installer again.
+
+### Fix
+
+- **installer**: drop the tar and gzip Tools
+- **getRelease**: install with the install.sh its releases attach
+
 ## v8.3.0 (2026-12-22)
 
 ### Feature

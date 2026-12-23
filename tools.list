@@ -42,8 +42,6 @@
 
 # name        command       mode     repo                    needs
 curl          curl          minimal  -                       -
-tar           tar           minimal  -                       -
-gzip          gzip          minimal  -                       -
 findutils     find          minimal  -                       -
 less          less          minimal  -                       -
 tree          tree          minimal  -                       -
@@ -52,7 +50,7 @@ gpg           gpg           minimal  -                       -
 vim           vim           minimal  -                       curl:full git:full
 zsh           zsh           minimal  -                       -
 omz           omz           minimal  -                       curl git zsh findutils
-getRelease    getRelease    minimal  -                       curl tar gzip findutils
+getRelease    getRelease    minimal  -                       curl
 bat           bat           minimal  sharkdp/bat             getRelease findutils
 fd            fd            minimal  sharkdp/fd              getRelease
 fzf           fzf           minimal  junegunn/fzf            getRelease git omz

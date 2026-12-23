@@ -27,7 +27,7 @@ jobs:
           # tested. Advisory, because getRelease API rate limits can flake.
           - image: rockylinux:10
             experimental: true
-          # microdnf coverage, on an image that lacks tar. Advisory.
+          # microdnf coverage. Advisory.
           - image: rockylinux:10-minimal
             experimental: true
           # zypper coverage, on an image that lacks find. No machine runs SUSE in
@@ -45,7 +45,7 @@ jobs:
         DEBIAN_FRONTEND: noninteractive
       # Only git and ca-certificates, which the checkout step needs before the
       # Installer runs. The Installer installs everything else it needs, such
-      # as tar, so anything added here would hide a Tool missing from the Tool
+      # as find, so anything added here would hide a Tool missing from the Tool
       # list. No sudo: as root the Installer elevates nothing, and getRelease
       # installs without sudo.
       run: |

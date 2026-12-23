@@ -3,8 +3,7 @@
 This repo manages my dotfiles and works nicely with the VS Code Dev Containers extension. It handles the installation and, where applicable, configuration of:
 
 - [Curl](https://github.com/curl/curl)
-- [tar](https://www.gnu.org/software/tar/) and [gzip](https://www.gnu.org/software/gzip/) - unpack the release that getRelease's Install step downloads
-- [findutils](https://www.gnu.org/software/findutils/) - `find`, which the getRelease, omz and bat Tools need
+- [findutils](https://www.gnu.org/software/findutils/) - `find`, which the omz and bat Tools need
 - [Git](https://git-scm.com/)
   - [gitconfig](https://git-scm.com/book/en/v2/Customizing-Git-Git-Configuration) - shared settings, linked to `~/.config/git/config`; your identity lives in a per-machine `~/.gitconfig` (see [Git identity](#git-identity))
   - [.gitignore_global](https://git-scm.com/docs/gitignore)
@@ -104,7 +103,7 @@ The following are only installed in Full mode:
 The installation process is handled by the `install.sh` script. It has 2 Install modes:
 
 - `./install.sh minimal` - with the `minimal` argument, it runs Minimal mode, intended for Dev containers and Lab servers, including:
-  - curl, tar, gzip, findutils, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
+  - curl, findutils, less, tree, git, gpg, vim, zsh, omz, getRelease, bat, fd, fzf, ripgrep, delta, jq, agents
 - `./install.sh full` - with the `full` argument, it runs Full mode, intended for Workstations (laptops, desktops and jump servers), adding:
   - neovim, tmux (tmux.conf, TPM, plugins), tmux-fingers, vim configuration (vimrc, pathogen, plugins), just, rtm-cli
   - On the RHEL 9 and 10 families, such as Rocky Linux 9 and 10, the repositories enabled by default have no neovim package, so Full mode stops at neovim's Install step. Leave neovim out there as an Exclusion: `./install.sh full --exclude neovim`

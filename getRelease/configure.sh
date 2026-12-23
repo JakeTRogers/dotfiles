@@ -9,13 +9,14 @@ set -euo pipefail
 # bin/dotfiles runs a Tool's install.sh only when its command is not on PATH,
 # so on a machine that already has getRelease only this Configure step runs.
 # That is why it also installs, upgrades and removes binaries: it makes sure
-# the getRelease on PATH can relocate, then moves whatever getRelease installed
-# elsewhere into ~/.local/bin, and last has getRelease record itself in its
-# history, so that getRelease upgrade --all moves it with the other Tools.
+# the getRelease on PATH can relocate and is recorded in its own history, so
+# that getRelease upgrade --all moves it with the other Tools, then moves
+# whatever getRelease installed elsewhere into ~/.local/bin.
 readonly home_bin_dir="${HOME}/.local/bin"
 readonly install_command='install -m 755 {source} {target}'
 # where getRelease installed binaries with sudo before they moved into
-# ~/.local/bin, and where its old install.sh put getRelease itself, unrecorded
+# ~/.local/bin, and where the oldest Install step put getRelease itself,
+# unrecorded
 readonly old_install_dir='/usr/local/bin'
 readonly old_install_path="${old_install_dir}/getRelease"
 
@@ -26,7 +27,6 @@ readonly old_install_path="${old_install_dir}/getRelease"
 # 4, and in `history list` installPath is the last field of each binary.
 # Values stay JSON-escaped.
 readonly version_re='^getRelease ([0-9]+)\.([0-9]+)\.'
-readonly release_re='^getRelease ([0-9]+\.[0-9]+\.[^ ]+)'
 readonly install_path_re='^ +"installPath": "(.*)"$'
 readonly entry_field_re='^      "([a-zA-Z]+)": "(.*)",?$'
 readonly entry_end_re='^    },?$'
@@ -154,12 +154,7 @@ if ! history_json="$(getRelease history list --format json)"; then
   exit 1
 fi
 
-getrelease_recorded=false
 if is_recorded "${history_json}" "${getrelease_path}"; then
-  getrelease_recorded=true
-fi
-
-if [[ "${getrelease_recorded}" == true ]]; then
   # relocate moves it below. One too old to relocate is first upgraded where it
   # is, with its current installCommand; the Install step also trusts
   # releases/latest with no cooldown. A failed upgrade is reported by the check
@@ -167,19 +162,30 @@ if [[ "${getrelease_recorded}" == true ]]; then
   has_relocate || getRelease upgrade JakeTRogers/getRelease --cooldown 0 || true
 elif [[ "${getrelease_path}" != "${home_bin_dir}/getRelease" && "${getrelease_path}" != "${old_install_path}" ]]; then
   # relocate moves only what history records. The one unrecorded getRelease
-  # outside ~/.local/bin that the Installer replaces is the one getRelease's
-  # old install.sh put in /usr/local/bin; any other, such as one a package
+  # outside ~/.local/bin that the Installer replaces is the one the oldest
+  # Install step put in /usr/local/bin; any other, such as one a package
   # manager installed, is not the Installer's to remove.
   echo "🔴 getRelease's history does not record ${getrelease_path}, so the Installer cannot move it into ${home_bin_dir}; remove it and run the Installer again" >&2
   exit 1
-elif [[ "${getrelease_path}" == "${old_install_path}" ]] || ! has_relocate; then
-  # replace the unrecorded getRelease that getRelease's old install.sh put in
-  # /usr/local/bin, or one in ~/.local/bin too old to relocate, with the latest
-  # release in ~/.local/bin, as a new install gets
-  "${BASH_SOURCE[0]%/*}/install.sh"
-  if [[ "${getrelease_path}" == "${old_install_path}" ]]; then
-    remove_old_copy "${old_install_path}"
-    echo "🟢 removed the old getRelease from ${old_install_path%/*}"
+else
+  # Earlier Install steps unpacked getRelease into /usr/local/bin, and later
+  # into ~/.local/bin, without recording it, so getRelease upgrade --all never
+  # moved it. Today's has getRelease record itself, so it runs here once, which
+  # can also move getRelease to the latest release. It saves no setting, so
+  # when relocate is blocked below, installDir and installCommand are as they
+  # were before the run.
+  if "${BASH_SOURCE[0]%/*}/install.sh"; then
+    if [[ "${getrelease_path}" == "${old_install_path}" ]]; then
+      remove_old_copy "${old_install_path}"
+      echo "🟢 removed the old getRelease from ${old_install_path%/*}"
+    fi
+  elif [[ "${getrelease_path}" == "${old_install_path}" ]] || ! has_relocate; then
+    # the Install step has said why it failed, and the run cannot go on with
+    # this getRelease
+    exit 1
+  else
+    # as without a network: this getRelease can do the rest of the run
+    echo "⚠️ getRelease could not record itself in its history, so getRelease upgrade --all leaves it out until a later Installer run records it"
   fi
 fi
 hash -r
@@ -252,25 +258,6 @@ trust_owner JakeTRogers
 if [[ "${old_copies_remain}" == true ]]; then
   echo "🔴 getRelease moved every binary into ${home_bin_dir}, but old copies remain; remove them as shown above" >&2
   exit 1
-fi
-
-# The Install step downloads getRelease without getRelease, so its history
-# does not record it, and getRelease upgrade --all, which works from that
-# history, would never move it. Installing the getRelease that now runs from
-# ~/.local/bin once more, through itself, records it. The call names the
-# release that runs, so that recording it changes no version, and passes
-# --cooldown 0, so that it also works where GETRELEASE_TRUSTEDOWNERS overrides
-# the saved list. From then on getRelease upgrade --all moves it, with no
-# cooldown, since its owner is trusted. Without a network this waits for a
-# later run.
-if [[ "${getrelease_recorded}" == false ]]; then
-  if [[ "$(getRelease version 2> /dev/null)" =~ ${release_re} ]] &&
-    record_output="$(getRelease "JakeTRogers/getRelease@v${BASH_REMATCH[1]}" --cooldown 0 2>&1)"; then
-    echo "🟢 getRelease recorded itself in its history, so getRelease upgrade --all moves it"
-  else
-    printf '%s\n' "${record_output:-}"
-    echo "⚠️ getRelease could not record itself in its history, so getRelease upgrade --all leaves it out until a later Installer run records it"
-  fi
 fi
 
 echo "🟢 getRelease installs into ${home_bin_dir} without sudo"

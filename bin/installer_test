@@ -532,25 +532,31 @@ run_installer "${own}" env PATH="${bare_machine}" ./install.sh full --exclude tm
 excluded='tmux tmux-fingers' check_run "install.sh full leaves tmux out together with tmux-fingers" \
   "${own}" full full "${own_without_tmux[@]}"
 
-# getRelease's Install step runs tar, gzip and find, and omz's and bat's
-# Configure steps run find too, so a machine can exclude the Tools that bring
-# them only when it has them already
+# omz's and bat's Configure steps run find, so a machine can exclude findutils
+# only when it has find already
 not_on_machine='which is excluded on this machine, and its command'
-run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude tar
-check_refused 'install.sh refuses to exclude tar on a machine that lacks it, since getRelease unpacks its release with it' \
-  "🔴 getRelease needs tar, ${not_on_machine} tar is not on PATH" "${hint}"
-printf '#!/bin/sh\n' > "${bare_machine}/tar"
-chmod +x "${bare_machine}/tar"
-mapfile -t own_without_tar < <(awk '!/^#/ && $3 == "minimal" && $1 != "tar" { print $1 }' "${repo}/tools.list")
-run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude tar
-excluded='tar' check_run 'install.sh allows tar as an Exclusion on a machine that has it' \
-  "${own}" '' minimal "${own_without_tar[@]}"
-run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude gzip --exclude findutils
-check_refused 'install.sh refuses to exclude gzip and findutils on a machine that lacks them' \
-  "🔴 getRelease needs gzip, ${not_on_machine} gzip is not on PATH" \
-  "🔴 getRelease needs findutils, ${not_on_machine} find is not on PATH" \
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude findutils
+check_refused 'install.sh refuses to exclude findutils on a machine that lacks find' \
   "🔴 omz needs findutils, ${not_on_machine} find is not on PATH" \
   "🔴 bat needs findutils, ${not_on_machine} find is not on PATH" "${hint}"
+# findutils and its dependents, the Tools that need it directly or through
+# another. getRelease is not one, so it stays in the run.
+findutils_and_dependents=(findutils omz bat fzf delta)
+mapfile -t own_without_dependents < <(awk -v left_out=" ${findutils_and_dependents[*]} " \
+  '!/^#/ && $3 == "minimal" && !index(left_out, " " $1 " ") { print $1 }' "${repo}/tools.list")
+exclusions=()
+for tool in "${findutils_and_dependents[@]}"; do
+  exclusions+=(--exclude "${tool}")
+done
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh "${exclusions[@]}"
+excluded="${findutils_and_dependents[*]}" check_run 'install.sh leaves findutils out together with the Tools that need it, and not getRelease' \
+  "${own}" '' minimal "${own_without_dependents[@]}"
+printf '#!/bin/sh\n' > "${bare_machine}/find"
+chmod +x "${bare_machine}/find"
+mapfile -t own_without_findutils < <(awk '!/^#/ && $3 == "minimal" && $1 != "findutils" { print $1 }' "${repo}/tools.list")
+run_installer "${own}" env PATH="${bare_machine}" ./install.sh --exclude findutils
+excluded='findutils' check_run 'install.sh allows findutils as an Exclusion on a machine that has find' \
+  "${own}" '' minimal "${own_without_findutils[@]}"
 
 # refuse_list NAME REASON LINE... checks that install.sh refuses a Tool list
 # of LINEs with REASON before it runs a Tool or saves the Install mode

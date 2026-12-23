@@ -26,9 +26,10 @@
 # Outputs:
 #   plan and run set verdict to run, skip or stop, or to open for a pull
 #   request, where nothing runs, and detail to what the step runs, why it is
-#   skipped or what the run stops for. Two things are kept for the steps that
-#   follow: pr (_gship_pr), and version_to_tag, the version that the merge
-#   will bring in, empty when it brings none. The caller declares them all.
+#   skipped or what the run stops for. Three things are kept for later: pr
+#   (_gship_pr), version_to_tag, the version that the merge will bring in,
+#   empty when it brings none, and untagged, the versions that the tag step
+#   tags, as "v1.0.0, v1.1.0". The caller declares them all.
 # Returns:
 #   0 with a verdict, or when the step ran; 1 when its state cannot be read or
 #   the step fails, with a failure line that names the caller
@@ -37,7 +38,7 @@
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local step=$1 mode=$2
-local out line program range scope counts head changes why failed boundary boundary_name
+local out line program range scope counts head answer why failed boundary boundary_name
 # Where the branch is pushed, and its commit there as this checkout knows it,
 # if it has one
 local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
@@ -345,14 +346,30 @@ case $step-$mode in
     # The version that the merge is yet to bring in is not on origin
     [[ $outcome[merge] == run && -n $version_to_tag ]] && tags+=("$version_to_tag")
     if (( ${#tags} )); then
-      detail="czt: ${(j:, :)tags}"
+      untagged=${(j:, :)tags}
+      detail="czt: $untagged"
+      [[ -t 0 ]] && detail+=", after you press Enter"
     else
       verdict=skip detail="no version without a tag"
     fi
     ;;
   tag-act)
+    # The checks can take long, and a signing key that wants a touch blinks for
+    # a short time only, so somebody has to be there first. --yes answers for
+    # the plan, not for that. Without a terminal there is nobody to wait for.
+    if [[ -t 0 ]]; then
+      # An Enter typed during the steps before is no answer to this
+      while read -t 0 -s -k 1 answer; do :; done
+      # On the terminal, also where the output goes to a pipe
+      print -n '\a' > /dev/tty
+      pprint "$emojis[$step] Merged, and waiting for a tag: $untagged. Ctrl-C leaves it untagged, and czt tags it later." "$fgBlue"
+      pprint -n "Press Enter to sign the tag and push it:" "$fgYellow"
+      print -n ' '
+      # Without an Enter, as at the end of the input, nothing is tagged
+      read -r answer || { rc=1; echo }
+    fi
     # --yes: the plan was confirmed, and this is a step of it
-    if ! git_tag_semver --yes; then
+    if (( rc )) || ! git_tag_semver --yes; then
       pprint "🔴 $caller: #$pr[number] is merged, but its version is not tagged: run czt" "$fgRed" >&2
       return 1
     fi

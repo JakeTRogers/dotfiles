@@ -15,6 +15,7 @@
 #   pr@<n>       replaces pr once the sleeps add up to n seconds
 #   pr@new       is not on GitHub until a session makes it pr
 #   checks       what `pr checks --watch` prints, and checks_rc its status
+#   watching     an sh script that it runs first
 #   failed       what gship's --jq prints for the failed checks
 #   error        what `pr view` fails with, whatever the pull request
 # `pr merge` merges on origin as GitHub does, then switches to main, pulls and
@@ -61,7 +62,9 @@ case "$cmd" in
     case " $* " in
       *' --json event '*) grep -q '^from_pull_request=[1-9]' "$GSHIP_GH/pr" && echo true || echo false ;;
       *' --json '*) cat "$GSHIP_GH/failed" 2>/dev/null ;;
-      *) cat "$GSHIP_GH/checks"; exit "$(cat "$GSHIP_GH/checks_rc" 2>/dev/null || echo 0)" ;;
+      *)
+        [ ! -f "$GSHIP_GH/watching" ] || . "$GSHIP_GH/watching"
+        cat "$GSHIP_GH/checks"; exit "$(cat "$GSHIP_GH/checks_rc" 2>/dev/null || echo 0)" ;;
     esac ;;
   'pr merge')
     match=
@@ -181,7 +184,8 @@ _gship_run() {  # _gship_run <snippet>: its output, stderr included, then its st
   _gship_env _isolated "{ $1 } 2>&1"'; print -r -- "status $?"'
 }
 # _gship_terminal <snippet> [<text> <keys>]...: run it as _gship_run does, but on
-# a terminal, with colours, and type the keys each time the terminal shows a text.
+# a terminal, with colours. Each time the terminal shows a text, the state goes
+# to $gship_gh/state-before-keys and the keys are typed.
 _gship_terminal() {
   local shown="$gship_gh/shown" keys="$gship_gh/keys" text typed i
   rm -f -- "$keys"
@@ -195,13 +199,16 @@ _gship_terminal() {
         sleep 0.05
       done
       (( i < 400 )) || exit 1
+      _gship_state > "$gship_gh/state-before-keys"
       print -rn -- "$typed"
+      : > "$gship_gh/typed"
     done
   ) &
   TERMINAL_KEYS="$keys" _gship_env _isolated_terminal "$with_colours"'
+    TRAPINT() { print; print "status 130"; exit 130 }
     { '"$1"' }; print -r -- "status $?"' > "$shown"
   wait $!
-  _name_styles < "$shown"
+  _name_styles < "$shown" | sed $'s/\a/<bell>/g'
 }
 _gship_state() {  # the branch, every ref here and on origin, and the changed files
   git -C "$gship_w" symbolic-ref HEAD 2>&1
@@ -568,7 +575,7 @@ expect "gship --dry-run names the agent that would open the pull request, and pr
   📝 Pull request   none yet: claude opens it with /pr
   🧪 Checks         the checks of the new pull request, if any appear within a minute
   🔀 Merge          gh pr merge -d -s, if GitHub then says it can merge
-  🏷️ Tag            czt: the version the merge brings in
+  🏷️ Tag            czt: the version the merge brings in, after you press Enter
 
 🔵 Dry run: nothing changed.
 status 0" "$(NO_COLOR=1 _gship_terminal 'gship -s --dry-run')"
@@ -741,6 +748,63 @@ _gship_pull_request state=CLOSED
 _gship_no_session "a closed pull request" 'no open pull request for feat (#7 is closed)'
 _gship_pull_request state=MERGED
 _gship_no_session "a merged pull request" 'no open pull request for feat (#7 is merged)'
+
+# --- The wait before the tag ------------------------------------------------
+_gship_untagged_pull_request() {  # _gship_untagged_pull_request <name>: one whose merge brings in v1.1.0
+  _gship_fixture "$1" cz
+  : > "$gship_cz/increment"
+  _gship_sign
+  _gship_git push -q origin feat
+  _gship_pull_request checks=1
+  print -r -- '✓ lint' > "$gship_gh/checks"
+}
+_gship_tagged() {  # the tags on origin
+  git --git-dir="$gship_up" tag | paste -sd ' '
+}
+_gship_untagged_pull_request wait
+gship_out="$(_gship_terminal 'gship -s --yes' 'Press Enter to' $'\n')"
+expect "gship rings the bell once and waits for Enter before it tags, also with --yes" \
+"<blue>🏷️ Tag: czt: v1.1.0, after you press Enter<reset>
+<bell><blue>🏷️ Merged, and waiting for a tag: v1.1.0. Ctrl-C leaves it untagged, and czt tags it later.<reset>
+<yellow>Press Enter to sign the tag and push it:<reset> " "$(print -r -- "$gship_out" | grep -A 2 '^<blue>🏷️ Tag')"
+expect "gship tags nothing before Enter" '0 1' \
+  "$(grep -c 'refs/tags/v1.1.0' "$gship_gh/state-before-keys") $(grep -c 'origin has refs/tags/v1.0.0' "$gship_gh/state-before-keys")"
+expect "gship tags the version after Enter" $'v1.0.0 v1.1.0\n<green>✅ Shipped feat<reset>\nstatus 0' \
+  "$(_gship_tagged; print -r -- "$gship_out" | tail -n 2)"
+expect "gship rings no second time" 1 "$(print -r -- "$gship_out" | grep -o '<bell>' | grep -c .)"
+# A pipe takes the lines, but the wait is for somebody at the terminal
+_gship_untagged_pull_request piped
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes | tee "$GSHIP_GH/piped"' 'Press Enter to' $'\n')"
+expect "gship rings the bell on the terminal when its output goes to a pipe, and not in the pipe" '1 0 1' \
+  "$(print -r -- "$gship_out" | grep -c '^<bell>') $(grep -c $'\a' "$gship_gh/piped") $(grep -c 'Press Enter to' "$gship_gh/piped")"
+# An Enter pressed during the wait for the checks, which last until it is typed,
+# is no hand on the key
+_gship_untagged_pull_request typed-ahead
+print -r -- "until [ -f \"\$GSHIP_GH/typed\" ]; do $commands[sleep] 0.05; done; $commands[sleep] 0.2" > "$gship_gh/watching"
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes' 'gh pr checks --watch' $'\n' 'Press Enter to' $'\n')"
+expect "gship tags nothing for an Enter pressed before it waits for one" 0 \
+  "$(grep -c 'refs/tags/v1.1.0' "$gship_gh/state-before-keys")"
+expect "gship tags the version after an Enter pressed while it waits" 'v1.0.0 v1.1.0' "$(_gship_tagged)"
+_gship_untagged_pull_request interrupted
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes' 'Press Enter to' $'\x03')"
+expect "gship leaves the version untagged at Ctrl-C" 'v1.0.0 status 130' \
+  "$(_gship_tagged) $(print -r -- "$gship_out" | tail -n 1)"
+_gship_untagged_pull_request closed-terminal
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes' 'Press Enter to' $'\x04')"
+expect "gship leaves the version untagged when its input ends" \
+  $'v1.0.0\n🔴 gship: #7 is merged, but its version is not tagged: run czt\nstatus 1' \
+  "$(_gship_tagged; print -r -- "$gship_out" | tail -n 2)"
+expect "gship says in its plan that the tag waits for Enter, where there is a terminal" 1 \
+  "$(print -r -- "$gship_out" | grep -c '^  🏷️ Tag            czt: v1.1.0, after you press Enter$')"
+# No version to tag
+_gship_fixture no-wait cz
+_gship_sign
+_gship_git push -q origin feat
+_gship_pull_request
+gship_out="$(_gship_terminal 'gship -s --yes')"
+expect "gship neither rings nor waits without a version to tag" \
+  $'<dim>⏭️ Tag: no version without a tag<reset>\n<green>✅ Shipped feat<reset>\nstatus 0' \
+  "$(print -r -- "$gship_out" | tail -n 3; print -r -- "$gship_out" | grep -e '<bell>' -e 'Press Enter to')"
 
 # --- Stops, and the run after one -------------------------------------------
 # No pull request, and no terminal for a session that opens one: the branch is

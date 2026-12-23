@@ -8,6 +8,6 @@ function _gship() {
     '(-m --merge -s --squash -r --rebase)'{-s,--squash}'[Squash and merge]' \
     '(-m --merge -s --squash -r --rebase)'{-r,--rebase}'[Rebase and merge]' \
     '(-n --dry-run)'{-n,--dry-run}'[Print the plan, then stop]' \
-    '(-y --yes)'{-y,--yes}'[Skip the confirmation prompt]' \
+    '(-y --yes)'{-y,--yes}'[Skip the confirmation prompt, but not the wait before the tag]' \
     '(-h --help)'{-h,--help}'[Show help]'
 }

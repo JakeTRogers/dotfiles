@@ -5,7 +5,7 @@
 #   -s, --squash   Squash and merge
 #   -r, --rebase   Rebase and merge
 #   -n, --dry-run  Print the plan, then stop
-#   -y, --yes      Skip the confirmation prompt
+#   -y, --yes      Skip the confirmation prompt, but not the wait before the tag
 #   -h, --help     Show help
 # Outputs:
 #   The plan, one row for each step, then the progress of each step
@@ -31,7 +31,7 @@ Each step runs, is skipped with its reason, or stops the run:
   Pull request   A branch that never had one gets one from an agent: an interactive session of claude, given /pr, or of copilot, asked for the pr skill, when claude is not installed. When the session ends with an open pull request, the run goes on without another question. It stops when there is none, and also when HEAD has moved since the session began or tracked files have uncommitted changes. Without a terminal, or with neither program installed, and for a branch whose pull request is closed or merged, no session starts: the run stops there and names /pr.
   Checks         gh pr checks --watch, when the pull request has checks. The first check that fails stops the run. After a push of its own, or for a pull request that this run opened, gship waits up to a minute for checks to appear before it takes the pull request to have none. When this run opened the pull request, the checks of an earlier push do not end that wait: it lasts until a pull request event has started one, and after the minute the run goes on with the checks there are.
   Merge          ⚠ gh pr merge -d with the method given, which deletes the branch, local and remote, when GitHub says the pull request can merge. Otherwise the run stops and says what the pull request waits for, such as a review.
-  Tag            git_tag_semver --yes (czt), in a commitizen repo, when git_tag_semver --dry-run finds a version without a tag, as the one that the merge brought in. For the plan it is asked too, so the plan fetches origin's default branch, and what it refuses stops the run before it starts.
+  Tag            git_tag_semver --yes (czt), in a commitizen repo, when git_tag_semver --dry-run finds a version without a tag, as the one that the merge brought in. For the plan it is asked too, so the plan fetches origin's default branch, and what it refuses stops the run before it starts. In a terminal, gship rings the bell and waits for Enter before it signs the tag, also with --yes, so that somebody is there to touch the key. Ctrl-C leaves the version untagged: run czt later, since the checkout is on the default branch by then and gship refuses that.
 
 The merge method is required: there is no default. The wait for the checks has no time limit: interrupt it, and run gship again.
 
@@ -44,19 +44,19 @@ Options:
   -s, --squash   Squash and merge
   -r, --rebase   Rebase and merge
   -n, --dry-run  Print the plan, then stop
-  -y, --yes      Skip the confirmation prompt
+  -y, --yes      Skip the confirmation prompt, but not the wait before the tag
   -h, --help     Show this help
 
 Examples:
   See what a run would do
     gship -s --dry-run
-  Ship the branch with a merge commit, without being asked
+  Ship the branch with a merge commit, without being asked about the plan
     gship -m --yes
 EOF
   return 0
 fi
 
-local arg flag method current default step verdict detail stop_reason response config version_to_tag
+local arg flag method current default step verdict detail stop_reason response config version_to_tag untagged
 local emoji row dim reset
 local -a steps=(sign bump push pr checks merge tag) target rows
 local -A labels=(sign "Sign and fold" bump Bump push Push pr "Pull request" checks Checks merge Merge tag Tag)

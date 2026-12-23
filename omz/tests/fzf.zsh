@@ -88,6 +88,16 @@ expect "_fzf_git_files sorts by the best match while filtering" 'sorted' "$(_fzf
 expect "the fzf-git pickers keep the rounded frame" '--border=rounded' \
   "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
     source "$1"; fzf() { print -r -- ${(M)@:#--border(|=*)} }; _fzf_git_fzf --border-label Files' zsh "$repo/fzf/fzf.zsh" 2>&1)"
+# fzf cuts off the lines of a preview that are too long, and cannot scroll it
+# sideways, so these pickers wrap them, and ALT-W shows them cut off again. No
+# picker of fzf-git.sh names these keys, so the footer does.
+expect "the fzf-git pickers wrap the preview, ALT-W toggles that, and the footer lists the keys" \
+  "--preview-window=bottom,70%,border-top,wrap-word
+--bind=alt-w:toggle-preview-wrap-word
+--footer=CTRL-/ (resize preview) ╱ ALT-W (wrap preview)" \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"; fzf() { print -rl -- ${(M)@:#--(preview-window=|bind=alt-w:|footer=)*} }
+    _fzf_git_fzf --border-label Files' zsh "$repo/fzf/fzf.zsh" 2>&1)"
 
 # Every picker gets the Tokyo Night colors from FZF_DEFAULT_OPTS, but fzf-tab
 # does not read it, so Tab completion gets them from its fzf-flags style. A

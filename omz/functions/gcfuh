@@ -99,7 +99,8 @@ Keybindings in fzf:
     CTRL-A    Select all
     CTRL-D    Deselect all
   Both modes:
-    CTRL-/    Toggle preview
+    CTRL-/    Resize or hide the preview
+    ALT-W     Wrap the preview's long lines, or cut them off
     ESC       Cancel and exit
 
 Examples:
@@ -300,7 +301,7 @@ if (( files_mode )); then
           echo "$candidate"
         done | _fzf_git_fzf --no-multi --no-sort --ansi \
           --border-label "🔧 Select Fixup Target for ${file}" \
-          --header $'Select which commit to fixup for this file (top = suggested)\nCTRL-/ (toggle preview)\n' \
+          --header $'Select which commit to fixup for this file (top = suggested)\n' \
           --preview "hash=\$(echo {} | cut -d' ' -f1); git show --color=always \$hash -- ${escaped_file} 2>/dev/null | ${diff_filter} | head -120"
       )
 
@@ -457,7 +458,7 @@ while (( ! files_mode )); do
       echo "$commit"
     done | _fzf_git_fzf --no-multi --no-sort --ansi \
       --border-label '🔧 Select Fixup Target' \
-      --header $'Select a commit to fixup\nCTRL-/ (toggle preview)\n' \
+      --header $'Select a commit to fixup\n' \
       --preview 'hash=$(echo {} | cut -d" " -f1); git show --color=always --stat $hash | head -50'
   )
 

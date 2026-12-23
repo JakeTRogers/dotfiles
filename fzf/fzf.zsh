@@ -166,12 +166,18 @@ if command -v fzf &> /dev/null; then
       _fzf_git_stashes|_fzf_git_lreflogs) order=(--no-sort) ;;
     esac
     # --border alone would draw the line of the full style in FZF_DEFAULT_OPTS,
-    # which also takes --tmux to a floating pane rather than a popup
+    # which also takes --tmux to a floating pane rather than a popup.
+    #
+    # fzf cuts off the long lines of a preview unless told to wrap them, and
+    # cannot scroll it sideways. A picker's own --preview-window and CTRL-/
+    # both keep the wrapping, as neither says anything of it.
     fzf --height=80% --tmux 100%,100% \
         --layout=reverse --multi --min-height=20 --border=rounded \
         --border-label-pos=2 \
         --color='header:italic:underline' \
-        --preview-window='bottom,70%,border-top' \
+        --preview-window='bottom,70%,border-top,wrap-word' \
+        --bind='alt-w:toggle-preview-wrap-word' \
+        --footer='CTRL-/ (resize preview) ╱ ALT-W (wrap preview)' \
         --bind='ctrl-/:change-preview-window(down,50%,border-top|hidden|)' $order "$@"
   }
 

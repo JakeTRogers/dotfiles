@@ -98,6 +98,21 @@ expect "the fzf-git pickers wrap the preview, ALT-W toggles that, and the footer
   "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
     source "$1"; fzf() { print -rl -- ${(M)@:#--(preview-window=|bind=alt-w:|footer=)*} }
     _fzf_git_fzf --border-label Files' zsh "$repo/fzf/fzf.zsh" 2>&1)"
+# ALT-F in the commit picker opens the files of a commit in a picker that
+# fzf-git.sh runs in a bash of its own, which takes _fzf_git_fzf from the
+# environment, as the code of the function. The stand-in fzf starts such a
+# bash, whose own stand-in says how it was run.
+expect "a picker that an fzf-git picker opens in bash has the same options" \
+  "--preview-window=bottom,70%,border-top,wrap-word
+--footer=CTRL-/ (resize preview) ╱ ALT-W (wrap preview)
+--border-label=Files in a commit" \
+  "$(PATH="$fzf_bin:$PATH" ZSH_CUSTOM="$fzf_custom" zsh -f -c '
+    source "$1"
+    fzf() {
+      bash --norc -c "fzf() { printf \"%s\\n\" \"\$@\" | grep -E \"^--(preview-window|footer|border-label)=\"; }
+        eval \"\$__fzf_git_fzf\"; _fzf_git_fzf \"--border-label=Files in a commit\""
+    }
+    _fzf_git_fzf --border-label Hashes' zsh "$repo/fzf/fzf.zsh" 2>&1)"
 
 # Every picker gets the Tokyo Night colors from FZF_DEFAULT_OPTS, but fzf-tab
 # does not read it, so Tab completion gets them from its fzf-flags style. A

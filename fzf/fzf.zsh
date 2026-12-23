@@ -171,6 +171,11 @@ if command -v fzf &> /dev/null; then
     # fzf cuts off the long lines of a preview unless told to wrap them, and
     # cannot scroll it sideways. A picker's own --preview-window and CTRL-/
     # both keep the wrapping, as neither says anything of it.
+    #
+    # ALT-F in the commit picker opens another picker in a bash of its own,
+    # where fzf-git.sh defines this function from __fzf_git_fzf, or else with
+    # its own options. So the code here has to work in bash too.
+    __fzf_git_fzf=$(declare -f _fzf_git_fzf) \
     fzf --height=80% --tmux 100%,100% \
         --layout=reverse --multi --min-height=20 --border=rounded \
         --border-label-pos=2 \

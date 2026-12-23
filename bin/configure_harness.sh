@@ -4,11 +4,12 @@
 # with finish_checks, as tmux/configure_test.sh does. bin/configure_test and the
 # pre-commit hook find that file by its name, so a new one is listed nowhere.
 #
-# Every check runs a Tool's own configure.sh with HOME in a throwaway
-# directory, a stand-in for $elevate that records each command instead of
-# running it, and stand-ins first on PATH for the programs that would write
-# outside HOME. The checks need awk, cmp from diffutils, stat and touch from
-# GNU coreutils, git, and zsh, which runs the omz Configure step.
+# Every check runs a Tool's own configure.sh, or a copy of it in which a
+# directory outside HOME is replaced by a throwaway one. HOME is in a throwaway
+# directory too, a stand-in for $elevate records each command instead of
+# running it, and stand-ins come before the real ones on PATH for the programs
+# that would write outside HOME. The checks need awk, cmp from diffutils, stat
+# and touch from GNU coreutils, git, and zsh, which runs the omz Configure step.
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=bin/test_harness.sh
@@ -44,16 +45,24 @@ new_home() {
 
 # configure TOOL runs the Configure step of TOOL from the Tool's directory, as
 # bin/dotfiles does, in HOME as it is. Its output goes to ${work}/out and its
-# exit status to ${status}. A checkout set for the call is the Checkout the
-# step is told it runs from, in place of this one, a path_first set for the
-# call is a directory that goes on PATH before the stand-ins, and an
-# install_mode set for the call is its INSTALL_MODE, which is Minimal mode's
-# empty one otherwise.
+# exit status to ${status}. A variable set for the call changes that:
+#
+#   checkout       the Checkout the step is told it runs from, not this one
+#   steps          the directory that holds the copy of TOOL's directory to run
+#                  the step from, not this Checkout
+#   path_first     what goes on PATH before the stand-ins: a directory, or
+#                  several separated by colons
+#   install_mode   its INSTALL_MODE, not Minimal mode's empty one
+#   split_streams  leaves only stdout in ${work}/out, and puts stderr in
+#                  ${work}/err
 configure() {
   rm -f -- "${elevate_log}" "${command_log}"
   status=0
   (
-    cd "${repo}/${1}" &&
+    if [ -n "${split_streams:-}" ]; then
+      exec 2> "${work}/err"
+    fi
+    cd "${steps:-${repo}}/${1}" &&
       env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u ZSH_CUSTOM HOME="${home}" PATH="${path_first:+${path_first}:}${bin}:${PATH}" \
         DOTFILES_LOCATION="${checkout:-${repo}}" INSTALL_MODE="${install_mode:-}" elevate="${work}/elevate" ./configure.sh
   ) > "${work}/out" 2>&1 || status=$?

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Check the getRelease Configure step: the binaries it moves into ~/.local/bin,
 # the old copies it removes, the owner it adds to the ones getRelease trusts,
-# and its own record in getRelease's history.
+# and the getRelease that no history records, which it installs again. That one
+# also checks the Install step, with a stand-in for what it downloads.
 #
 #   bin/configure_test getRelease
 
@@ -18,15 +19,17 @@ source "${here%/*}/bin/configure_harness.sh"
 # ${work}/history.json, which records the stand-in itself until a check says
 # otherwise, so the step neither installs nor upgrades getRelease. relocate
 # prints the report in ${work}/report.json, both in the layout of getRelease's
-# own JSON. An install of getRelease itself is recorded in ${command_log}, and
-# fails while ${work}/install.fails exists. config set writes the value to a
-# file named for its key in ${work}/config, replacing the one there, as
-# getRelease does. config get prints the trusted owners in ${work}/trusted,
-# or the one in GETRELEASE_TRUSTEDOWNERS, which getRelease puts before them.
-cat > "${bin}/getRelease" <<EOF
+# own JSON. config set writes the value to a file named for its key in
+# ${work}/config, replacing the one there, as getRelease does. config get
+# prints the trusted owners in ${work}/trusted, or the one in
+# GETRELEASE_TRUSTEDOWNERS, which getRelease puts before them.
+
+# new_getrelease VERSION FILE writes that stand-in, of VERSION, to FILE
+new_getrelease() {
+  cat > "${2}" <<EOF
 #!/bin/sh
 case "\${1} \${2:-}" in
-  'version '*) echo 'getRelease 2.1.0 (linux/amd64)' ;;
+  'version '*) echo 'getRelease ${1} (linux/amd64)' ;;
   'history list') cat "${work}/history.json" ;;
   'history path') echo "${home}/.local/share/getRelease/history.json" ;;
   'relocate '*) cat "${work}/report.json" ;;
@@ -34,17 +37,12 @@ case "\${1} \${2:-}" in
     if [ -n "\${GETRELEASE_TRUSTEDOWNERS:-}" ]; then echo "- \${GETRELEASE_TRUSTEDOWNERS}"; else cat "${work}/trusted"; fi
     ;;
   'config set') mkdir -p "${work}/config" && printf '%s\n' "\${4}" > "${work}/config/\${3}" ;;
-  'JakeTRogers/getRelease@'*)
-    echo "getRelease \$*" >> "${command_log}"
-    if [ -e "${work}/install.fails" ]; then
-      echo 'Error: the stand-in could not reach GitHub' >&2
-      exit 1
-    fi
-    ;;
   *) echo "the stand-in getRelease has no answer for: \$*" >&2; exit 1 ;;
 esac
 EOF
-chmod +x "${bin}/getRelease"
+  chmod +x "${2}"
+}
+new_getrelease 2.1.0 "${bin}/getRelease"
 echo '[]' > "${work}/trusted"
 
 # history_records PATH... gives the stand-in getRelease a history that
@@ -253,64 +251,232 @@ else
 fi
 
 ###
-# getRelease: its own record in its history
+# getRelease: one that its history does not record
 ###
-# The Install step downloads getRelease with curl, so its history did not
-# record it, and getRelease upgrade --all, which works from that history,
-# never moved it. Installing it once through itself records it, at the
-# release that runs, so that recording it changes no version.
-record='getRelease JakeTRogers/getRelease@v2.1.0 --cooldown 0'
+# Earlier Install steps did not record getRelease in its history, from which
+# getRelease upgrade --all works, so that never moved it. Today's Install step
+# has getRelease record itself, and the Configure step runs it for a getRelease
+# that is not recorded.
+#
+# The Install step runs the script that getRelease's latest release attaches.
+# The stand-in curl prints a stand-in for that script, or fails, as without a
+# network, while ${work}/offline exists. Like the real one, that script has
+# getRelease, here 2.4.0, install itself into its installDir with its
+# installCommand, where GETRELEASE_INSTALLDIR and GETRELEASE_INSTALLCOMMAND come
+# before the saved settings, and record itself. A directory it is given becomes
+# the saved installDir. It installs into no directory but ~/.local/bin, and the
+# stand-in sudo records its command in ${command_log} before it runs it.
+release_script_url='https://github.com/JakeTRogers/getRelease/releases/latest/download/install.sh'
+latest='getRelease 2.4.0 (linux/amd64)'
 installs_line="🟢 getRelease installs into ${home}/.local/bin without sudo"
-mkdir -p "${work}/home_bin"
-cp "${bin}/getRelease" "${work}/home_bin/getRelease"
+sudo_install='sudo install -m 755 {source} {target}'
+new_getrelease 2.4.0 "${work}/latest_getRelease"
+cat > "${bin}/curl" <<EOF
+#!/bin/sh
+echo "curl \$*" >> "${command_log}"
+if [ -e "${work}/offline" ]; then
+  echo 'curl: (6) the stand-in could not resolve github.com' >&2
+  exit 6
+fi
+case " \$* " in
+  *' ${release_script_url} '*) cat "${work}/release_script" ;;
+  *) echo "the stand-in curl has no answer for: \$*" >&2; exit 22 ;;
+esac
+EOF
+cat > "${bin}/sudo" <<EOF
+#!/bin/sh
+echo "sudo \$*" >> "${command_log}"
+exec "\$@"
+EOF
+chmod +x "${bin}/curl" "${bin}/sudo"
+# The history that the stand-in script leaves behind
+history_records "${home}/.local/bin/getRelease"
+mv -- "${work}/history.json" "${work}/installed_history.json"
+cat > "${work}/release_script" <<EOF
+set -eu
+if [ "\$#" -gt 0 ]; then
+  printf '%s\n' "\${1}" > "${work}/config/installDir"
+fi
+install_dir="\${GETRELEASE_INSTALLDIR:-\$(cat "${work}/config/installDir")}"
+install_command="\${GETRELEASE_INSTALLCOMMAND:-\$(cat "${work}/config/installCommand")}"
+if [ "\${install_dir}" != "${home}/.local/bin" ]; then
+  echo "the stand-in release installs nothing into \${install_dir}" >&2
+  exit 1
+fi
+mkdir -p "\${install_dir}"
+\$(printf '%s\n' "\${install_command}" | sed -e 's|{source}|${work}/latest_getRelease|' -e "s|{target}|\${install_dir}/getRelease|")
+cp "${work}/installed_history.json" "${work}/history.json"
+EOF
 
-# configure_unrecorded runs the step with the stand-in at
-# ~/.local/bin/getRelease, as the Install step leaves it, and a history that
-# records nothing
-configure_unrecorded() {
+# new_unrecorded VERSION FILE gives the machine a getRelease of VERSION at FILE
+# that its history does not record, and saved settings that install binaries
+# into /usr/local/bin with sudo
+new_unrecorded() {
   new_home
-  mkdir -p "${home}/.local/bin"
-  cp "${work}/home_bin/getRelease" "${home}/.local/bin/getRelease"
+  mkdir -p "${2%/*}" "${work}/config"
+  new_getrelease "${1}" "${2}"
   history_records
+  printf '%s\n' /usr/local/bin > "${work}/config/installDir"
+  printf '%s\n' "${sudo_install}" > "${work}/config/installCommand"
   relocate_report
+}
+
+# configure_again runs the step with ~/.local/bin first on PATH, as install.sh
+# sets it, in the state the last check left
+configure_again() {
   path_first="${home}/.local/bin" configure getRelease
 }
 
-configure_unrecorded
-if [ "${status}" -ne 0 ]; then
-  fail "getRelease failed with an unrecorded getRelease in ~/.local/bin: exit status ${status}: $(cat "${work}/out")"
-elif [ "$(cat "${command_log}" 2> /dev/null)" != "${record}" ]; then
-  fail "getRelease ran $(cat "${command_log}" 2> /dev/null), not ${record}"
-elif [ "$(tail -n 1 "${work}/out")" != "${installs_line}" ]; then
-  fail "getRelease did not end with '${installs_line}': $(cat "${work}/out")"
-else
-  pass 'getRelease records an unrecorded getRelease in ~/.local/bin at the release that runs'
-fi
+# check_installed NAME VERSION passes when the last Configure step ended as
+# one that succeeds does, with VERSION in ~/.local/bin, put there without sudo
+check_installed() {
+  if [ "${status}" -ne 0 ]; then
+    fail "${1}: exit status ${status}: $(cat "${work}/out")"
+  elif [ "$("${home}/.local/bin/getRelease" version)" != "${2}" ]; then
+    fail "${1}: ~/.local/bin holds $("${home}/.local/bin/getRelease" version)"
+  elif grep -q '^sudo ' "${command_log}" 2> /dev/null; then
+    fail "${1}: ran $(cat "${command_log}")"
+  elif [ "$(tail -n 1 "${work}/out")" != "${installs_line}" ]; then
+    fail "${1}: did not end with '${installs_line}': $(cat "${work}/out")"
+  else
+    pass "${1}"
+  fi
+}
 
-history_records "${home}/.local/bin/getRelease"
-relocate_report
-path_first="${home}/.local/bin" configure getRelease
-if [ "${status}" -ne 0 ]; then
-  fail "getRelease failed once its history recorded it: exit status ${status}: $(cat "${work}/out")"
-elif [ -e "${command_log}" ]; then
+new_unrecorded 2.1.0 "${home}/.local/bin/getRelease"
+configure_again
+check_installed 'getRelease replaces an unrecorded getRelease in ~/.local/bin with the latest release, without the saved sudo' "${latest}"
+configure_again
+if [ -e "${command_log}" ]; then
   fail "getRelease installed itself again once its history recorded it: $(cat "${command_log}")"
 else
-  pass 'getRelease does not install itself again once its history records it'
+  check_installed 'getRelease does not install itself again once its history records it' "${latest}"
 fi
 
-# A Re-run that cannot reach GitHub still finishes, and a later one records it
-touch "${work}/install.fails"
-configure_unrecorded
-rm -f -- "${work}/install.fails"
-if [ "${status}" -ne 0 ]; then
-  fail "getRelease failed when it could not record itself: exit status ${status}: $(cat "${work}/out")"
-elif ! grep -qxF 'Error: the stand-in could not reach GitHub' "${work}/out" ||
-  ! grep '^⚠️ ' "${work}/out" | grep -qF 'could not record itself in its history'; then
-  fail "getRelease did not warn that it could not record itself, with getRelease's error: $(cat "${work}/out")"
-elif [ "$(tail -n 1 "${work}/out")" != "${installs_line}" ]; then
-  fail "getRelease did not end with '${installs_line}': $(cat "${work}/out")"
+# Without a network a Re-run still finishes, and a later one records getRelease
+touch "${work}/offline"
+new_unrecorded 2.1.0 "${home}/.local/bin/getRelease"
+configure_again
+rm -f -- "${work}/offline"
+if grep '^⚠️ ' "${work}/out" | grep -qF 'could not record itself in its history'; then
+  check_installed 'getRelease warns and goes on with an unrecorded getRelease when the Install step fails' 'getRelease 2.1.0 (linux/amd64)'
 else
-  pass 'getRelease warns and goes on when it cannot record itself'
+  fail "getRelease did not warn that it could not record itself: exit status ${status}: $(cat "${work}/out")"
+fi
+configure_again
+check_installed 'getRelease replaces the unrecorded getRelease on the next run that reaches GitHub' "${latest}"
+
+# The checks below need a getRelease in /usr/local/bin, where its oldest Install
+# step put it, and no check may write there. So they run a copy of both steps
+# in which that directory is ${old_bin}.
+old_bin="${work}/old_bin"
+old_steps="${work}/old_steps"
+mkdir -p "${old_steps}/getRelease"
+cp "${repo}/getRelease/install.sh" "${old_steps}/getRelease/"
+sed "s|/usr/local/bin|${old_bin}|g" "${repo}/getRelease/configure.sh" > "${old_steps}/getRelease/configure.sh"
+chmod +x "${old_steps}/getRelease/configure.sh"
+
+# configure_old_bin runs that copy with ~/.local/bin first on PATH, then
+# ${old_bin}
+configure_old_bin() {
+  steps="${old_steps}" path_first="${home}/.local/bin:${old_bin}" configure getRelease
+}
+
+# check_left_in_place NAME FILE VERSION passes when the last Configure step
+# failed because the Install step did, without a warning that it goes on, and
+# left VERSION at FILE, with nothing removed and nothing else installed
+check_left_in_place() {
+  if [ "${status}" -eq 0 ]; then
+    fail "${1}: exit status 0: $(cat "${work}/out")"
+  elif ! grep -q '^🔴 getRelease install failed: ' "${work}/out"; then
+    fail "${1}: did not say that the Install step failed: $(cat "${work}/out")"
+  elif grep -q '^⚠️ ' "${work}/out"; then
+    fail "${1}: warned as if it went on: $(cat "${work}/out")"
+  elif [ -e "${elevate_log}" ]; then
+    fail "${1}: ran with \$elevate: $(cat "${elevate_log}")"
+  elif [ "$("${2}" version)" != "${3}" ]; then
+    fail "${1}: ${2} holds $("${2}" version)"
+  elif [ "${2}" != "${home}/.local/bin/getRelease" ] && [ -e "${home}/.local/bin/getRelease" ]; then
+    fail "${1}: ~/.local/bin holds a getRelease"
+  else
+    pass "${1}"
+  fi
+}
+
+# A getRelease older than 1.7.0 has no relocate, so the run cannot go on with it
+touch "${work}/offline"
+new_unrecorded 1.6.0 "${home}/.local/bin/getRelease"
+configure_again
+check_left_in_place 'getRelease fails, and keeps an unrecorded getRelease too old to relocate, when the Install step fails' \
+  "${home}/.local/bin/getRelease" 'getRelease 1.6.0 (linux/amd64)'
+new_unrecorded 2.1.0 "${old_bin}/getRelease"
+configure_old_bin
+check_left_in_place 'getRelease fails, and keeps the unrecorded getRelease in /usr/local/bin, when the Install step fails' \
+  "${old_bin}/getRelease" 'getRelease 2.1.0 (linux/amd64)'
+
+# A 🔴 line goes to stderr, which the checks above do not tell from stdout
+new_unrecorded 1.6.0 "${home}/.local/bin/getRelease"
+split_streams=yes configure_again
+if grep -qF '🔴' "${work}/out"; then
+  fail "getRelease printed a 🔴 line on stdout when the Install step failed: $(cat "${work}/out")"
+elif ! grep -qxF "🔴 getRelease install failed: could not run ${release_script_url}" "${work}/err"; then
+  fail "getRelease did not print on stderr that the Install step failed: $(cat "${work}/err")"
+else
+  pass 'getRelease prints on stderr that the Install step failed'
+fi
+rm -f -- "${work}/offline"
+
+new_unrecorded 1.6.0 "${home}/.local/bin/getRelease"
+configure_again
+check_installed 'getRelease replaces an unrecorded getRelease in ~/.local/bin that is too old to relocate' "${latest}"
+
+new_unrecorded 1.6.0 "${old_bin}/getRelease"
+configure_old_bin
+if [ "$(cat "${elevate_log}" 2> /dev/null)" = "rm -f -- ${old_bin}/getRelease" ]; then
+  check_installed 'getRelease replaces the unrecorded getRelease in /usr/local/bin with one in ~/.local/bin, without the saved sudo' "${latest}"
+else
+  fail "getRelease did not remove the unrecorded getRelease in /usr/local/bin: exit status ${status}: $(cat "${work}/out")"
+fi
+check_file 'getRelease saves an installCommand without sudo once every binary has moved' "${work}/config/installCommand" \
+  'install -m 755 {source} {target}'
+
+# check_settings_kept NAME passes when the last Configure step failed because
+# relocate was blocked, after the Install step ran, and left the saved
+# installDir and installCommand as new_unrecorded saved them
+check_settings_kept() {
+  local settings
+  settings="$(cat "${work}/config/installDir" "${work}/config/installCommand")"
+  if [ "${status}" -eq 0 ]; then
+    fail "${1}: exit status 0: $(cat "${work}/out")"
+  elif ! grep -qxF '🟢 getRelease installed' "${work}/out" || ! grep -q '^🔴 .* keeps its installDir and installCommand$' "${work}/out"; then
+    fail "${1}: did not install getRelease and then stop at relocate: $(cat "${work}/out")"
+  elif [ "${settings}" != "/usr/local/bin"$'\n'"${sudo_install}" ]; then
+    fail "${1}: the settings are now ${settings}"
+  else
+    pass "${1}"
+  fi
+}
+
+# A machine whose relocate is blocked can still do a Tool upgrade with sudo,
+# since both settings stay, also when the Install step ran before relocate did
+new_unrecorded 2.1.0 "${home}/.local/bin/getRelease"
+relocate_status_report conflict "${moved_to}" '' false
+configure_again
+check_settings_kept 'getRelease keeps installDir and installCommand when relocate is blocked, with an unrecorded getRelease in ~/.local/bin'
+new_unrecorded 2.1.0 "${old_bin}/getRelease"
+relocate_status_report conflict "${moved_to}" '' false
+configure_old_bin
+check_settings_kept 'getRelease keeps installDir and installCommand when relocate is blocked, with an unrecorded getRelease in /usr/local/bin'
+
+# One that something else put elsewhere is not the Installer's to replace
+new_unrecorded 2.1.0 "${work}/elsewhere/getRelease"
+path_first="${work}/elsewhere" configure getRelease
+if [ "${status}" -eq 0 ] || [ -e "${command_log}" ] || [ -e "${elevate_log}" ]; then
+  fail "getRelease did not stop at an unrecorded getRelease elsewhere: exit status ${status}: $(cat "${work}/out")"
+elif ! grep -qF "🔴 getRelease's history does not record ${work}/elsewhere/getRelease" "${work}/out"; then
+  fail "getRelease did not name the unrecorded getRelease elsewhere: $(cat "${work}/out")"
+else
+  pass 'getRelease leaves an unrecorded getRelease anywhere else to the user and fails'
 fi
 
 finish_checks 'getRelease Configure step'

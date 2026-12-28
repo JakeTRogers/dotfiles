@@ -31,12 +31,12 @@
 #   plan and run set verdict to run, skip or stop, or to open for a pull
 #   request, where nothing runs, or to update for one that a session brings up
 #   to date, and detail to what the step runs, why it is skipped or what the run
-#   stops for. Five things are kept for later: pr (_gship_pr), outgrown
-#   (_gship_outgrown), which the plan reads, update, yes or no for such a
-#   session, or empty when there is none to ask about, version_to_tag, the
-#   version that the merge will bring in, empty when it brings none, and
-#   untagged, the versions that the tag step tags, as "v1.0.0, v1.1.0". The
-#   caller declares them all.
+#   stops for. Six things are kept for later: rebump (_gship_rebump), pr
+#   (_gship_pr), outgrown (_gship_outgrown), which the plan reads, update, yes or
+#   no for such a session, or empty when there is none to ask about,
+#   version_to_tag, the version that the merge will bring in, empty when it
+#   brings none, and untagged, the versions that the tag step tags, as "v1.0.0,
+#   v1.1.0". The caller declares them all.
 # Returns:
 #   0 with a verdict, or when the step ran; 1 when its state cannot be read or
 #   the step fails, with a failure line that names the caller
@@ -45,44 +45,55 @@
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local step=$1 mode=$2
-local out line program range scope counts head answer why failed boundary boundary_name
+local out line program scope counts head answer why failed boundary boundary_name signature sha version
 # Where the branch is pushed, and its commit there as this checkout knows it,
 # if it has one
 local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
 local -a parts tags push_flags session
 local skill create_it="create one with the pr skill, then run gship again"
-integer unsigned=0 fixups=0 mergeable=0 ahead behind rc i
+integer unsigned=0 fixups=0 rewritten=0 mergeable=0 increment ahead behind rc i
 [[ $mode == act ]] || verdict=run detail=''
 
 case $step-$mode in
   sign-(plan|run))
     # gresign --dry-run decides whether the run may start, also with nothing
     # left to sign: what does not fold stops it, and so does a merge commit.
-    # The real run reports for itself.
-    if [[ $mode == plan ]] && ! out=$(gresign --dry-run 2>&1); then
+    # The real run reports for itself, but not before a bump commit is dropped.
+    if { [[ $mode == plan ]] || (( ${#rebump} )); } && ! out=$(gresign --dry-run 2>&1); then
       print -r -- "$out" >&2
       pprint "🔴 $caller: gresign --dry-run failed, so the branch cannot be signed as it is; nothing changed" "$fgRed" >&2
       return 1
     fi
     _rewrite_boundary || return 1
-    range=${boundary:+$boundary..}HEAD
     scope="after $boundary_name"
     [[ -n $boundary_name ]] || scope="in the whole history"
+    (( ! commitizen )) || _gship_rebump read "$boundary" "$scope" || return 1
     # A good signature as gresign and the pre-push hook judge one: G, or U for
-    # a key of unknown trust
-    unsigned=$(git log --format='%G?' "$range" | grep -cv '^[GU]$')
-    while read -r line; do
+    # a key of unknown trust. What comes after a dropped bump commit loses its own.
+    while read -r signature sha line; do
+      if (( ${${=rebump[commits]}[(Ie)$sha]} )); then
+        rewritten=1
+        continue
+      fi
+      if (( rewritten )) || [[ $signature != [GU] ]]; then (( unsigned++ )); fi
       _is_fixup "$line" && (( fixups++ ))
-    done < <(git log --no-show-signature --format=%s "$range")
+    done < <(git log --no-show-signature --reverse --format='%G? %H %s' "${boundary:+$boundary..}HEAD")
     (( unsigned )) && parts+=("$unsigned unsigned commit$( (( unsigned == 1 )) || print -n s)")
     (( fixups )) && parts+=("$fixups fixup$( (( fixups == 1 )) || print -n s)")
     if (( ${#parts} )); then
-      detail="gresign: ${(j: and :)parts} $scope"
+      detail="${rebump:+drops $rebump[dropped], then }gresign: ${(j: and :)parts} $scope"
+    elif (( ${#rebump} )); then
+      detail="drops $rebump[dropped], all others signed"
     else
       verdict=skip detail="all signed"
     fi
     ;;
   sign-act)
+    # Before gresign, which then signs what the drop leaves unsigned
+    if (( ${#rebump} )); then
+      _gship_rebump drop ${=rebump[commits]} || return 1
+      rebump=()
+    fi
     if ! gresign; then
       pprint "🔴 $caller: gresign failed, so nothing was pushed or merged" "$fgRed" >&2
       return 1
@@ -95,6 +106,12 @@ case $step-$mode in
       verdict=skip detail="not a commitizen repo"
       return 0
     fi
+    # The sign step, yet to run, drops the bump commit that is not the last
+    if (( ${#rebump} )); then
+      version_to_tag=$rebump[version]
+      detail="czbnt: $version_to_tag, in place of $rebump[old]"
+      return 0
+    fi
     # cz bump counts from the newest version tag, and czbnt leaves none on the
     # bump commit, so after one bump it would find the same increment again
     while read -r line; do
@@ -103,29 +120,16 @@ case $step-$mode in
       break
     done < <(git log --no-show-signature --format='%h %s' "$(git_find_branch_base)..HEAD")
     if [[ $verdict == run ]]; then
-      _require cz || return 1
-      out=$(cz bump --dry-run --yes 2>&1)
-      rc=$?
-      case $rc in
-        0)
-          version_to_tag=${${(M)${(f)out}:#tag to create: *}[1]#tag to create: }
-          detail="czbnt: ${version_to_tag:-a new version}"
-          ;;
-        # No commits since the newest version tag, or none that call for a
-        # version, so the merge brings none in
-        3|21)
-          verdict=skip detail="cz bump finds no increment"
-          return 0
-          ;;
-        *)
-          print -r -- "$out" >&2
-          pprint "🔴 $caller: cz bump --dry-run failed with status $rc, so there is no telling whether to bump; nothing changed" "$fgRed" >&2
-          return 1
-          ;;
-      esac
+      _gship_version || return 1
+      if (( ! increment )); then
+        # The merge brings no version in
+        verdict=skip detail="cz bump finds no increment"
+        return 0
+      fi
+      detail="czbnt: ${version:-a new version}"
     fi
     # cz may not name the tag, and a bump commit made before is not asked for it
-    version_to_tag=${version_to_tag:-the version the merge brings in}
+    version_to_tag=${version:-the version the merge brings in}
     ;;
   bump-act)
     # The plan was confirmed, so cz asks nothing either

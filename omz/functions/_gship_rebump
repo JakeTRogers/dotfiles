@@ -1,0 +1,207 @@
+#######################################
+# _gship_rebump - find the bump commits that gship has to redo, rehearse that, or drop them
+#
+# In a commitizen repo the bump commit is the last on the branch, so that its
+# version and changelog cover every commit. cz cannot bump again on top of one:
+# it counts from the version in the files, which has no tag, as czbnt leaves
+# none. So gship drops an old bump commit that is not the last, or all of them
+# when there are more, and bumps again.
+#
+# The Fixups of a bump commit go with it, since they would have no target. What
+# is dropped comes back only where cz bump writes it again. So the rehearsal has
+# cz bump write the old version once more: that has to give the files that the
+# branch had, all but the changelog, whose entries can change.
+#
+# Usage:
+#   local -A rebump
+#   _gship_rebump read "$boundary" "after $boundary_name" || return 1
+#   (( ! ${#rebump} )) || _gship_rebump drop ${=rebump[commits]} || return 1
+#
+# Arguments:
+#   $1  What to do:
+#       read      Set rebump, changing nothing here: what takes a rebase is
+#                 rehearsed in a throwaway clone
+#       rehearse  That rehearsal, for read alone. Run anywhere but in the clone,
+#                 it rewrites the branch
+#       drop      Take commits out of the branch. Those after the first one are
+#                 rewritten and left unsigned
+#   $2  read, rehearse: the Rewrite boundary commit (from _rewrite_boundary)
+#   $3  read, rehearse: the commits in scope, for the messages, as
+#       _gresign_dry_run takes them
+#   $4... rehearse: the bump commits, oldest first
+#   $2... drop: the commits, oldest first
+# Outputs:
+#   read sets rebump, which the caller declares, or leaves it empty when the bump
+#   commit is the last one, as it is after the fold, or there is none:
+#     commits  The bump commits and their Fixups, oldest first
+#     old      The bump commits in words, with what is wrong: "the bump commit
+#              1a2b3c4, which is not the last commit"
+#     dropped  All that is dropped in words: "the bump commit 1a2b3c4 and its
+#              fixup 5d6e7f8 with the changes to CHANGELOG.md"
+#     version  The tag that the version of the new bump commit gets
+#   rehearse prints the version and the commits, or nothing, and drop what git
+#   says of the rebase. Both read old and dropped, for their messages.
+# Returns:
+#   0 normally. 1, with a failure line that names the caller, when the bump
+#   commits cannot be redone, and the branch is then as it was: a later commit
+#   conflicts without them; they or their Fixups change what cz bump does not
+#   write again; the version they made is higher than the other commits call for,
+#   as cz bump --increment makes one; or the new version has a tag already, as
+#   cz bump leaves one without czbnt.
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local mode=$1 boundary after sha subject last out head pair version old_version old_tag changelog stopped reason fold_start
+local -a bumps bump_fixups shorts edits files configs holders fold_fixups fold_pairs fold_unfolded
+integer rc increment left=0
+shift
+
+case $mode in
+  read)
+    boundary=$1 after=$2 rebump=()
+    # Newest first
+    while read -r sha subject; do
+      _is_fixup "$subject" || last=${last:-$subject}
+      _is_bump "$subject" && bumps=("$sha" "${bumps[@]}")
+    done < <(git log --no-show-signature --format='%H %s' "$boundary..HEAD")
+    # None, or one that is the last already
+    (( ${#bumps} > 1 )) || { (( ${#bumps} )) && ! _is_bump "$last"; } || return 0
+    _require cz || return 1
+    for sha in "${bumps[@]}"; do shorts+=("$(git rev-parse --short "$sha")"); done
+    if (( ${#bumps} == 1 )); then
+      rebump=(dropped "the bump commit $shorts" old "the bump commit $shorts, which is not the last commit")
+    else
+      rebump[old]="the ${#bumps} bump commits ${(j:, :)shorts[1,-2]} and $shorts[-1]"
+      rebump[dropped]=$rebump[old]
+    fi
+    out=$(_fold_fixups_rehearse _gship_rebump rehearse "$boundary" "$after" "${bumps[@]}") || return 1
+    [[ -n $out ]] || { rebump=(); return 0 }
+    rebump+=(version "${out%% *}" commits "${out#* }")
+
+    # The Fixups, and what they change
+    bump_fixups=("${(@)${=rebump[commits]}:|bumps}") shorts=()
+    (( ${#bump_fixups} )) || return 0
+    for sha in "${bump_fixups[@]}"; do
+      shorts+=("$(git rev-parse --short "$sha")")
+      files+=("${(@0)"$(git diff-tree -r -z --no-commit-id --name-only "$sha")"}")
+    done
+    files=("${(@u)files:#}")
+    rebump[dropped]+=" and $( (( ${#bumps} == 1 )) && print -n its || print -n their) fixup$( (( ${#shorts} == 1 )) || print -n s) ${(j:, :)shorts}"
+    (( ! ${#files} )) || rebump[dropped]+=" with the changes to ${(j:, :)files}"
+    ;;
+
+  rehearse)
+    boundary=$1 after=$2 bumps=("${@:3}")
+    head=$(git rev-parse HEAD) || return 1
+    _fold_fixups_plan "$boundary" || return 1
+    for pair in "${fold_pairs[@]}"; do
+      (( ${bumps[(Ie)${pair#* }]} )) && bump_fixups+=("${pair% *}")
+    done
+    if (( ${#fold_pairs} )); then
+      # The fold can drop the commits after the bump commit, as empty
+      _gresign_dry_run "$boundary" '' "$after" >/dev/null || return 1
+      while read -r subject; do
+        last=${last:-$subject}
+        _is_bump "$subject" && (( left++ ))
+      done < <(git log --no-show-signature --format=%s "$boundary..HEAD")
+      _is_bump "$last" && (( left == 1 )) && return 0
+      git reset --quiet --hard "$head" || return 1
+    fi
+    old_version=$(cz version --project 2>/dev/null)
+    old_tag=$(cz version --project --tag 2>/dev/null)
+    _gship_rebump drop "${bumps[@]}" "${bump_fixups[@]}" >/dev/null || return 1
+    # cz reads the messages, which an amend! can change
+    if (( ${#fold_pairs} )); then
+      _gresign_dry_run "$boundary" '' "$after" >/dev/null || return 1
+    fi
+
+    # The old version once more, without the hooks that cz runs before a bump,
+    # which can do more than write files. 3 and 21 mean that there is nothing to
+    # write, as for a bump commit that was made by hand and left the version.
+    configs=({.,}cz.{yaml,toml,json}(N) pyproject.toml(N))
+    changelog=$(sed -nE "s/^[[:space:]]*\"?changelog_file\"?[[:space:]]*[:=][[:space:]]*[\"']?([^\"'#[:space:]]+).*/\1/p" /dev/null "${configs[@]}" | head -n 1)
+    changelog=${changelog:-CHANGELOG.md}
+    sed -i 's/pre_bump_hooks/&_off/' "${configs[@]}"
+    out=$(cz bump --version-files-only --yes "$old_version" 2>&1)
+    rc=$?
+    if (( rc != 0 && rc != 3 && rc != 21 )); then
+      print -r -- "$out" >&2
+      pprint "🔴 $caller: cz bump --version-files-only failed with status $rc, so there is no telling what dropping $rebump[dropped] would lose; nothing changed" "$fgRed" >&2
+      return 1
+    fi
+    sed -i 's/pre_bump_hooks_off/pre_bump_hooks/' "${configs[@]}"
+    git add --update && { [[ ! -e $changelog ]] || git add -- "$changelog"; } || return 1
+    files=("${(@0)"$(git diff --cached --name-only --no-renames -z "$head")"}")
+    files=("${(@)files:#}")
+    git diff --cached --quiet HEAD -- ":(literal)$changelog" || files=("${(@)files:#${(b)changelog}}")
+    if (( ${#files} )); then
+      for sha in "${bumps[@]}" "${bump_fixups[@]}"; do
+        git diff-tree -r --quiet "$sha^" "$sha" -- ":(literal)${^files[@]}" ||
+          holders+=("$(git log -1 --no-show-signature --format='%s (%h)' "$sha")")
+      done
+      # A file that a later commit renamed is in none of them by that name
+      reason="${(j:, :)files}${holders:+ in ${(j:, :)holders}}"
+      # Doubled backslashes, since pprint expands escapes
+      pprint "🔴 $caller: cannot drop $rebump[old]: this would lose changes that cz bump does not make again, to ${reason//\\/\\\\}; nothing changed" "$fgRed" >&2
+      pprint "  Take that out with git rebase -i $(git rev-parse --short "$bumps[1]")^, with what has to stay in another commit, then run gship again." >&2
+      return 1
+    fi
+    git reset --quiet --hard || return 1
+
+    _gship_version || return 1
+    if (( ! increment )); then
+      reason="no new one"
+    elif [[ -z $version ]]; then
+      reason="one that cz bump does not name"
+    # Lower than before: that one was made with --increment, or with
+    # --prerelease, as sort -V puts v1.1.0 below v1.1.0-rc0
+    elif [[ $(print -rl -- "$old_tag" "$version" | sort -V | tail -n 1) != "$version" ]]; then
+      reason=$version
+    fi
+    if [[ -n $reason ]]; then
+      pprint "🔴 $caller: cannot redo $rebump[old]: the version was $old_tag, but the commits call for $reason; nothing changed" "$fgRed" >&2
+      pprint "  Take that out with git rebase -i $(git rev-parse --short "$bumps[1]")^, run czbnt with the option for the version you want, such as --increment, then run gship again." >&2
+      return 1
+    fi
+    # cz makes the tag after its commit, so it would fail too late
+    if git rev-parse --verify --quiet "refs/tags/$version" >/dev/null; then
+      pprint "🔴 $caller: cannot redo $rebump[old]: there is a tag $version here already, so cz bump would fail to make it; nothing changed" "$fgRed" >&2
+      pprint "  Delete it with git tag -d ${(q-)version}, then run gship again." >&2
+      return 1
+    fi
+    print -r -- "$version $bumps $bump_fixups"
+    ;;
+
+  drop)
+    # Only the lines of these commits change in git's own todo list, which can
+    # have more than commits in it, as with rebase.updateRefs
+    for sha in "$@"; do
+      sha=$(git rev-parse --short "$sha") || return 1
+      edits+=(-e "s/^p[a-z]* $sha /drop $sha /")
+    done
+    out=$(GIT_SEQUENCE_EDITOR="sed -i ${(j: :)${(@qq)edits}}" \
+      git rebase --interactive --no-autosquash --no-gpg-sign --empty=drop "$1^" 2>&1)
+    rc=$?
+    # Without the progress, and git's hints on how to go on, as no rebase is left
+    out=${(F)${(f)${out//$'\r'/$'\n'}}:#(hint:|Rebasing )*}
+    if (( ! rc )); then
+      print -r -- "$out"
+      return 0
+    fi
+    stopped=$(git log -1 --no-show-signature --format='%s (%h)' REBASE_HEAD 2>/dev/null)
+    files=("${(@0)"$(git diff --name-only --diff-filter=U -z)"}")
+    files=("${(@)files:#}")
+    git rebase --abort 2>/dev/null
+    if (( ${#files} )); then
+      reason="$stopped then conflicts in ${(j:, :)files}"
+    else
+      print -r -- "$out" >&2
+      reason="git says why above"
+    fi
+    # Doubled backslashes, since pprint expands escapes
+    pprint "🔴 $caller: cannot drop $rebump[old]: ${reason//\\/\\\\}; nothing changed" "$fgRed" >&2
+    pprint "  Take that out with git rebase -i $(git rev-parse --short "$1")^, then run gship again." >&2
+    return 1
+    ;;
+esac

@@ -28,10 +28,17 @@
 # deletes the branch, as gh does with -d. It refuses a --match-head-commit that
 # is not the branch's tip on origin.
 #
-# cz finds an increment when $GSHIP_CZ/increment exists: the next minor version
-# after the one in .cz.yaml. `cz bump` writes it, commits it signed, as the
-# maintainer's shell would, and tags it. With $GSHIP_CZ/error it fails with
-# that, and a status that says nothing of an increment.
+# cz finds an increment when $GSHIP_CZ/increment exists, and then as the real
+# one does: in the commits since the tag of the version in .cz.yaml, or in every
+# commit when that has no tag. `cz bump` writes the version and its commits to
+# .cz.yaml and CHANGELOG.md, or the changelog_file there, commits them signed, as
+# the maintainer's shell would, and tags the version. Like the real one it fails
+# when the newest version in the changelog has no tag, which is why a second bump
+# cannot go on top of one that czbnt made. A version given as the last argument
+# is the one it bumps to, and --version-files-only leaves out the commit and the
+# tag, but not the command that .cz.yaml has as pre_bump_hooks. With
+# $GSHIP_CZ/unnamed it does not say which tag it makes. With $GSHIP_CZ/error it
+# fails with that, and a status that says nothing of an increment.
 #
 # claude and copilot log how they were started where gh logs its calls, then run
 # the sh script $GSHIP_GH/session, which does what the session is to do.
@@ -126,16 +133,56 @@ cat > "$gship_bin/cz" <<'SH'
 echo "cz $*" >> "$GSHIP_CZ/log"
 [ ! -f "$GSHIP_CZ/error" ] || { cat "$GSHIP_CZ/error" >&2; exit 4; }
 current=$(sed -n 's/^  version: //p' .cz.yaml)
-if [ ! -f "$GSHIP_CZ/increment" ]; then
-  printf 'bump: version %s → %s\ntag to create: v%s\n\n' "$current" "$current" "$current"
-  printf '[NO_COMMITS_TO_BUMP]\nThe commits found are not eligible to be bumped\n'
-  exit 21
+case "$*" in
+  'version --project --tag') echo "v$current"; exit 0 ;;
+  'version --project') echo "$current"; exit 0 ;;
+esac
+tagged() { git rev-parse -q --verify "refs/tags/$1" >/dev/null; }
+commits=HEAD
+tagged "v$current" && commits="v$current..HEAD"
+increment=$(printf '%s' "$*" | sed -n 's/.*--increment \([A-Z]*\).*/\1/p')
+for given; do :; done
+case $given in
+  "$current") increment= ;;
+  [0-9]*) increment=GIVEN ;;
+esac
+if [ -z "$increment" ] && [ "$given" != "$current" ] && [ -f "$GSHIP_CZ/increment" ]; then
+  subjects=$(git log --format=%s "$commits")
+  [ -n "$subjects" ] || { printf '[NO_COMMITS_FOUND]\nNo new commits found.\n'; exit 3; }
+  if printf '%s\n' "$subjects" | grep -q '^feat'; then increment=MINOR
+  elif printf '%s\n' "$subjects" | grep -q '^fix'; then increment=PATCH; fi
 fi
-minor=${current#*.}
-next=${current%%.*}.$(( ${minor%%.*} + 1 )).0
-printf 'bump: version %s → %s\ntag to create: v%s\nincrement detected: MINOR\n\n' "$current" "$next" "$next"
+major=${current%%.*} minor=${current#*.} patch=${current##*.}
+minor=${minor%%.*}
+case $increment in
+  MAJOR) next=$(( major + 1 )).0.0 ;;
+  MINOR) next=$major.$(( minor + 1 )).0 ;;
+  PATCH) next=$major.$minor.$(( patch + 1 )) ;;
+  GIVEN) next=$given ;;
+  *)
+    printf 'bump: version %s → %s\ntag to create: v%s\n\n' "$current" "$current" "$current"
+    printf '[NO_COMMITS_TO_BUMP]\nThe commits found are not eligible to be bumped\n'
+    exit 21 ;;
+esac
+printf 'bump: version %s → %s\n' "$current" "$next"
+[ -f "$GSHIP_CZ/unnamed" ] || printf 'tag to create: v%s\n' "$next"
+printf 'increment detected: %s\n\n' "$increment"
+changes=$(sed -n 's/^  changelog_file: //p' .cz.yaml)
+changes=${changes:-CHANGELOG.md}
+newest=$(sed -n 's/^## //p' "$changes" 2>/dev/null | head -n 1)
+[ -z "$newest" ] || tagged "$newest" || { echo 'No tag found to do an incremental changelog' >&2; exit 16; }
 case " $* " in *' --dry-run '*) exit 0 ;; esac
+{
+  printf '## v%s\n\n' "$next"
+  git log --reverse --format='- %s' "$commits" | grep -E '^- (feat|fix)'
+  [ ! -f "$changes" ] || { echo; cat "$changes"; }
+} > "$GSHIP_CZ/changelog"
+cp "$GSHIP_CZ/changelog" "$changes"
 sed -i "s/^  version: .*/  version: $next/" .cz.yaml
+hook=$(sed -n 's/^  pre_bump_hooks: //p' .cz.yaml)
+[ -z "$hook" ] || sh -c "$hook"
+case " $* " in *' --version-files-only '*) exit 0 ;; esac
+git add "$changes"
 git commit -q -S -am "bump: version $current → $next" && git tag "v$next" && printf '\nDone!\n'
 SH
 cat > "$gship_bin/sleep" <<'SH'
@@ -577,6 +624,397 @@ expect "gship leaves origin with a tag for each version" \
        print -r -- "$gship_tag $(git --git-dir="$gship_up" log -1 --format=%s "$gship_tag^{commit}" 2>&1)"
      done)"
 
+# --- The bump commit stays last ----------------------------------------------
+# An ssh-keygen that logs the last line of each commit and tag it signs, which is
+# the subject in these checks
+cat > "$gship_bin/signer" <<'SH'
+#!/bin/sh
+for file; do :; done
+case " $* " in *' -Y sign '*) echo "signed $(tail -n 1 "$file")" >> "$GSHIP_GH/signed" ;; esac
+exec ssh-keygen "$@"
+SH
+chmod +x "$gship_bin/signer"
+_gship_add() {  # _gship_add <subject> [<file>]: a signed commit that adds a line to the file, or to one of its own
+  print -r -- "$1" >> "$gship_w/${2:-${1//[^a-z]/-}}"
+  _gship_git add -A
+  _gship_git commit -q -S -m "$1"
+}
+# _gship_czbnt [<cz bump argument>]...: the bump commit that czbnt makes, of an
+# earlier date, as the one that gship makes in the same second would be the same
+_gship_czbnt() {
+  GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' _gship_env _isolated 'czbnt --yes "$@"' "$@" >>"$setup_log" 2>&1
+}
+_gship_short() {  # _gship_short <commit>: its short hash
+  git -C "$gship_w" rev-parse --short "$1"
+}
+# _gship_bumped <name>: feat signed, with a feat commit that calls for v1.1.0,
+# and a pull request. commit.gpgsign is on, as in the Shared Git config.
+_gship_bumped() {
+  _gship_fixture "$1" cz
+  _gship_sign
+  _gship_git config commit.gpgsign true
+  _gship_git config gpg.ssh.program "$gship_bin/signer"
+  : > "$gship_cz/increment"
+  _gship_pull_request
+}
+_gship_push() {  # push feat, and forget what was logged so far
+  _gship_git push -q --force origin feat
+  : > "$gship_gh/signed"; : > "$gship_cz/log"
+}
+# The commits that the merge brought in, oldest first, then the version and the
+# changelog on origin's main
+_gship_shipped() {
+  git --git-dir="$gship_up" -c gpg.ssh.allowedSignersFile="$gship_signers" log --reverse --format='%G? %s' 'main^1..main^2'
+  git --git-dir="$gship_up" show main:.cz.yaml | grep '^  version'
+  git --git-dir="$gship_up" show main:CHANGELOG.md
+}
+
+# A fix after the bump commit, as after a check that failed
+_gship_bumped rebump
+_gship_czbnt
+local gship_bump="$(_gship_short HEAD)"
+_gship_add "fix: three"
+_gship_push
+_gship_plan "of a branch with a commit after its bump commit" \
+"  🔏 Sign and fold  drops the bump commit $gship_bump, then gresign: 1 unsigned commit after origin/main
+  📈 Bump           czbnt: v1.1.0, in place of the bump commit $gship_bump, which is not the last commit
+  🚀 Push           to origin/feat, once the steps above have changed HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         the checks of the pushed commit, if any appear within a minute
+  🔀 Merge          gh pr merge -d -s, if GitHub then says it can merge
+  🏷️ Tag            czt: v1.1.0"
+gship_out="$(_gship_run 'gship -m --yes')"
+expect "gship drops a bump commit that is not the last one, and bumps again" \
+"🔏 Sign and fold: drops the bump commit $gship_bump, then gresign: 1 unsigned commit after origin/main
+📈 Bump: czbnt: v1.1.0
+🚀 Push: to origin/feat, 2 ahead and 2 behind, with --force-with-lease" "$(_gship_lines "$gship_out" | head -n 3)"
+expect "gship ships one bump commit, the last one, whose changelog has every commit" \
+'G feat: add two
+G fix: three
+G bump: version 1.0.0 → 1.1.0
+  version: 1.1.0
+## v1.1.0
+
+- feat: add two
+- fix: three' "$(_gship_shipped)"
+
+expect "gship signs each commit once when it redoes the bump of a branch without fixups" \
+  $'signed fix: three\nsigned bump: version 1.0.0 → 1.1.0\nsigned v1.1.0' "$(cat -- "$gship_gh/signed")"
+
+# The merge waits for a review, so the run stops between the new bump commit and
+# the tag step
+_gship_bumped rebump-untagged
+_gship_czbnt
+_gship_add "fix: three"
+_gship_push
+_gship_pull_request merge=BLOCKED review=REVIEW_REQUIRED
+_gship_run 'gship -m --yes' >>"$setup_log" 2>&1
+expect "gship leaves the bump commit that it makes again without a tag until the merge" \
+  $'bump: version 1.0.0 → 1.1.0\nfix: three\nfeat: add two\ntags: v1.0.0, on origin v1.0.0' \
+  "$(git --git-dir="$gship_up" log --format=%s main..feat)
+tags: $(git -C "$gship_w" tag | paste -sd ' '), on origin $(git --git-dir="$gship_up" tag | paste -sd ' ')"
+
+# A bump commit that cannot be redone: the run stops before its plan
+_gship_not_redone() {  # _gship_not_redone <label> <line>: gship -s --yes prints it last and fails, and changes nothing
+  gship_before="$(_gship_state)"
+  expect "gship stops at a bump commit $1" "$2"$'\nstatus 1' "$(_gship_run 'gship -s --yes')"
+  expect "gship --dry-run stops at a bump commit $1" "$2"$'\nstatus 1' "$(_gship_run 'gship -s --dry-run')"
+  expect "gship changes nothing at a bump commit $1" "$gship_before" "$(_gship_state)"
+}
+_gship_bumped rebump-conflict
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_add "docs: word the changelog" CHANGELOG.md
+_gship_add "fix: three"
+_gship_push
+_gship_not_redone "that a later commit builds on" \
+"🔴 gship: cannot drop the bump commit $gship_bump, which is not the last commit: docs: word the changelog ($(_gship_short HEAD~1)) then conflicts in CHANGELOG.md; nothing changed
+  Take that out with git rebase -i $gship_bump^, then run gship again."
+
+_gship_fixup() {  # _gship_fixup <commit> <file>: a signed fixup of the commit that adds a line to the file
+  print more >> "$gship_w/$2"
+  _gship_git commit -q -S -a --fixup "$1"
+}
+# What cz bump would not write again, were the bump commit dropped
+_gship_lost() {  # _gship_lost <label> <bump commit> <what is lost>: gship stops rather than drop that commit
+  _gship_push
+  _gship_not_redone "$1" \
+"🔴 gship: cannot drop the bump commit $2, which is not the last commit: this would lose changes that cz bump does not make again, to $3; nothing changed
+  Take that out with git rebase -i $2^, with what has to stay in another commit, then run gship again."
+}
+_gship_bumped rebump-fixup-lost
+_gship_czbnt
+_gship_fixup HEAD f
+_gship_add "fix: three"
+_gship_lost "whose fixup changes a file that cz bump does not write" "$(_gship_short HEAD~2)" \
+  "f in fixup! bump: version 1.0.0 → 1.1.0 ($(_gship_short HEAD~1))"
+_gship_bumped rebump-renamed-lost
+_gship_czbnt
+_gship_fixup HEAD f
+_gship_git mv f g
+_gship_git commit -q -S -m "fix: rename f"
+_gship_lost "whose fixup changes a file that a later commit renames" "$(_gship_short HEAD~2)" g
+# A line of the config that is not the version
+_gship_bumped rebump-config-lost
+_gship_czbnt
+sed -i 's/cz_conventional_commits/cz_customize/' "$gship_w/.cz.yaml"
+_gship_git commit -q -S --amend -a --no-edit
+_gship_add "fix: three"
+_gship_lost "that changes more than the version in a file that cz bump writes" "$(_gship_short HEAD~1)" \
+  ".cz.yaml in bump: version 1.0.0 → 1.1.0 ($(_gship_short HEAD~1))"
+# Made by hand, with a subject that starts like a bump commit's
+_gship_bumped rebump-by-hand
+_gship_add "bump: requests to 2.32" requirements.txt
+_gship_add "fix: three"
+_gship_lost "that was made by hand" "$(_gship_short HEAD~1)" \
+  "requirements.txt in bump: requests to 2.32 ($(_gship_short HEAD~1))"
+_gship_bumped rebump-by-hand-docs
+_gship_git commit -q -S --amend -m "docs: add two"
+_gship_add "bump: requests to 2.32" requirements.txt
+_gship_add "docs: note"
+_gship_lost "that was made by hand where no commit calls for a version" "$(_gship_short HEAD~1)" \
+  "requirements.txt in bump: requests to 2.32 ($(_gship_short HEAD~1))"
+
+# A bump commit that is the last one once the fixups after it are folded stays
+_gship_kept() {  # _gship_kept <label>: gship -m keeps the one bump commit of the branch, last, and asks cz nothing
+  _gship_push
+  gship_out="$(_gship_run 'gship -m --yes')"
+  expect "gship keeps a bump commit $1" \
+    $'⏭️ Bump: the branch already has a bump commit\n✅ Shipped feat\nG feat: add two\nG bump: version 1.0.0 → 1.1.0' \
+    "$(_gship_lines "$gship_out" | grep -E '^(📈|⏭️) Bump|^✅' | sed 's/ (.*//'; _gship_shipped | sed '/^  version/,$d'; cat -- "$gship_cz/log")"
+}
+_gship_bumped rebump-fixups
+_gship_czbnt
+_gship_fixup HEAD~1 f
+_gship_fixup HEAD~1 CHANGELOG.md
+_gship_kept "that only fixups follow"
+
+# The fixups move the line that the last commit adds into the first commit, which
+# leaves the last one empty, and the fold drops it
+_gship_bumped rebump-vanishes
+_gship_czbnt
+_gship_add "docs: add three" f
+sed -i '$d' "$gship_w/f"
+_gship_git commit -q -S -a --fixup HEAD~2
+print -r -- "docs: add three" >> "$gship_w/f"
+_gship_git commit -q -S -a --fixup HEAD~3
+_gship_kept "that is the last one once the fold has dropped the commit after it"
+
+# The fixups fold before cz reads the commits, here one that rewords a fix to a
+# feat, and a fixup of the old bump commit goes with it
+_gship_bumped rebump-reword
+_gship_git commit -q -S --amend -m "fix: add two"
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_fixup HEAD CHANGELOG.md
+local gship_fixup="$(_gship_short HEAD)"
+_gship_add "docs: note"
+_gship_git commit -q -S --allow-empty -m $'amend! fix: add two\n\nfeat: add two'
+_gship_push
+gship_out="$(_gship_run 'gship -m --yes')"
+expect "gship shows the version that the commits call for once their fixups are folded, and a fixup that goes with the bump commit" \
+"  🔏 Sign and fold  drops the bump commit $gship_bump and its fixup $gship_fixup with the changes to CHANGELOG.md, then gresign: 2 unsigned commits and 1 fixup after origin/main
+  📈 Bump           czbnt: v1.1.0, in place of the bump commit $gship_bump, which is not the last commit" \
+  "$(print -r -- "$gship_out" | grep -E '^  (🔏|📈)')"
+expect "gship drops a fixup of the old bump commit with it" \
+'G feat: add two
+G docs: note
+G bump: version 1.0.0 → 1.1.0
+  version: 1.1.0
+## v1.1.0
+
+- feat: add two' "$(_gship_shipped)"
+# Dropping the bump commit signs nothing. gresign signs each commit that it
+# rewrites once, but for the target of a fixup: git signs that before the fold,
+# and again with each fixup that it folds in.
+expect "gship signs each commit once when it redoes the bump, and the target of a fixup once more as git folds that in" \
+'signed fix: add two
+signed feat: add two
+signed docs: note
+signed bump: version 1.0.0 → 1.1.0
+signed v1.1.0' "$(cat -- "$gship_gh/signed")"
+
+# A version that the commits do not call for, as cz bump --increment makes one
+_gship_bumped rebump-forced
+_gship_git commit -q -S --amend -m "docs: add two"
+_gship_czbnt --increment PATCH
+gship_bump="$(_gship_short HEAD)"
+_gship_add "docs: note"
+_gship_push
+_gship_not_redone "whose version no commit calls for" \
+"🔴 gship: cannot redo the bump commit $gship_bump, which is not the last commit: the version was v1.0.1, but the commits call for no new one; nothing changed
+  Take that out with git rebase -i $gship_bump^, run czbnt with the option for the version you want, such as --increment, then run gship again."
+_gship_bumped rebump-forced-higher
+_gship_czbnt --increment MAJOR
+gship_bump="$(_gship_short HEAD)"
+_gship_add "fix: three"
+_gship_push
+_gship_not_redone "whose version is higher than the commits call for" \
+"🔴 gship: cannot redo the bump commit $gship_bump, which is not the last commit: the version was v2.0.0, but the commits call for v1.1.0; nothing changed
+  Take that out with git rebase -i $gship_bump^, run czbnt with the option for the version you want, such as --increment, then run gship again."
+
+# As plain cz bump leaves it. cz makes the tag after its commit, too late to fail.
+_gship_bumped rebump-tagged
+_gship_env _isolated 'cz bump --yes' >>"$setup_log" 2>&1
+gship_bump="$(_gship_short HEAD)"
+_gship_add "fix: three"
+_gship_push
+_gship_not_redone "that still has the tag of its version" \
+"🔴 gship: cannot redo the bump commit $gship_bump, which is not the last commit: there is a tag v1.1.0 here already, so cz bump would fail to make it; nothing changed
+  Delete it with git tag -d v1.1.0, then run gship again."
+# What cz does not say
+_gship_bumped rebump-unnamed
+: > "$gship_cz/unnamed"
+expect "gship shows a bump whose version cz does not name" '  📈 Bump           czbnt: a new version' \
+  "$(_gship_run 'gship -s --dry-run' | grep '^  📈')"
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_add "fix: three"
+_gship_push
+_gship_not_redone "when cz does not name the new version" \
+"🔴 gship: cannot redo the bump commit $gship_bump, which is not the last commit: the version was v1.1.0, but the commits call for one that cz bump does not name; nothing changed
+  Take that out with git rebase -i $gship_bump^, run czbnt with the option for the version you want, such as --increment, then run gship again."
+_gship_bumped rebump-cz-error
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_add "fix: three"
+_gship_push
+print -r -- 'InvalidConfigurationError: version_scheme' > "$gship_cz/error"
+_gship_not_redone "when cz fails" \
+"InvalidConfigurationError: version_scheme
+🔴 gship: cz bump --version-files-only failed with status 4, so there is no telling what dropping the bump commit $gship_bump would lose; nothing changed"
+_gship_bumped rebump-changelog-file
+print -r -- '  changelog_file: CHANGES.md' >> "$gship_w/.cz.yaml"
+_gship_git commit -q -S --amend -a --no-edit
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_add "fix: three"
+_gship_push
+expect "gship redoes a bump commit with the changelog that the config names" \
+  "  📈 Bump           czbnt: v1.1.0, in place of the bump commit $gship_bump, which is not the last commit CHANGES.md" \
+  "$(_gship_run 'gship -s --dry-run' | grep '^  📈') $(git -C "$gship_w" ls-files 'CHANGE*')"
+# The commands that the config has cz run before a bump
+_gship_bumped rebump-hooks
+print -r -- '  pre_bump_hooks: echo hook >> "$GSHIP_CZ/hooked"' >> "$gship_w/.cz.yaml"
+_gship_git commit -q -S --amend -a --no-edit
+_gship_czbnt
+_gship_add "fix: three"
+_gship_push
+_gship_run 'gship -s --dry-run' >/dev/null
+expect "gship --dry-run runs no hook of cz when it redoes the bump" hook "$(<"$gship_cz/hooked")"
+_gship_run 'gship -m --yes' >/dev/null
+expect "gship ships the hooks of cz as they are, and has them run at the bump" \
+  $'  pre_bump_hooks: echo hook >> "$GSHIP_CZ/hooked"\nhook\nhook' \
+  "$(git --git-dir="$gship_up" show main:.cz.yaml | grep hooks; cat -- "$gship_cz/hooked")"
+
+# More than one, also when the last commit is one
+_gship_bumped rebump-several
+_gship_git commit -q -S --amend -m "fix: add two"
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_add "feat: three"
+sed -i 's/version: 1.0.1/version: 1.1.0/' "$gship_w/.cz.yaml"
+_gship_git commit -q -S -am "bump: version 1.0.1 → 1.1.0"
+gship_bump+=" and $(_gship_short HEAD)"
+_gship_push
+gship_out="$(_gship_run 'gship -m --yes')"
+expect "gship says that it drops every bump commit of a branch with more than one" \
+"  🔏 Sign and fold  drops the 2 bump commits $gship_bump, then gresign: 1 unsigned commit after origin/main
+  📈 Bump           czbnt: v1.1.0, in place of the 2 bump commits $gship_bump" \
+  "$(print -r -- "$gship_out" | grep -E '^  (🔏|📈)')"
+expect "gship ships one bump commit in place of several" \
+'G fix: add two
+G feat: three
+G bump: version 1.0.0 → 1.1.0
+  version: 1.1.0
+## v1.1.0
+
+- fix: add two
+- feat: three' "$(_gship_shipped)"
+_gship_bumped rebump-twice
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+_gship_git commit -q -S --allow-empty -m "bump: version 1.1.0 → 1.1.0"
+gship_bump+=" and $(_gship_short HEAD)"
+_gship_push
+expect "gship drops the bump commits where every other commit is signed" \
+"  🔏 Sign and fold  drops the 2 bump commits $gship_bump, all others signed
+  📈 Bump           czbnt: v1.1.0, in place of the 2 bump commits $gship_bump" \
+  "$(_gship_run 'gship -m --dry-run' | grep -E '^  (🔏|📈)')"
+_gship_run 'gship -m --yes' >/dev/null
+expect "gship ships one bump commit where every other commit was signed, and signs only that" \
+  $'G feat: add two\nG bump: version 1.0.0 → 1.1.0\nsigned bump: version 1.0.0 → 1.1.0\nsigned v1.1.0' \
+  "$(_gship_shipped | grep '^[A-Z] '; cat -- "$gship_gh/signed")"
+
+# A merge commit made while gship waits for the answer: gresign refuses it, which
+# has to be known before the bump commit is dropped, as that rebase flattens it
+_gship_bumped rebump-merge
+_gship_czbnt
+_gship_add "fix: three"
+_gship_git checkout -q -b side HEAD~1
+_gship_add "docs: aside"
+_gship_git checkout -q feat
+gship_out="$(_gship_run "{
+  until grep -q 'Proceed?' \"\$GSHIP_GH/plan\"; do $commands[sleep] 0.05; done 2>/dev/null
+  git merge -q -m \"Merge branch 'side' into feat\" side
+  print y
+} | gship -s > \"\$GSHIP_GH/plan\"")"
+expect "gship drops no bump commit once gresign would refuse the branch" \
+  $'🔴 gresign: 1 merge commit(s) after origin/main; a rebase would flatten them\n🔴 gship: gresign --dry-run failed, so the branch cannot be signed as it is; nothing changed\nstatus 1\nMerge branch \'side\' into feat' \
+  "$(print -r -- "$gship_out" | tail -n 3; git -C "$gship_w" log -1 --format=%s)"
+# A merge driver that only this clone has, so that the rehearsal in the throwaway
+# clone cannot know: it fails to merge the config, which the bump commit and the
+# commit after it both change
+_gship_bumped rebump-real-conflict
+_gship_czbnt
+gship_bump="$(_gship_short HEAD)"
+sed -i '1i # commitizen' "$gship_w/.cz.yaml"
+_gship_git commit -q -S -a -m "docs: explain the config"
+_gship_push
+_gship_git config merge.broken.driver false
+print -r -- '.cz.yaml merge=broken' > "$gship_w/.git/info/attributes"
+gship_before="$(_gship_state)"
+gship_out="$(_gship_run 'gship -m --yes')"
+expect "gship stops when the bump commit does not come out in the run, though it did in the rehearsal" \
+"🔏 Sign and fold: drops the bump commit $gship_bump, then gresign: 1 unsigned commit after origin/main
+🔴 gship: cannot drop the bump commit $gship_bump, which is not the last commit: docs: explain the config ($(_gship_short HEAD)) then conflicts in .cz.yaml; nothing changed
+status 1" "$(_gship_lines "$gship_out")"
+expect "gship leaves the branch as it was when the bump commit does not come out in the run" \
+  "$gship_before" "$(_gship_state)"
+# A branch stacked in the commits that are rewritten moves with them, as it does
+# when gresign rewrites them
+_gship_bumped rebump-stacked
+_gship_git config rebase.updateRefs true
+_gship_czbnt
+_gship_add "fix: three"
+_gship_git branch lower
+_gship_add "docs: note"
+_gship_push
+_gship_pull_request merge=BLOCKED review=REVIEW_REQUIRED
+_gship_run 'gship -m --yes' >/dev/null
+expect "gship moves a branch stacked on a dropped bump commit with its commits" \
+  "$(git -C "$gship_w" rev-parse feat~2) G fix: three" "$(git -C "$gship_w" log -1 --format='%H %G? %s' lower)"
+# That run stopped for a review, and nothing has changed since
+gship_before="$(_gship_state)"
+_gship_pull_request checks=1 merge=BLOCKED review=REVIEW_REQUIRED
+expect "gship run again keeps the bump commit that it made, and pushes nothing" \
+"⏭️ Sign and fold: all signed
+⏭️ Bump: the branch already has a bump commit ($(_gship_short feat))
+⏭️ Push: origin/feat has HEAD
+$gship_before" \
+  "$(print -r -- '✓ lint' > "$gship_gh/checks"; _gship_lines "$(_gship_run 'gship -m --yes')" | head -n 3; _gship_state)"
+
+# Outside commitizen, a commit named like a bump commit is a commit like any other
+_gship_fixture rebump-plain
+_gship_sign
+_gship_add "bump: version 1.0.0 → 1.1.0"
+_gship_add "fix: three"
+_gship_push
+_gship_pull_request
+expect "gship drops no commit outside a commitizen repo" \
+  $'⏭️ Sign and fold: all signed\n⏭️ Bump: not a commitizen repo\n⏭️ Push: origin/feat has HEAD' \
+  "$(_gship_lines "$(_gship_run 'gship -m --yes')" | head -n 3)"
+
 # --- The session that opens a missing pull request ---------------------------
 local gship_opens='mv "$GSHIP_GH/pr@new" "$GSHIP_GH/pr"'
 _gship_session() {  # _gship_session <sh command>...: what the agent's session does
@@ -834,7 +1272,7 @@ _gship_git commit -q -S -a --amend --no-edit
 _gship_row "shows a line that is added at another place in its file" ", $gship_changed"
 
 _gship_written_fixture folded
-_gship_commit --fixup HEAD
+_gship_fixup HEAD f
 _gship_row "shows a fixup that changes a file" ", $gship_changed"
 _gship_git push -q origin feat
 _gship_pushed 2026-01-01T10:00:30Z
@@ -875,11 +1313,27 @@ _gship_pushed 2026-01-01T10:00:30Z
 _gship_git reset -q --hard HEAD~1
 _gship_row "says nothing of a bump commit that is gone" ''
 _gship_git reset -q --hard origin/main
-_gship_bump 2.0.0
+: > "$gship_cz/increment"
+_gship_bump 1.0.1
 _gship_git cherry-pick -S origin/feat~1 >>"$setup_log" 2>&1
 _gship_row "says nothing of a bump commit that was made again at another place" ''
 _gship_commit -m "feat: add more"
 _gship_row "shows a change besides the bump commit" ", $gship_changed"
+
+# The bump commit that gship makes again, before that and after
+_gship_written_fixture redone cz
+: > "$gship_cz/increment"
+_gship_czbnt
+_gship_add "fix: three"
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_pull_request merge=BLOCKED review=REVIEW_REQUIRED
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
+expect "gship starts no session where the bump commit that it makes again is all that is new" \
+  $'📈 Bump: czbnt: v1.1.0\n📝 Pull request: #7 https://github.com/o/r/pull/7' \
+  "$(_gship_lines "$gship_out" | grep -E '^(📈|📝)'; _gship_log | grep claude)"
+_gship_pushed 2026-01-01T11:00:00Z
+_gship_row "says nothing of a bump commit that gship made again" ''
 
 # main moved on, and the branch with it
 _gship_main_moves() {  # _gship_main_moves <sh command>: what a commit on main does in the clone, then feat is rebased onto it
@@ -1012,6 +1466,23 @@ sleep 5
 sleep 5
 gh pr checks --watch --fail-fast
 gh pr merge -d -s --match-head-commit $gship_head" "$(_gship_log)"
+
+# A fix after the bump commit: that is made again before the push, and the session
+# comes after it
+_gship_written_fixture update-redone cz
+: > "$gship_cz/increment"
+_gship_czbnt
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_add "fix: three"
+_gship_pull_request merge=BLOCKED review=REVIEW_REQUIRED
+_gship_session 'git --git-dir="$GSHIP_UP" log -3 --format="origin has %s" feat >> "$GSHIP_GH/log"'
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
+expect "gship makes the bump commit again before the session that updates the pull request" \
+"claude $gship_update in a terminal
+origin has bump: version 1.0.0 → 1.1.0
+origin has fix: three
+origin has feat: add two" "$(_gship_log | grep -v '^sleep ')"
 
 # The answers. In each run the branch is pushed already, and the one check comes
 # from no pull request event, so that a wait as for a new pull request would show
@@ -1388,3 +1859,10 @@ expect "gship --help changes nothing" "$gship_before" "$(_gship_state)"
 expect "gship --dry-run leaves no globals behind" '' "$(_gship_env _leak_diff 'gship -s --dry-run')"
 expect "gship leaves no globals behind after a run" '' "$(_gship_env _leak_diff 'gship -s --yes')"
 expect "gship ran to the merge for that" 1 "$(grep -c '^gh pr merge' "$gship_gh/log")"
+_gship_bumped help-rebump
+_gship_czbnt
+_gship_add "docs: note" note
+_gship_fixup HEAD note
+_gship_push
+expect "gship leaves no globals behind when it redoes the bump" '' "$(_gship_env _leak_diff 'gship -s --yes')"
+expect "gship redid the bump for that" 1 "$(grep -c '^signed bump: ' "$gship_gh/signed")"

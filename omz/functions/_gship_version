@@ -1,0 +1,38 @@
+#######################################
+# _gship_version - ask cz bump which version the commits call for, for gship
+#
+# Usage:
+#   local version
+#   integer increment
+#   _gship_version || return 1
+#   (( increment )) || ...
+#
+# Outputs:
+#   Sets increment, 1 when the commits call for a new version and 0 when they do
+#   not, as when there are none since the newest version tag; and version, the tag
+#   that the new version gets, or empty when there is none or cz bump does not
+#   name it. The caller declares both.
+# Returns:
+#   0 normally, 1 when cz is not installed or fails, with a failure line that
+#   names the caller, below what cz said
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local out
+integer rc
+version='' increment=0
+_require cz || return 1
+
+out=$(cz bump --dry-run --yes 2>&1)
+rc=$?
+case $rc in
+  0) increment=1 version=${${(M)${(f)out}:#tag to create: *}[1]#tag to create: } ;;
+  # No commits since the newest version tag, or none that call for a version
+  3|21) ;;
+  *)
+    print -r -- "$out" >&2
+    pprint "🔴 $caller: cz bump --dry-run failed with status $rc, so there is no telling whether to bump; nothing changed" "$fgRed" >&2
+    return 1
+    ;;
+esac

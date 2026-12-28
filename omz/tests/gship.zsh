@@ -1016,6 +1016,9 @@ expect "gship drops no commit outside a commitizen repo" \
   "$(_gship_lines "$(_gship_run 'gship -m --yes')" | head -n 3)"
 
 # --- The session that opens a missing pull request ---------------------------
+# How claude and copilot are started, as they log that
+local gship_claude='claude [--model] [haiku] [--effort] [xhigh]'
+local gship_copilot='copilot [--model] [claude-haiku-5.5] [--reasoning-effort] [xhigh] [-i]'
 local gship_opens='mv "$GSHIP_GH/pr@new" "$GSHIP_GH/pr"'
 _gship_session() {  # _gship_session <sh command>...: what the agent's session does
   print -rl -- "$@" > "$gship_gh/session"
@@ -1070,7 +1073,7 @@ expect "gship has claude open a missing pull request, and goes on to its checks 
 ✅ Shipped feat
 status 0" "$(_gship_lines "$gship_out")"
 expect "gship gives claude /jtr:pr in the terminal, and waits for the checks of a pull request it opened without a push" \
-"claude [/jtr:pr] in a terminal
+"$gship_claude [/jtr:pr] in a terminal
 sleep 5
 sleep 5
 gh pr checks --watch --fail-fast
@@ -1087,7 +1090,7 @@ _gship_session "$gship_opens"
 print -r -- '✓ lint' > "$gship_gh/checks"
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
 expect "gship waits for the checks that the new pull request starts, though the branch has one of a push" \
-"claude [/jtr:pr] in a terminal
+"$gship_claude [/jtr:pr] in a terminal
 sleep 5
 sleep 5
 gh pr checks --watch --fail-fast
@@ -1124,7 +1127,7 @@ expect "gship has copilot open the pull request after the push, and waits a minu
 status 0' "$(_gship_lines "$gship_out" | sed -n '1,5p;$p')"
 # copilot has a built-in /pr, which works on a pull request that there is
 expect "gship asks copilot for the pr skill in words" \
-  $'copilot [-i] [Open a pull request for the current branch with the pr skill. The branch is already pushed.] in a terminal\norigin has feat: add two' \
+  "$gship_copilot "$'[Open a pull request for the current branch with the pr skill. The branch is already pushed.] in a terminal\norigin has feat: add two' \
   "$(_gship_log | head -n 2)"
 gship_agents=both
 
@@ -1138,7 +1141,7 @@ _gship_after_session() {  # _gship_after_session <label> <what the run stops for
   gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
   expect "gship stops before the checks when the session $1" "🔴 gship: $2"$'\nstatus 1' \
     "$(_gship_lines "$gship_out" | tail -n 2)"
-  expect "gship runs nothing after a session that $1" 'claude [/jtr:pr] in a terminal' "$(_gship_log)"
+  expect "gship runs nothing after a session that $1" "$gship_claude [/jtr:pr] in a terminal" "$(_gship_log)"
 }
 integer gship_stops=0
 _gship_after_session "leaves no pull request" \
@@ -1172,7 +1175,7 @@ _gship_session "$gship_opens"
 expect "gship stops before the checks when a tracked file was changed before the session" \
   $'🔴 gship: tracked files have uncommitted changes after the claude session: commit or stash them, then run gship again\nstatus 1' \
   "$(_gship_lines "$(NO_COLOR=1 _gship_terminal 'gship -s --yes')" | tail -n 2)"
-expect "gship runs nothing after a session that began with a changed tracked file" 'claude [/jtr:pr] in a terminal' "$(_gship_log)"
+expect "gship runs nothing after a session that began with a changed tracked file" "$gship_claude [/jtr:pr] in a terminal" "$(_gship_log)"
 # A file that git does not track is no change that the merge could lose
 _gship_fixture session-untracked
 _gship_sign
@@ -1193,7 +1196,7 @@ _gship_session "$gship_opens"
 print -r -- '✓ lint' > "$gship_gh/checks"
 gship_head="$(git --git-dir="$gship_up" rev-parse feat)"
 expect "gship waits for the checks of the commit on origin when that is ahead of HEAD" \
-  "claude [/jtr:pr] in a terminal
+  "$gship_claude [/jtr:pr] in a terminal
 gh pr checks --watch --fail-fast
 gh pr merge -d -s --match-head-commit $gship_head" \
   "$(NO_COLOR=1 _gship_terminal 'gship -s --yes' >/dev/null; _gship_log)"
@@ -1460,7 +1463,7 @@ expect "gship has claude update the pull request, and goes on when the session e
 ✅ Shipped feat
 status 0" "$(_gship_lines "$gship_out")"
 expect "gship runs the session after the push and before the checks" \
-"claude $gship_update in a terminal
+"$gship_claude $gship_update in a terminal
 origin has fix: add more
 sleep 5
 sleep 5
@@ -1479,7 +1482,7 @@ _gship_pull_request merge=BLOCKED review=REVIEW_REQUIRED
 _gship_session 'git --git-dir="$GSHIP_UP" log -3 --format="origin has %s" feat >> "$GSHIP_GH/log"'
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
 expect "gship makes the bump commit again before the session that updates the pull request" \
-"claude $gship_update in a terminal
+"$gship_claude $gship_update in a terminal
 origin has bump: version 1.0.0 → 1.1.0
 origin has fix: three
 origin has feat: add two" "$(_gship_log | grep -v '^sleep ')"
@@ -1501,11 +1504,11 @@ gh pr merge -d -s --match-head-commit $(git --git-dir="$gship_up" rev-parse main
 _gship_answer_fixture update-yes
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'y\n' 'Proceed?' $'y\n')"
 expect "gship starts one session at a yes, and waits for no new checks without a push" \
-  "claude $gship_update in a terminal"$'\n'"$(_gship_merged_log)" "$(_gship_log)"
+  "$gship_claude $gship_update in a terminal"$'\n'"$(_gship_merged_log)" "$(_gship_log)"
 _gship_answer_fixture update-flag
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
 expect "gship --yes starts one session" \
-  "claude $gship_update in a terminal"$'\n'"$(_gship_merged_log)" "$(_gship_log)"
+  "$gship_claude $gship_update in a terminal"$'\n'"$(_gship_merged_log)" "$(_gship_log)"
 expect "gship --yes asks nothing about the title and body" 0 "$(print -r -- "$gship_out" | grep -c -e '\[Y/n\]' -e 'Proceed')"
 _gship_answer_fixture update-no
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'n\n' 'Proceed?' $'y\n')"
@@ -1530,7 +1533,7 @@ gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'\n' 'Proceed?
 expect "gship asks again in the next run, and starts the session of a pull request that waits for a review" \
   "🔴 gship: #7 waits for a review: run gship again once it is approved
 status 1
-claude $gship_update in a terminal" "$(print -r -- "$gship_out" | tail -n 2; _gship_log)"
+$gship_claude $gship_update in a terminal" "$(print -r -- "$gship_out" | tail -n 2; _gship_log)"
 
 # With GitHub's history unread, the question is the same
 _gship_answer_fixture update-unread
@@ -1538,14 +1541,14 @@ print activity > "$gship_gh/unread"
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'\n' 'Proceed?' $'y\n')"
 expect "gship asks and starts the session when it could not check for changes" \
   "📝 Pull request: #7 https://github.com/o/r/pull/7, $gship_unknown: claude updates them with /jtr:pr
-claude $gship_update in a terminal" \
+$gship_claude $gship_update in a terminal" \
   "$(_gship_lines "$gship_out" | grep -m 1 '^📝'; _gship_log | head -n 1)"
 
 _gship_answer_fixture update-copilot
 gship_agents=copilot
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' 'Update the title and body of #7 with copilot? [Y/n]:' $'\n' 'Proceed?' $'y\n')"
 expect "gship asks copilot for the pr skill in words to update the pull request" \
-  $'copilot [-i] [Pull request #7 of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.] in a terminal\n'"$(_gship_merged_log)" \
+  "$gship_copilot "$'[Pull request #7 of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.] in a terminal\n'"$(_gship_merged_log)" \
   "$(_gship_log)"
 
 # With nobody to ask, or nobody to have the session
@@ -1573,7 +1576,7 @@ _gship_after_update() {  # _gship_after_update <label> <what the run stops for> 
   _gship_session "${@:3}"
   gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
   expect "gship stops before the checks when an update session $1" \
-    "🔴 gship: $2"$'\nstatus 1\n'"claude $gship_update in a terminal" \
+    "🔴 gship: $2"$'\nstatus 1\n'"$gship_claude $gship_update in a terminal" \
     "$(_gship_lines "$gship_out" | tail -n 2; _gship_log)"
 }
 _gship_after_update "makes a commit" \

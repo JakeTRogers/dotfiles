@@ -216,11 +216,18 @@ case $step-$mode in
     ;;
 
   pr-act)
+    # Without a model and an effort, the session would start with those of the
+    # user's settings. haiku is claude's name for the latest Haiku. copilot has
+    # none, so its version is that of _ai_ask and ccm.
+    case $program in
+      claude)  session=(claude --model haiku --effort xhigh) ;;
+      copilot) session=(copilot --model claude-haiku-5.5 --reasoning-effort xhigh -i) ;;
+    esac
     case $program-$verdict in
-      claude-run)     session=(claude /jtr:pr) ;;
-      claude-update)  session=(claude "/jtr:pr Pull request #$pr[number] of this branch is already open. Bring its title and body up to date.") ;;
-      copilot-run)    session=(copilot -i "Open a pull request for the current branch with the pr skill. The branch is already pushed.") ;;
-      copilot-update) session=(copilot -i "Pull request #$pr[number] of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.") ;;
+      claude-run)     session+=(/jtr:pr) ;;
+      claude-update)  session+=("/jtr:pr Pull request #$pr[number] of this branch is already open. Bring its title and body up to date.") ;;
+      copilot-run)    session+=("Open a pull request for the current branch with the pr skill. The branch is already pushed.") ;;
+      copilot-update) session+=("Pull request #$pr[number] of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.") ;;
     esac
     head=$(git rev-parse HEAD)
     command "${session[@]}"

@@ -83,6 +83,42 @@ expect "a plain git pull leaves the reminder plain in a dumb terminal" \
   "$ghm_reminder"$'\nstatus 0' \
   "$(_ghm_run_in_terminal "$sandbox/pull-dumb" 'TERM=dumb git pull -q --ff-only origin main')"
 
+# The uv and pep621 providers keep the version in pyproject.toml's [project],
+# among tables that can have one too. poetry keeps it in a table of its own.
+_ghm_pyproject() {  # _ghm_pyproject <provider> <version>: the same as _ghm_version, there
+  _fixture_git -C "$sandbox/seed" rm -q --ignore-unmatch .cz.yaml
+  print -rl -- '[project.scripts]' 'version = "7.7.7"' '[project]' "version = \"$2\"" \
+    '[tool.commitizen]' "version_provider = \"$1\"" 'version = "8.8.8"' 'tag_format = "v$version"' \
+    '[tool.other]' 'version = "9.9.9"' > "$sandbox/seed/pyproject.toml"
+  _fixture_git -C "$sandbox/seed" add pyproject.toml
+  _fixture_git -C "$sandbox/seed" commit -qm "bump: version $2"
+  _fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
+}
+local ghm_provider
+for ghm_provider in uv pep621; do
+  _ghm_clone "$sandbox/$ghm_provider"
+  _ghm_clone "$sandbox/$ghm_provider-tagged"
+  _ghm_pyproject $ghm_provider 1.2.0
+  expect "a pull names the version without a tag that the $ghm_provider provider keeps in [project]" \
+    "${ghm_reminder/v1.1.0/v1.2.0}"$'\nstatus 0' \
+    "$(_ghm_run "$sandbox/$ghm_provider" 'git pull -q --ff-only origin main')"
+  _fixture_git -C "$sandbox/$ghm_provider-tagged" fetch -q "$sandbox/up.git" main:refs/tags/v1.2.0
+  expect "a pull says nothing when the version that the $ghm_provider provider keeps has its tag" 'status 0' \
+    "$(_ghm_run "$sandbox/$ghm_provider-tagged" 'git pull -q --ff-only origin main')"
+done
+_ghm_clone "$sandbox/poetry"
+_ghm_pyproject poetry 1.3.0
+expect "a pull says nothing of a version that another provider keeps" 'status 0' \
+  "$(_ghm_run "$sandbox/poetry" 'git pull -q --ff-only origin main')"
+# In a file of its own, commitizen has no [project] to read
+_ghm_clone "$sandbox/yaml-uv"
+print -rl -- 'commitizen:' '  version: 1.4.0' '  version_provider: uv' > "$sandbox/seed/.cz.yaml"
+_fixture_git -C "$sandbox/seed" add .cz.yaml
+_fixture_git -C "$sandbox/seed" commit -qm "build: configure commitizen in .cz.yaml"
+_fixture_git -C "$sandbox/seed" push -q "$sandbox/up.git" main
+expect "a pull says nothing where a .cz.yaml names uv" 'status 0' \
+  "$(_ghm_run "$sandbox/yaml-uv" 'git pull -q --ff-only origin main')"
+
 expect "ghm --help after another argument shows its usage and runs no gh" \
   'Usage: ghm [<gh pr merge argument>...]' \
   "${${(f)"$(_ghm_run "$sandbox/merge" 'ghm 42 --help')"}[1]}"

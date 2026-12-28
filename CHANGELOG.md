@@ -1,3 +1,20 @@
+## v9.2.0 (2026-12-28)
+
+### Feature
+
+- **omz**: have gship keep the bump commit last
+- **omz**: have gship offer to update an outgrown pull request
+- **agents**: give Claude Code a /pr command for the pr skill
+- **agents**: share Claude Code's settings between machines
+
+### Fix
+
+- **omz**: have gship start its sessions with haiku at xhigh effort
+- **omz**: have gship name a check that fails alone
+- **agents**: name the pr skill, not /pr, in the Global instructions
+- **omz**: have gship start claude with /jtr:pr
+- **agents**: turn off Claude Code's session links
+
 ## v9.1.0 (2026-12-23)
 
 ### Feature

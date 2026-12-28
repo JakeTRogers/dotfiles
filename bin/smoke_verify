@@ -217,7 +217,8 @@ for f in "$HOME/.claude/CLAUDE.md" "$HOME/.copilot/copilot-instructions.md"; do
 done
 # agents merges Claude Code's worktree hooks and attribution into its user settings
 excluded jq || command -v jq || { echo "missing: jq"; exit 1; }
-excluded jq agents || jq -e '(.hooks.WorktreeCreate | length) == 1 and (.hooks.WorktreeRemove | length) == 1 and .attribution == {commit: "", pr: ""}' \
+excluded jq agents || jq -e --slurpfile shared agents/claude_settings.json \
+  '(.hooks.WorktreeCreate | length) == 1 and (.hooks.WorktreeRemove | length) == 1 and .attribution == $shared[0].attribution' \
   "$HOME/.claude/settings.json" || { echo "worktree hooks or attribution missing from ~/.claude/settings.json"; exit 1; }
 # git/gitconfig includes delta.gitconfig, which the delta Tool links in next to
 # it. Git skips a missing include without a word, so check where the pager comes

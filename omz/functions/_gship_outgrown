@@ -1,0 +1,116 @@
+#######################################
+# _gship_outgrown - tell whether the branch changed since its pull request's title and body were written, for gship
+#
+# They were last written when the pull request was opened, its body edited or
+# its title changed, whichever came last. What GitHub had of the branch at that
+# time is compared with HEAD, by what the title and the body are about: the
+# commit messages of the branch, and what it changes in the files since its
+# Branch base, where a line that moves is a change too. So a rebase or new
+# signatures make no difference, and neither does a fold: a Fixup counts for
+# what it changes in the files, and an amend! or a squash! also for the message
+# it leaves its target with. The bump commit does not count, with every file
+# that it writes, wherever it is on the branch and also when only one side has
+# it.
+#
+# Usage:
+#   local outgrown
+#   _gship_outgrown
+#   [[ -z $outgrown ]] || detail+=", $outgrown"
+#
+# Inputs:
+#   The caller's pr (_gship_pr) of an open pull request, target (the words of
+#   _push_target) and default (the default branch, as origin/main)
+# Outputs:
+#   Sets outgrown, which the caller declares: empty when the branch did not
+#   change, or else words that say that it did, or that this could not be
+#   checked: GitHub did not give the times or the pushes, the commit that it had
+#   cannot be fetched, or git is older than 2.40 and the branch was rebased onto
+#   another Branch base. That commit is fetched only when this repository lacks
+#   it, and gets no ref.
+# Returns:
+#   0
+#######################################
+
+emulate -L zsh
+setopt extended_glob pipe_fail
+local out host=${${pr[url]#*://}%%/*} earlier commit base entry sha subject message text from onto other
+local changed="changed since its title and body were written"
+local -a words bases subjects messages side_messages bump_files files compared
+integer i
+outgrown="could not check whether it changed since its title and body were written"
+
+# When both were last written, then the repository and the branch it is from
+out=$(gh api graphql --hostname "$host" -f url="$pr[url]" \
+  -f query='query($url:URI!){resource(url:$url){... on PullRequest{createdAt lastEditedAt headRefName headRepository{nameWithOwner} timelineItems(last:1,itemTypes:RENAMED_TITLE_EVENT){nodes{... on RenamedTitleEvent{createdAt}}}}}}' \
+  --jq '.data.resource | ([.createdAt, .lastEditedAt, .timelineItems.nodes[].createdAt] | max), .headRepository.nameWithOwner, .headRefName' 2>/dev/null) || return 0
+words=("${(@f)out}")
+(( ${#words} == 3 )) || return 0
+# Every push, the newest first. One that deleted the branch left no commit.
+out=$(gh api "repos/$words[2]/activity" --hostname "$host" --method GET --paginate \
+  -f ref="refs/heads/$words[3]" -F per_page=100 \
+  --jq ".[] | select(.timestamp <= \"$words[1]\" and (.after | test(\"[^0]\"))) | .after" 2>/dev/null) || return 0
+earlier=${out%%$'\n'*}
+[[ -n $earlier ]] || return 0
+git cat-file -e "$earlier^{commit}" 2>/dev/null ||
+  git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules "$target[1]" "$earlier" &>/dev/null || return 0
+
+for commit in "$earlier" HEAD; do
+  base=$(git merge-base "$commit" "$default" 2>/dev/null) || return 0
+  bases+=("$base")
+  subjects=() messages=()
+  # Oldest first, since a Fixup comes after its target
+  out=$(git log -z --reverse --no-merges --no-show-signature --format='%H%n%s%n%B' "$base..$commit") || return 0
+  for entry in "${(@0)out}"; do
+    [[ -n $entry ]] || continue
+    sha=${entry%%$'\n'*} entry=${entry#*$'\n'}
+    subject=${entry%%$'\n'*} message=${entry#*$'\n'}
+    if _is_bump "$subject"; then
+      bump_files+=("${(@0)$(git diff-tree -r -z --no-commit-id --name-only "$sha")}")
+    elif _is_fixup "$subject"; then
+      # The message that the fold leaves the target with, as git writes it
+      text=${${message#*$'\n'}##$'\n'#}
+      while _is_fixup "$subject"; do subject=${subject#*! }; done
+      i=${subjects[(ie)$subject]}
+      if [[ -n $text ]] && (( i <= ${#subjects} )); then
+        case $message in
+          amend!*)  messages[i]=$text ;;
+          squash!*) messages[i]+=$'\n'$text ;;
+        esac
+      fi
+    else
+      subjects+=("$subject") messages+=("$message")
+    fi
+  done
+  side_messages+=("${(pj:\0:)messages}")
+done
+if [[ $side_messages[1] != "$side_messages[2]" ]]; then
+  outgrown=$changed
+  return 0
+fi
+
+# The files, but for those that a bump commit writes. On the same Branch base,
+# the same change leaves the same files. On another, after a rebase, the change
+# of each side is made again on the base of the other, and has to give the files
+# that the other has. A conflict leaves its markers in there, so it counts as a
+# change. One direction alone would miss what the default branch has taken in of
+# the change. git before 2.40 has no --merge-base, so it cannot check that.
+files=(':(top)' ':(top,exclude,literal)'${^${(u)bump_files:#}})
+if [[ $bases[1] == "$bases[2]" ]]; then
+  compared=("$earlier HEAD")
+else
+  for from onto commit other in "$bases[1]" "$bases[2]" "$earlier" HEAD "$bases[2]" "$bases[1]" HEAD "$earlier"; do
+    out=$(git merge-tree --write-tree --no-messages --merge-base="$from" "$onto" "$commit" 2>/dev/null)
+    # 1 is a conflict. The tree is on the first line.
+    (( $? < 2 )) || return 0
+    compared+=("${out%%$'\n'*} $other")
+  done
+fi
+for entry in "${compared[@]}"; do
+  git diff-tree -r --quiet ${=entry} -- "${files[@]}"
+  case $? in
+    0) ;;
+    1) outgrown=$changed; return 0 ;;
+    *) return 0 ;;
+  esac
+done
+outgrown=''

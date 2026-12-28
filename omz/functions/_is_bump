@@ -1,0 +1,18 @@
+#######################################
+# _is_bump - tell whether a commit subject is a bump commit's
+#
+# The one rule for which commits gship takes for a bump commit, the one that cz
+# bump makes: the subject starts with bump:, as commitizen's own bump_message
+# does. A commit that somebody named that way by hand is one too.
+#
+# Usage:
+#   _is_bump "$subject" && continue
+#
+# Arguments:
+#   $1  A commit subject
+# Returns:
+#   0 if $1 is a bump commit's subject, 1 otherwise
+#######################################
+
+emulate -L zsh
+[[ $1 == bump:* ]]

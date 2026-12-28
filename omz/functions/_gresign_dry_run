@@ -2,9 +2,10 @@
 # _gresign_dry_run - fold the fixups and report how that goes, for gresign --dry-run
 #
 # The folding behind gresign --dry-run, which runs it in the throwaway clone
-# that _fold_fixups_rehearse makes. It plans the fold as a real run would
-# (_fold_fixups_plan) and runs the same rebase (_fold_fixups_rebase), but
-# unsigned and with no editor. Run anywhere else, it rewrites the branch.
+# that _fold_fixups_rehearse makes, as _gship_rebump does. It plans the fold as a
+# real run would (_fold_fixups_plan) and runs the same rebase
+# (_fold_fixups_rebase), but unsigned and with no editor. Run anywhere else, it
+# rewrites the branch.
 #
 # Usage:
 #   _fold_fixups_rehearse _gresign_dry_run "$boundary" "$unsigned" "after $boundary_name"

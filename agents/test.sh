@@ -430,9 +430,10 @@ PATH="${work}/no_jq" expect_input_let_through "a command without jq" "$(bash_inp
 ###
 # Configure step: copy the instruction file
 ###
-# configure [COPILOT_HOME]: run it in the throwaway home
+# configure [COPILOT_HOME]: run it in the throwaway home, from ${checkout}
+checkout="${here%/*}"
 configure() {
-  HOME="${work}/home" DOTFILES_LOCATION="${here%/*}" COPILOT_HOME="${1-}" "${here}/configure.sh"
+  HOME="${work}/home" DOTFILES_LOCATION="${checkout}" COPILOT_HOME="${1-}" "${here}/configure.sh"
 }
 instructions="${here}/instructions.md"
 claude_md="${work}/home/.claude/CLAUDE.md"
@@ -513,13 +514,83 @@ fi
 rm -f -- "${claude_md}" "${copilot_md}"
 
 ###
-# Configure step: merge the hooks into Claude Code's user settings
+# Configure step: copy Claude Code's /pr command
 ###
-mkdir -p "${work}/home/.claude"
+pr_command="${here}/commands/pr.md"
+claude_pr="${work}/home/.claude/commands/pr.md"
+
+# No command yet: it is copied, its directory included. A second run warns of
+# nothing, and a third updates a copy an older version made
+for run in first second update; do
+  if [ "${run}" = update ]; then
+    { head -n 2 "${pr_command}"; echo old; } >"${claude_pr}"
+  fi
+  if ! configure >"${work}/out" 2>&1; then
+    fail "Configure step failed on the ${run} /pr run: $(cat "${work}/out")"
+  elif [ -L "${claude_pr}" ] || ! cmp "${pr_command}" "${claude_pr}" 2>"${work}/err"; then
+    fail "Configure step did not copy /pr on the ${run} run: $(cat "${work}/err")"
+  elif grep -q '⚠️' "${work}/out"; then
+    fail "Configure step warned on the ${run} /pr run: $(cat "${work}/out")"
+  else
+    pass "Configure step copies /pr on the ${run} run"
+  fi
+done
+
+# A /pr command of the user's own, a file or a link, dangling or not, is kept
+# with a warning that names it
+for own in file link dangling; do
+  rm -f -- "${claude_pr}"
+  echo mine >"${work}/my_pr.md"
+  case "${own}" in
+    file) cp "${work}/my_pr.md" "${claude_pr}" ;;
+    link) ln -s "${work}/my_pr.md" "${claude_pr}" ;;
+    dangling) ln -s "${work}/unmounted/pr.md" "${claude_pr}" ;;
+  esac
+  before="$(readlink "${claude_pr}" || cat "${claude_pr}")"
+  if ! configure >"${work}/out" 2>&1; then
+    fail "Configure step failed with a /pr ${own} of the user's: $(cat "${work}/out")"
+  elif [ "$(readlink "${claude_pr}" || cat "${claude_pr}")" != "${before}" ] || [ "$(cat "${work}/my_pr.md")" != mine ]; then
+    fail "Configure step replaced a /pr ${own} of the user's"
+  elif ! grep -q "⚠️ ${claude_pr} " "${work}/out"; then
+    fail "Configure step did not warn about a kept /pr ${own}: $(cat "${work}/out")"
+  else
+    pass "Configure step keeps a /pr ${own} of the user's, with a warning"
+  fi
+done
+rm -f -- "${claude_pr}"
+
+###
+# Configure step: merge the hooks and claude_settings.json into Claude Code's
+# user settings
+###
+# A Checkout with a claude_settings.json of its own, so these checks name every
+# value they expect, and stay as they are when a default in the real one changes
+checkout="${work}/checkout"
+mkdir -p "${checkout}/agents" "${work}/home/.claude"
+ln -s "${here}/hooks" "${here}/commands" "${here}/instructions.md" "${here}/copilot_hooks.json" "${checkout}/agents"
+cat >"${checkout}/agents/claude_settings.json" <<'EOF'
+{
+  "theme": "auto",
+  "attribution": {"commit": "", "pr": "", "sessionUrl": false},
+  "env": {"GOFLAGS": "-trimpath", "OURS": "1"},
+  "modelSettings": {
+    "model-a": {"effortLevel": "xhigh"},
+    "model-b": {"effortLevel": "low"}
+  },
+  "permissions": {"allow": ["Bash(gh pr view *)", "Bash(gh pr list *)"]},
+  "skillOverrides": {"ours": "off"}
+}
+EOF
 cat >"${work}/home/.claude/settings.json" <<'EOF'
 {
   "model": "opus",
-  "permissions": {"allow": ["Bash(git status)"]},
+  "theme": "dark",
+  "modelSettings": {
+    "model-a": {"effortLevel": "low", "autoCompactWindow": 500000},
+    "model-c": {"effortLevel": "high"}
+  },
+  "permissions": {"allow": ["Bash(gh pr list *)", "Bash(git status)"], "deny": ["Bash(sudo *)"]},
+  "skillOverrides": {"mine": "name-only"},
   "hooks": {
     "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}],
     "SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "echo hello"}]}],
@@ -529,14 +600,16 @@ cat >"${work}/home/.claude/settings.json" <<'EOF'
     ]
   },
   "attribution": {"commit": "Co-Authored-By: Claude"},
-  "env": {"DISABLE_TELEMETRY": "1"},
+  "env": {"DISABLE_TELEMETRY": "1", "GOFLAGS": "-mod=mod"},
   "worktree": {"baseRef": "fresh", "symlinkDirectories": ["node_modules"]}
 }
 EOF
-# The expected result, written out by hand: other keys kept, including
-# worktree.baseRef, env's own variables and the user's own PreToolUse and
-# SessionStart hooks, a stale entry from an old Checkout path replaced, commit
-# and PR attribution turned off, and commits unsigned
+# The expected result, written out by hand. Kept: every key, model, skill and
+# permission rule that claude_settings.json does not name, a variable env sets
+# already, and the user's own PreToolUse and SessionStart hooks. Changed: what
+# claude_settings.json names takes its value, its missing permission rules are
+# added, a stale entry from an old Checkout path is replaced, and commits are
+# unsigned
 # shellcheck disable=SC2016
 create_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_create.sh'
 # shellcheck disable=SC2016
@@ -548,7 +621,17 @@ gh_view_cmd='\"$HOME\"/.claude/hooks/dotfiles/gh_view_comments.sh'
 expected="$(jq -S . <<EOF
 {
   "model": "opus",
-  "permissions": {"allow": ["Bash(git status)"]},
+  "theme": "auto",
+  "modelSettings": {
+    "model-a": {"effortLevel": "xhigh", "autoCompactWindow": 500000},
+    "model-b": {"effortLevel": "low"},
+    "model-c": {"effortLevel": "high"}
+  },
+  "permissions": {
+    "allow": ["Bash(gh pr list *)", "Bash(git status)", "Bash(gh pr view *)"],
+    "deny": ["Bash(sudo *)"]
+  },
+  "skillOverrides": {"mine": "name-only", "ours": "off"},
   "hooks": {
     "PreToolUse": [
       {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]},
@@ -564,9 +647,9 @@ expected="$(jq -S . <<EOF
       {"hooks": [{"type": "command", "command": "${remove_cmd}"}]}
     ]
   },
-  "attribution": {"commit": "", "pr": ""},
+  "attribution": {"commit": "", "pr": "", "sessionUrl": false},
   "env": {
-    "DISABLE_TELEMETRY": "1",
+    "DISABLE_TELEMETRY": "1", "GOFLAGS": "-mod=mod", "OURS": "1",
     "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "false"
   },
   "worktree": {"baseRef": "fresh", "symlinkDirectories": ["node_modules"]}
@@ -601,10 +684,13 @@ for hook in WorktreeCreate:worktree_create WorktreeRemove:worktree_remove Sessio
 done
 [ "${hooks_ok}" -eq 1 ] && pass "Configure step's hook commands work when ~/.claude is mounted in another home"
 
-# No settings file yet: the Configure step creates one
+# No settings file yet: the Configure step creates one, here from the real
+# claude_settings.json, with nothing in it but that, the hooks and the
+# commit.gpgsign pair
 rm "${work}/home/.claude/settings.json"
-if configure >"${work}/out" 2>&1 &&
-  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["PreToolUse","SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
+if checkout="${here%/*}" configure >"${work}/out" 2>&1 &&
+  [ "$(jq -c '[(.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[["PreToolUse","SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":"","sessionUrl":false},"commit.gpgsign"]' ] &&
+  [ "$(jq -S 'del(.hooks, .env.GIT_CONFIG_COUNT, .env.GIT_CONFIG_KEY_0, .env.GIT_CONFIG_VALUE_0)' "${work}/home/.claude/settings.json")" = "$(jq -S . "${here}/claude_settings.json")" ]; then
   pass "Configure step creates a missing settings file"
 else
   fail "Configure step did not create the settings file: $(cat "${work}/out")"
@@ -612,19 +698,20 @@ fi
 
 # The commit.gpgsign pair goes after the GIT_CONFIG_* pairs env already has,
 # and env is left as it is when one of them sets commit.gpgsign already
-env_after() { # env_after <env JSON>: env once the Configure step has merged it
+pairs_after() { # pairs_after <env JSON>: env's pairs once the Configure step has merged it
   printf '{"env": %s}\n' "${1}" >"${work}/home/.claude/settings.json"
-  configure >"${work}/out" 2>&1 && jq -cS .env "${work}/home/.claude/settings.json"
+  configure >"${work}/out" 2>&1 &&
+    jq -cS '.env | with_entries(select(.key | startswith("GIT_CONFIG_")))' "${work}/home/.claude/settings.json"
 }
 pairs='{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "push.default", "GIT_CONFIG_VALUE_0": "simple"}'
 expected='{"GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"push.default","GIT_CONFIG_KEY_1":"commit.gpgsign","GIT_CONFIG_VALUE_0":"simple","GIT_CONFIG_VALUE_1":"false"}'
-if [ "$(env_after "${pairs}")" = "${expected}" ]; then
+if [ "$(pairs_after "${pairs}")" = "${expected}" ]; then
   pass "Configure step appends its pair after the GIT_CONFIG_* pairs in env"
 else
   fail "env after merging into other GIT_CONFIG_* pairs: $(cat "${work}/home/.claude/settings.json")"
 fi
 pairs='{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgSign", "GIT_CONFIG_VALUE_0": "true"}'
-if [ "$(env_after "${pairs}")" = "$(jq -cS . <<<"${pairs}")" ]; then
+if [ "$(pairs_after "${pairs}")" = "$(jq -cS . <<<"${pairs}")" ]; then
   pass "Configure step keeps a commit.gpgsign pair already in env"
 else
   fail "env after merging into a commit.gpgsign pair: $(cat "${work}/home/.claude/settings.json")"

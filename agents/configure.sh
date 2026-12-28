@@ -59,6 +59,21 @@ mkdir -p "${copilot_home}/hooks/dotfiles"
 install -m 755 "${DOTFILES_LOCATION}/agents/hooks/gh_view_comments.sh" "${copilot_home}/hooks/dotfiles"
 install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}/hooks/dotfiles.json"
 
+# Give Claude Code a /pr command that runs the pr skill of the jtr plugin. A
+# plugin's skill answers to its bare name too, unless another command has that
+# name:
+#   https://code.claude.com/docs/en/skills
+# For pr one seems to, though it is switched off, so /pr is unknown without this
+# file. The other skills need none. A file without the marker, or any link, is
+# the user's own and is kept
+pr_command="${HOME}/.claude/commands/pr.md"
+if [ -L "${pr_command}" ] || { [ -e "${pr_command}" ] && ! grep -qF -- '# Managed by dotfiles:' "${pr_command}"; }; then
+  echo "⚠️ ${pr_command} was not written by this repo; leaving it alone"
+else
+  mkdir -p "${pr_command%/*}"
+  install -m 644 "${DOTFILES_LOCATION}/agents/commands/pr.md" "${pr_command}"
+fi
+
 # Make Claude Code create its worktrees at <repo root>/.worktrees/<name>, on a
 # new branch from the current HEAD. No setting moves them out of
 # .claude/worktrees/, so WorktreeCreate and WorktreeRemove hooks replace its

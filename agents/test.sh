@@ -514,6 +514,52 @@ fi
 rm -f -- "${claude_md}" "${copilot_md}"
 
 ###
+# Configure step: copy Claude Code's /pr command
+###
+pr_command="${here}/commands/pr.md"
+claude_pr="${work}/home/.claude/commands/pr.md"
+
+# No command yet: it is copied, its directory included. A second run warns of
+# nothing, and a third updates a copy an older version made
+for run in first second update; do
+  if [ "${run}" = update ]; then
+    { head -n 2 "${pr_command}"; echo old; } >"${claude_pr}"
+  fi
+  if ! configure >"${work}/out" 2>&1; then
+    fail "Configure step failed on the ${run} /pr run: $(cat "${work}/out")"
+  elif [ -L "${claude_pr}" ] || ! cmp "${pr_command}" "${claude_pr}" 2>"${work}/err"; then
+    fail "Configure step did not copy /pr on the ${run} run: $(cat "${work}/err")"
+  elif grep -q '⚠️' "${work}/out"; then
+    fail "Configure step warned on the ${run} /pr run: $(cat "${work}/out")"
+  else
+    pass "Configure step copies /pr on the ${run} run"
+  fi
+done
+
+# A /pr command of the user's own, a file or a link, dangling or not, is kept
+# with a warning that names it
+for own in file link dangling; do
+  rm -f -- "${claude_pr}"
+  echo mine >"${work}/my_pr.md"
+  case "${own}" in
+    file) cp "${work}/my_pr.md" "${claude_pr}" ;;
+    link) ln -s "${work}/my_pr.md" "${claude_pr}" ;;
+    dangling) ln -s "${work}/unmounted/pr.md" "${claude_pr}" ;;
+  esac
+  before="$(readlink "${claude_pr}" || cat "${claude_pr}")"
+  if ! configure >"${work}/out" 2>&1; then
+    fail "Configure step failed with a /pr ${own} of the user's: $(cat "${work}/out")"
+  elif [ "$(readlink "${claude_pr}" || cat "${claude_pr}")" != "${before}" ] || [ "$(cat "${work}/my_pr.md")" != mine ]; then
+    fail "Configure step replaced a /pr ${own} of the user's"
+  elif ! grep -q "⚠️ ${claude_pr} " "${work}/out"; then
+    fail "Configure step did not warn about a kept /pr ${own}: $(cat "${work}/out")"
+  else
+    pass "Configure step keeps a /pr ${own} of the user's, with a warning"
+  fi
+done
+rm -f -- "${claude_pr}"
+
+###
 # Configure step: merge the hooks and claude_settings.json into Claude Code's
 # user settings
 ###
@@ -521,7 +567,7 @@ rm -f -- "${claude_md}" "${copilot_md}"
 # value they expect, and stay as they are when a default in the real one changes
 checkout="${work}/checkout"
 mkdir -p "${checkout}/agents" "${work}/home/.claude"
-ln -s "${here}/hooks" "${here}/instructions.md" "${here}/copilot_hooks.json" "${checkout}/agents"
+ln -s "${here}/hooks" "${here}/commands" "${here}/instructions.md" "${here}/copilot_hooks.json" "${checkout}/agents"
 cat >"${checkout}/agents/claude_settings.json" <<'EOF'
 {
   "theme": "auto",

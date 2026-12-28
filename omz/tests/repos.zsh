@@ -219,6 +219,16 @@ _repos_version() {  # _repos_version <dir> <version>: commit it there, as someon
   _fixture_git -C "$1" add .cz.yaml
   _fixture_git -C "$1" commit -qm "bump: version $2" --author 'other <other@example.invalid>'
 }
+# _repos_project <dir> <provider>: commit 2.0.0 in pyproject.toml's [project] the
+# same way, in place of .cz.yaml, and push it to origin
+_repos_project() {
+  _fixture_git -C "$1" rm -q .cz.yaml
+  print -rl -- '[tool.commitizen]' "version_provider = \"$2\"" 'version = "8.8.8"' 'tag_format = "v$version"' \
+    '[project]' 'version = "2.0.0"' > "$1/pyproject.toml"
+  _fixture_git -C "$1" add pyproject.toml
+  _fixture_git -C "$1" commit -qm "bump: version 2.0.0" --author 'other <other@example.invalid>'
+  _fixture_git -C "$1" push -q origin main
+}
 _repos_version "$sandbox/seed" 1.4.0
 _fixture_git -C "$sandbox/seed" push -q "$up" main
 local tags_dir="$sandbox/tags/gitrepos"
@@ -247,6 +257,18 @@ expect "repos names the version on the default branch that has no tag, whichever
 🏷️ forgotten      main    v1.4.0 not tagged
 🏷️ no-main        topic   v1.4.0 not tagged
 ✅ 1 repository with nothing to do' "$(_repos_run tags)"
+# A provider that keeps the version in [project], in a repository of its own
+for n in uv uv-tagged pep621 poetry; do
+  _fixture_git clone -q --bare "$up" "$sandbox/providers/$n.git"
+  _fixture_git clone -q "$sandbox/providers/$n.git" "$sandbox/providers/gitrepos/$n"
+  _fixture_identity "$sandbox/providers/gitrepos/$n"
+  _repos_project "$sandbox/providers/gitrepos/$n" ${n%-tagged}
+done
+_fixture_git -C "$sandbox/providers/gitrepos/uv-tagged" tag v2.0.0
+expect "repos names a version without a tag that uv or pep621 keeps, and none that another provider does" \
+  $'🏷️ pep621   main   v2.0.0 not tagged
+🏷️ uv       main   v2.0.0 not tagged
+✅ 2 repositories with nothing to do' "$(_repos_run providers)"
 
 # --- What it leaves alone ---
 # git status would write the index of stale, whose file looks changed and is not,

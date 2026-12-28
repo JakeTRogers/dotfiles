@@ -27,9 +27,11 @@ printf -- '-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----\n'
 GPG
 chmod +x "$fake_gpg"
 
-# _czt_fixture <name> [pyproject]: a fresh copy of that history in $sandbox/<name>,
-# with the config in .cz.yaml, or in pyproject.toml among tables that hold keys
-# of the same names, below values whose lines look like a table's header or a key
+# _czt_fixture <name> [pyproject|uv|pep621]: a fresh copy of that history in
+# $sandbox/<name>, with the config in .cz.yaml, or in pyproject.toml among tables
+# that hold keys of the same names, below values whose lines look like a table's
+# header or a key. With uv or pep621, that provider keeps the version there, in
+# [project].
 _czt_fixture() {
   cz_up="$sandbox/$1/up.git" cz_w="$sandbox/$1/w" cz_seed="$sandbox/$1/seed"
   local format=${2:-yaml}
@@ -57,9 +59,40 @@ tag_format = 'v\$version'
 version="$1"  # cz bump writes this
 
 [tool.other]
-version_provider = "uv"
+version_provider = "poetry"
 TOML
     }
+    _cz_project() {  # _cz_project <version> <provider>
+      cat > pyproject.toml <<TOML
+[project.scripts]
+version = "5.5.5"
+
+[tool.first]
+version = "6.6.6"
+
+[project]
+name = "demo"
+description = """
+[tool.commitizen]
+version = "7.7.7"
+"""
+dependencies = [
+    "one>=1",
+]
+version = '$1'  # cz bump writes this
+
+[tool.commitizen]
+version_provider = "$2"
+version = "8.8.8"
+tag_format = "v\$version"
+
+[tool.last]
+version = "9.9.9"
+version_provider = "poetry"
+TOML
+    }
+    _cz_uv() { _cz_project "$1" uv }
+    _cz_pep621() { _cz_project "$1" pep621 }
     _pr() {  # _pr <branch> <version or ""> : a branch off main, merged with a merge commit
       git checkout -qb "$1" main
       print "$1" > "$1.txt"; git add -A; git commit -qm "feat: $1"
@@ -197,14 +230,90 @@ expect "git_tag_semver tags the versions in pyproject.toml's [tool.commitizen], 
   "0 $(_seed_rev main~3) $(_seed_rev main~2) v1.0.0 v1.1.0 v1.1.1" \
   "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1) $(_origin_tags)"
 
-# uv keeps the version in this same file, but in [project]
+# The same history with the version in [project], where these providers keep it.
+# The last commit changes the file, but not that version.
+local cz_provider
+for cz_provider in uv pep621; do
+  _czt_fixture $cz_provider $cz_provider
+  _fixture_git -C "$cz_seed" checkout -q main
+  sed -i 's/one>=1/one>=2/' "$cz_seed/pyproject.toml"
+  _fixture_git -C "$cz_seed" commit -qam "build: update a dependency"
+  _fixture_git -C "$cz_seed" push -q origin main
+  cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+  expect "git_tag_semver tags the versions the $cz_provider provider keeps in [project], and no others" \
+    "0 $(_seed_rev main~3) $(_seed_rev main~2) v1.0.0 v1.1.0 v1.1.1" \
+    "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1) $(_origin_tags)"
+  cz_out="$(_czt 'git_tag_semver --float --yes')"; cz_rc=$?
+  expect "git_tag_semver --float follows the version the $cz_provider provider keeps in [project]" \
+    "0 $(_seed_rev main~2) $(_seed_rev main~2) v1 v1.0.0 v1.1 v1.1.0 v1.1.1" \
+    "$cz_rc $(_origin_tag v1) $(_origin_tag v1.1) $(_origin_tags)"
+done
+
+# A repo that switches to uv after those merges. Until then [project] holds
+# versions that commitizen never wrote, 9.9.9 and then 9.9.10.
+_czt_fixture switched pyproject
 _fixture_git -C "$cz_seed" checkout -q main
-sed -i 's/^version=.*/&\nversion_provider = "uv"/' "$cz_seed/pyproject.toml"
+sed -i 's/9\.9\.9/9.9.10/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "build: change another version"
+sed -i 's/9\.9\.10/1.1.1/; s/^version=.*/version_provider = "uv"/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "build: let uv keep the version"
+sed -i 's/1\.1\.1/1.2.0/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "bump: version 1.2.0"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver reads each commit's version from where its own provider keeps it" \
+  "0 $(_seed_rev main~5) $(_seed_rev main~4) $(_seed_rev main) v1.0.0 v1.1.0 v1.1.1 v1.2.0" \
+  "$cz_rc $(_origin_tag v1.1.0) $(_origin_tag v1.1.1) $(_origin_tag v1.2.0) $(_origin_tags)"
+
+# poetry keeps the version in a table of its own
+_czt_fixture poetry pyproject
+_fixture_git -C "$cz_seed" checkout -q main
+sed -i 's/^version=.*/&\nversion_provider = "poetry"/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "build: let poetry keep the version"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver refuses a version another provider keeps, naming it and those it reads" \
+  "1 🔴 git_tag_semver: the version is kept by poetry; in pyproject.toml, only one that commitizen, uv or pep621 keeps is read" \
+  "$cz_rc $cz_out"
+# The same repo moves on from poetry to uv. What the file's other tables had as
+# the version under poetry was never one, and the switch brings in uv's.
+sed -i 's/9\.9\.9/0.9.0/; s/1\.1\.1/3.3.3/' "$cz_seed/pyproject.toml"
+_fixture_git -C "$cz_seed" commit -qam "build: change versions poetry does not keep"
+sed -i 's/version_provider = "poetry"/version_provider = "uv"/' "$cz_seed/pyproject.toml"
 _fixture_git -C "$cz_seed" commit -qam "build: let uv keep the version"
 _fixture_git -C "$cz_seed" push -q origin main
 cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
-expect "git_tag_semver refuses a version another provider keeps, naming the table it reads" \
-  "1 🔴 git_tag_semver: the version is kept by uv, not in pyproject.toml's [tool.commitizen]" "$cz_rc $cz_out"
+expect "git_tag_semver tags the version a switch brings in, though it is lower, and none from under a provider it does not read" \
+  "0 $(_seed_rev main) v0.9.0 v1.0.0 v1.1.0 v1.1.1" "$cz_rc $(_origin_tag v0.9.0) $(_origin_tags)"
+
+# In a file of its own, commitizen has no [project] to read
+_czt_fixture yaml-uv
+_fixture_git -C "$cz_seed" checkout -q main
+print '  version_provider: uv' >> "$cz_seed/.cz.yaml"
+_fixture_git -C "$cz_seed" commit -qam "build: let uv keep the version"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver refuses a .cz.yaml that names uv" \
+  "1 🔴 git_tag_semver: the version is kept by uv, not in .cz.yaml" "$cz_rc $cz_out"
+# Only the tip's provider decides that. The version in a .cz.yaml is read whatever
+# provider an older commit names there, so each is tagged on its own commit, and
+# the one that goes back to commitizen's own provider brings in none.
+_czt_fixture yaml-switched
+_fixture_git -C "$cz_seed" checkout -q main
+sed -i 's/1\.1\.1/1.2.0/; $a\  version_provider: uv' "$cz_seed/.cz.yaml"
+_fixture_git -C "$cz_seed" commit -qam "build: let uv keep the version"
+sed -i 's/1\.2\.0/1.3.0/; s/uv$/npm/' "$cz_seed/.cz.yaml"
+_fixture_git -C "$cz_seed" commit -qam "build: let npm keep the version"
+sed -i '/version_provider/d' "$cz_seed/.cz.yaml"
+_fixture_git -C "$cz_seed" commit -qam "build: let commitizen keep the version"
+_fixture_git -C "$cz_seed" push -q origin main
+cz_out="$(_czt "git_tag_semver $(_seed_rev main) --dry-run")"; cz_rc=$?
+expect "git_tag_semver refuses a commit that only drops another provider from .cz.yaml" \
+  "1 🔴 git_tag_semver: ${$(_seed_rev main)[1,7]} brought in no new version in .cz.yaml" "$cz_rc $cz_out"
+cz_out="$(_czt 'git_tag_semver --yes')"; cz_rc=$?
+expect "git_tag_semver tags a version in .cz.yaml on its own commit, whatever provider that commit names" \
+  "0 $(_seed_rev main~2) $(_seed_rev main~1) v1.0.0 v1.1.0 v1.1.1 v1.2.0 v1.3.0" \
+  "$cz_rc $(_origin_tag v1.2.0) $(_origin_tag v1.3.0) $(_origin_tags)"
 
 # Commitizen reads pyproject.toml only when there is no config file of its own
 _czt_fixture both

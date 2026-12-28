@@ -448,6 +448,30 @@ _gship_plan "of a branch that needs no bump" \
   🔀 Merge          gh pr merge -d -s
   ⏭️ Tag            no version without a tag'
 
+# Where uv keeps the version, in pyproject.toml's [project]: the one on main was
+# never tagged, and the branch has the bump commit for the next
+_gship_fixture uv
+_gship_git checkout -q main
+print -rl -- '[project]' 'version = "1.0.0"' '[tool.commitizen]' 'version_provider = "uv"' \
+  'tag_format = "v$version"' > "$gship_w/pyproject.toml"
+_gship_git add pyproject.toml
+_gship_git commit -qm "build: configure commitizen"
+_gship_git push -q origin main
+_gship_git checkout -q feat
+_gship_sign
+sed -i 's/1\.0\.0/1.1.0/' "$gship_w/pyproject.toml"
+_gship_git commit -q --gpg-sign -am "bump: version 1.0.0 → 1.1.0"
+_gship_git push -q origin feat
+_gship_pull_request checks=1
+_gship_plan "of a branch in a repo where uv keeps the version" \
+"  ⏭️ Sign and fold  all signed
+  ⏭️ Bump           the branch already has a bump commit ($(git -C "$gship_w" rev-parse --short HEAD))
+  ⏭️ Push           origin/feat has HEAD
+  📝 Pull request   #7 https://github.com/o/r/pull/7
+  🧪 Checks         gh pr checks --watch: 1 check
+  🔀 Merge          gh pr merge -d -s
+  🏷️ Tag            czt: v1.0.0, the version the merge brings in"
+
 # gresign --dry-run decides whether a run may start: a fixup with no target
 # among the commits does not fold
 _gship_fixture unfolded

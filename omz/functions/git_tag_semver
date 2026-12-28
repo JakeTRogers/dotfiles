@@ -24,7 +24,7 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: git_tag_semver [major|minor|patch] [--float] [<commit>] [--dry-run] [--yes]
 Tag release versions with signed annotated tags and push them to origin. czt is an alias for it.
 
-In a commitizen repo (one with .cz.yaml, cz.yaml or a pyproject.toml with a [tool.commitizen] table on the default branch), the versions come from what cz bump wrote there, so no major/minor/patch is given. origin is fetched, and every version that appeared on the default branch since its newest version tag is tagged on the commit that brought it in: the merge of its pull request, or the squash or rebased commit. That runs from any branch or worktree and covers a version someone forgot to tag. Given a commit, only the version that commit brought in is tagged.
+In a commitizen repo (one with .cz.yaml, cz.yaml or a pyproject.toml with a [tool.commitizen] table on the default branch), the versions come from what cz bump wrote there, so no major/minor/patch is given. In pyproject.toml, a version is read from [tool.commitizen], or from [project] when version_provider is uv or pep621. origin is fetched, and every version that appeared on the default branch since its newest version tag is tagged on the commit that brought it in: the merge of its pull request, or the squash or rebased commit. That runs from any branch or worktree and covers a version someone forgot to tag. Given a commit, only the version that commit brought in is tagged.
 
 In any other repo, give major, minor or patch: the next version is counted up from the newest semver tag, and HEAD or the given commit is tagged.
 
@@ -52,18 +52,18 @@ EOF
 fi
 
 local arg kind commit commit_arg response def cfg rev v p name prefix suffix tag_format provider latest action line
-local newest newest_rev float_tag refs
+local newest newest_rev float_tag refs ref config_text def_table ref_table
 # The action for a tag already where it belongs: listed, but neither tagged nor pushed
 local done_action="already tagged"
 # Prints key k of a commitizen config: this one reads .cz.yaml and cz.yaml
 local get_key='$1 == k":" { v = $2; gsub(/["'"'"']/, "", v); print v; exit }'
-# The same for pyproject.toml, whose other tables can have a version too. The
-# second block follows each value to its end, since a line inside a multi-line
-# string or an array can look like a table's header or a key. \047 is a '
+# The same for pyproject.toml, from table t only: others can have a version too.
+# The second block follows each value to its end, since a line inside a
+# multi-line string or an array can look like a table's header or a key. \047 is a '
 local get_toml_key='
   !quote && !depth {
-    if (/^[ \t]*\[/) { in_cz = /^\[tool\.commitizen\]/; next }
-    if (in_cz && $0 ~ "^[ \t]*" k "[ \t]*=") {
+    if (/^[ \t]*\[/) { in_table = index($0, "[" t "]") == 1; next }
+    if (in_table && $0 ~ "^[ \t]*" k "[ \t]*=") {
       sub(/^[^=]*=[ \t]*/, "")
       if (match($0, /^("[^"]*"|\047[^\047]*\047)/)) print substr($0, 2, RLENGTH - 2)
       exit
@@ -86,6 +86,8 @@ local get_toml_key='
 local semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 local -a revs versions targets names actions exclude refspecs parts pending
 local -A remote_tag seen heads
+# The table that has the version, by the provider that keeps it there
+local -A tables=(commitizen tool.commitizen)
 integer float=0 dry_run=0 assume_yes=0 has_origin=0 i width=0
 
 for arg in "$@"; do
@@ -180,6 +182,7 @@ if [[ -z $cfg && -n $def ]]; then
   done
   if git show "${def}:pyproject.toml" 2>/dev/null | grep -q '^\[tool\.commitizen\]'; then
     cfg=pyproject.toml get_key=$get_toml_key
+    tables+=(uv project pep621 project)
   fi
 fi
 
@@ -189,13 +192,17 @@ if [[ -n $cfg ]]; then
     pprint "🔴 git_tag_semver: $kind: in a commitizen repo the version comes from $cfg; bump on the branch with czbnt" "$fgRed" >&2
     return 1
   fi
-  provider=$(git show "$def:$cfg" | awk -v k=version_provider "$get_key")
-  if [[ -n $provider && $provider != commitizen ]]; then
-    [[ $cfg == pyproject.toml ]] && cfg+="'s [tool.commitizen]"
-    pprint "🔴 git_tag_semver: the version is kept by $provider, not in $cfg" "$fgRed" >&2
+  provider=$(git show "$def:$cfg" | awk -v t=tool.commitizen -v k=version_provider "$get_key")
+  def_table=$tables[${provider:-commitizen}]
+  if [[ -z $def_table ]]; then
+    if [[ $cfg == pyproject.toml ]]; then
+      pprint "🔴 git_tag_semver: the version is kept by $provider; in $cfg, only one that commitizen, uv or pep621 keeps is read" "$fgRed" >&2
+    else
+      pprint "🔴 git_tag_semver: the version is kept by $provider, not in $cfg" "$fgRed" >&2
+    fi
     return 1
   fi
-  tag_format=$(git show "$def:$cfg" | awk -v k=tag_format "$get_key")
+  tag_format=$(git show "$def:$cfg" | awk -v t=tool.commitizen -v k=tag_format "$get_key")
   tag_format=${${tag_format:-'$version'}//'${version}'/'$version'}
   if [[ $tag_format != *'$version'* ]]; then
     pprint "🔴 git_tag_semver: tag_format $tag_format has no \$version" "$fgRed" >&2
@@ -216,10 +223,22 @@ if [[ -n $cfg ]]; then
     revs=(${(f)"$(git rev-list --first-parent --reverse "$def" "${exclude[@]}" -- "$cfg")"})
   fi
   # A version is brought in by the first commit, along the default branch's
-  # first parents, whose config names it while its first parent's does not
+  # first parents, whose config names it while its first parent's does not. In
+  # pyproject.toml, each of the two is read from the table of its own provider,
+  # since the repo can have switched: before that, the other table can have a
+  # version that commitizen never wrote. With a provider that is not read, it
+  # names none. A .cz.yaml or cz.yaml has one version, whatever the provider.
   for rev in "${revs[@]}"; do
-    v=$(git show "$rev:$cfg" 2>/dev/null | awk -v k=version "$get_key")
-    p=$(git show "$rev^:$cfg" 2>/dev/null | awk -v k=version "$get_key")
+    v=
+    for ref in "$rev^" "$rev"; do
+      p=$v v= ref_table=$def_table
+      config_text=$(git show "$ref:$cfg" 2>/dev/null)
+      if [[ $cfg == pyproject.toml ]]; then
+        provider=$(awk -v t=tool.commitizen -v k=version_provider "$get_key" <<<"$config_text")
+        ref_table=$tables[${provider:-commitizen}]
+      fi
+      [[ -n $ref_table ]] && v=$(awk -v t="$ref_table" -v k=version "$get_key" <<<"$config_text")
+    done
     [[ -n $v && $v != "$p" && -z ${seen[$v]} ]] || continue
     seen[$v]=1
     # Its tag can be on an ancestor instead: the bump commit that plain cz bump
@@ -290,7 +309,7 @@ done
 # own, once that version is tagged, they catch up with it.
 if (( float )); then
   if [[ -n $cfg ]]; then
-    newest=$(git show "$def:$cfg" | awk -v k=version "$get_key")
+    newest=$(git show "$def:$cfg" | awk -v t="$def_table" -v k=version "$get_key")
   else
     newest=$versions[-1]
   fi

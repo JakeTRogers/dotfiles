@@ -3,9 +3,10 @@
 #
 # czbnt bumps a pull request's version without tagging it, so the tag goes on
 # the merge after it lands. After a pull or merge on the default branch of a
-# commitizen repo, print one line naming czt when the version in .cz.yaml or
-# pyproject.toml has no tag on this branch yet. It reads only local refs, which
-# a pull has just updated, and never fails the merge.
+# commitizen repo, print one line naming czt when its version has no tag on this
+# branch yet. The version can be in .cz.yaml, cz.yaml or pyproject.toml: there in
+# [tool.commitizen], or in [project] when the uv or pep621 provider keeps it. It
+# reads only local refs, which a pull has just updated, and never fails the merge.
 #
 # A command that pulls partway through its output, as ghm does, can set
 # CZT_REMINDER_FILE: the line then goes to that file as plain text, for the
@@ -41,16 +42,17 @@ case $config in
   *) exit 0 ;;  # czt does not read these
 esac
 
-get() {  # get <key>: its value in the commitizen config, unquoted
+# get <key> [<table>]: its value in the commitizen config, unquoted. The table is
+# one of pyproject.toml, by default [tool.commitizen].
+get() {
   if [ "$config" = pyproject.toml ]; then
-    # Only from [tool.commitizen]: other tables can have a version too. The
-    # second block follows each value to its end, since a line inside a
-    # multi-line string or an array can look like a table's header or a key.
-    # \047 is a '
-    git show "$tip:$config" | awk -v k="$1" '
+    # From that table only: others can have a version too. The second block
+    # follows each value to its end, since a line inside a multi-line string or
+    # an array can look like a table's header or a key. \047 is a '
+    git show "$tip:$config" | awk -v t="${2:-tool.commitizen}" -v k="$1" '
       !quote && !depth {
-        if (/^[ \t]*\[/) { in_cz = /^\[tool\.commitizen\]/; next }
-        if (in_cz && $0 ~ "^[ \t]*" k "[ \t]*=") {
+        if (/^[ \t]*\[/) { in_table = index($0, "[" t "]") == 1; next }
+        if (in_table && $0 ~ "^[ \t]*" k "[ \t]*=") {
           sub(/^[^=]*=[ \t]*/, "")
           if (match($0, /^("[^"]*"|\047[^\047]*\047)/)) print substr($0, 2, RLENGTH - 2)
           exit
@@ -74,9 +76,11 @@ get() {  # get <key>: its value in the commitizen config, unquoted
     git show "$tip:$config" | awk -v k="$1" '$1 == k":" { v = $2; gsub(/["'\'']/, "", v); print v; exit }'
   fi
 }
-provider=$(get version_provider)
-[ -z "$provider" ] || [ "$provider" = commitizen ] || exit 0
-version=$(get version)
+case $config:$(get version_provider) in
+  *:|*:commitizen) version=$(get version) ;;
+  pyproject.toml:uv|pyproject.toml:pep621) version=$(get version project) ;;
+  *) exit 0 ;;  # czt does not read the version of any other provider
+esac
 [ -n "$version" ] || exit 0
 # Single quotes: these are commitizen's placeholders, not shell variables
 # shellcheck disable=SC2016

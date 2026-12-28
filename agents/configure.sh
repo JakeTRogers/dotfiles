@@ -65,9 +65,9 @@ install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}
 # git logic; with a create hook, worktree.baseRef has no effect:
 #   https://code.claude.com/docs/en/worktrees
 #   https://code.claude.com/docs/en/hooks#worktreecreate
-# Also turn off the attribution Claude Code adds to commit messages and PR
-# descriptions, and make its commits unsigned for the maintainer's gresign to
-# sign later:
+# Also turn off the attribution and the session link Claude Code adds to commit
+# messages and PR descriptions, which have a key each, and make its commits
+# unsigned for the maintainer's gresign to sign later:
 #   https://code.claude.com/docs/en/settings
 # Its Bash tool sources a snapshot of the shell that keeps PATH but not the
 # variables zsh/agent_shell.sh exports for an Agent shell, so the settings' env
@@ -132,7 +132,7 @@ merged="$(jq '
                "GIT_CONFIG_VALUE_\($n)": "false"}
       end;
   reduce ours as [$event, $matcher, $script] (.; add_hook($event; $matcher; $script))
-  | .attribution = {commit: "", pr: ""}
+  | .attribution = {commit: "", pr: "", sessionUrl: false}
   | .env = (.env // {} | if type == "object" then unsigned else . end)
   ' <<< "${current}")"
 if [ "${merged}" != "${current}" ]; then

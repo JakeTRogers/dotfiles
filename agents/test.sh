@@ -536,7 +536,7 @@ EOF
 # The expected result, written out by hand: other keys kept, including
 # worktree.baseRef, env's own variables and the user's own PreToolUse and
 # SessionStart hooks, a stale entry from an old Checkout path replaced, commit
-# and PR attribution turned off, and commits unsigned
+# and PR attribution and session links turned off, and commits unsigned
 # shellcheck disable=SC2016
 create_cmd='\"$HOME\"/.claude/hooks/dotfiles/worktree_create.sh'
 # shellcheck disable=SC2016
@@ -564,7 +564,7 @@ expected="$(jq -S . <<EOF
       {"hooks": [{"type": "command", "command": "${remove_cmd}"}]}
     ]
   },
-  "attribution": {"commit": "", "pr": ""},
+  "attribution": {"commit": "", "pr": "", "sessionUrl": false},
   "env": {
     "DISABLE_TELEMETRY": "1",
     "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "false"
@@ -604,7 +604,7 @@ done
 # No settings file yet: the Configure step creates one
 rm "${work}/home/.claude/settings.json"
 if configure >"${work}/out" 2>&1 &&
-  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["PreToolUse","SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":""},"commit.gpgsign"]' ]; then
+  [ "$(jq -c '[.worktree, (.hooks | keys), .attribution, .env.GIT_CONFIG_KEY_0]' "${work}/home/.claude/settings.json")" = '[null,["PreToolUse","SessionStart","WorktreeCreate","WorktreeRemove"],{"commit":"","pr":"","sessionUrl":false},"commit.gpgsign"]' ]; then
   pass "Configure step creates a missing settings file"
 else
   fail "Configure step did not create the settings file: $(cat "${work}/out")"

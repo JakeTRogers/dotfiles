@@ -1,0 +1,63 @@
+{
+    "model": "opus",
+    "theme": "auto",
+    "autoMemoryEnabled": false,
+    "remoteControlAtStartup": true,
+    "attribution": {
+        "commit": "",
+        "pr": "",
+        "sessionUrl": false
+    },
+    "env": {
+        "GOFLAGS": "-trimpath"
+    },
+    "modelSettings": {
+        "claude-opus-5-6": {
+            "effortLevel": "xhigh",
+            "autoCompactWindow": "auto"
+        },
+        "claude-opus-5-5": {
+            "effortLevel": "xhigh",
+            "autoCompactWindow": "auto"
+        },
+        "claude-sonnet-5-6": {
+            "effortLevel": "xhigh",
+            "autoCompactWindow": "auto"
+        },
+        "claude-sonnet-5-5": {
+            "effortLevel": "xhigh",
+            "autoCompactWindow": "auto"
+        },
+        "claude-haiku-5-5": {
+            "effortLevel": "xhigh",
+            "autoCompactWindow": "auto"
+        },
+        "claude-fable-5-2": {
+            "effortLevel": "high",
+            "autoCompactWindow": "auto"
+        }
+    },
+    "permissions": {
+        "allow": [
+            "Bash(gh pr view *)",
+            "Bash(gh pr list *)",
+            "Bash(gh pr status *)",
+            "Bash(gh pr diff *)",
+            "Bash(gh pr checks *)",
+            "Bash(gh pr checkout *)",
+            "Bash(gh pr create *)",
+            "Bash(gh pr edit *)",
+            "Bash(gh pr comment *)"
+        ]
+    },
+    "skillOverrides": {
+        "anthropic-skills:android-widget-builder": "off",
+        "anthropic-skills:deep-research": "off",
+        "anthropic-skills:docs": "off",
+        "anthropic-skills:docx": "off",
+        "anthropic-skills:iphone-widget-builder": "off",
+        "anthropic-skills:pdf": "off",
+        "anthropic-skills:pptx": "off",
+        "anthropic-skills:xlsx": "off"
+    }
+}

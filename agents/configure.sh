@@ -65,10 +65,21 @@ install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}
 # git logic; with a create hook, worktree.baseRef has no effect:
 #   https://code.claude.com/docs/en/worktrees
 #   https://code.claude.com/docs/en/hooks#worktreecreate
-# Also turn off the attribution and the session link Claude Code adds to commit
-# messages and PR descriptions, which have a key each, and make its commits
-# unsigned for the maintainer's gresign to sign later:
-#   https://code.claude.com/docs/en/settings
+# Also merge in agents/claude_settings.json, the settings every machine shares:
+#   https://code.claude.com/docs/en/settings-reference
+# Its values replace the machine's, so a change made there with /model, /effort
+# or /config lasts until the next run. Only env and permissions.allow differ: a
+# variable env already sets is kept, and missing rules are added to the user's.
+# Notes on its values, as JSON holds no comments:
+# - attribution: the session link has a key of its own, and stays on when only
+#   commit and pr are blank
+# - env.GOFLAGS: -trimpath lets the worktrees of a Go repo share the build cache
+# - modelSettings: Claude Code ignores a top-level effortLevel in user settings
+#   for these models, so each new model needs an entry here
+# - permissions.allow: leaves out gh pr merge and close, and gh api, which can do
+#   both
+# And make Claude Code's commits unsigned, for the maintainer's gresign to sign
+# later.
 # Its Bash tool sources a snapshot of the shell that keeps PATH but not the
 # variables zsh/agent_shell.sh exports for an Agent shell, so the settings' env
 # carries commit.gpgsign=false as a GIT_CONFIG_COUNT pair. Like
@@ -85,7 +96,7 @@ install -m 644 "${DOTFILES_LOCATION}/agents/copilot_hooks.json" "${copilot_home}
 # every other key, rather than link it.
 settings="${HOME}/.claude/settings.json"
 if ! command -v jq > /dev/null; then
-  echo "⚠️ jq is missing; not adding the hooks, attribution or env settings to ${settings}"
+  echo "⚠️ jq is missing; not merging the hooks and settings into ${settings}"
   exit 0
 fi
 if [ ! -s "${settings}" ]; then
@@ -107,7 +118,13 @@ install -m 755 "${DOTFILES_LOCATION}"/agents/hooks/*.sh "${hooks_dir}"
 # wrote. Other hooks are kept, even those that share an entry with a stale
 # command; an entry left empty is dropped.
 # shellcheck disable=SC2016
-merged="$(jq '
+merged="$(jq --slurpfile shared "${DOTFILES_LOCATION}/agents/claude_settings.json" '
+  def merge_shared: $shared[0] as $shared
+    | (.env // {}) as $env
+    | (.permissions.allow // []) as $allow
+    | . * $shared
+    | .env = ($env | if type == "object" then $shared.env + . else . end)
+    | .permissions.allow = $allow + ($shared.permissions.allow - $allow);
   def ours:
     ["WorktreeCreate", null, "worktree_create"],
     ["WorktreeRemove", null, "worktree_remove"],
@@ -131,9 +148,9 @@ merged="$(jq '
                "GIT_CONFIG_KEY_\($n)": "commit.gpgsign",
                "GIT_CONFIG_VALUE_\($n)": "false"}
       end;
-  reduce ours as [$event, $matcher, $script] (.; add_hook($event; $matcher; $script))
-  | .attribution = {commit: "", pr: "", sessionUrl: false}
-  | .env = (.env // {} | if type == "object" then unsigned else . end)
+  merge_shared
+  | reduce ours as [$event, $matcher, $script] (.; add_hook($event; $matcher; $script))
+  | .env = (.env | if type == "object" then unsigned else . end)
   ' <<< "${current}")"
 if [ "${merged}" != "${current}" ]; then
   # Write in place so a settings file that is itself a link stays one

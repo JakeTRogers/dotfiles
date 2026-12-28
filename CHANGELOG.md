@@ -1,3 +1,9 @@
+## v9.3.0 (2026-12-28)
+
+### Feature
+
+- **omz**: tag versions that uv and pep621 keep in czt
+
 ## v9.2.0 (2026-12-28)
 
 ### Feature

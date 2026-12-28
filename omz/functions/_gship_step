@@ -297,7 +297,7 @@ case $step-$mode in
       # The first that failed, as "name<tab>link"
       failed=$(gh pr checks --json name,link,bucket \
         --jq '.[] | select(.bucket == "fail" or .bucket == "cancel") | "\(.name)\t\(.link)"' 2>/dev/null)
-      failed=${${(f)failed}[1]}
+      failed=${failed%%$'\n'*}
       if [[ -n $failed ]]; then
         pprint "🔴 $caller: the check ${failed%%$'\t'*} failed, so #$pr[number] was not merged: ${failed#*$'\t'}" "$fgRed" >&2
       else

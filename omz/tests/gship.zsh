@@ -1693,6 +1693,10 @@ expect "gship stops at the first check that fails, and names it with its link" \
 🔴 gship: the check smoke failed, so #7 was not merged: https://github.com/o/r/actions/runs/1/job/3
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship does not merge after a failed check" 0 "$(grep -c '^gh pr merge' "$gship_gh/log")"
+print -r -- $'smoke\thttps://github.com/o/r/actions/runs/1/job/3' > "$gship_gh/failed"
+expect "gship names the only check that fails with its link" \
+  $'🔴 gship: the check smoke failed, so #7 was not merged: https://github.com/o/r/actions/runs/1/job/3\nstatus 1' \
+  "$(_gship_lines "$(_gship_run 'gship -s --yes')" | tail -n 2)"
 
 # The checks pass, and the pull request waits for a review: the run stops at the
 # merge, and the run after the review goes on from there

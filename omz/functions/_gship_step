@@ -43,7 +43,7 @@ local out line program range scope counts head answer why failed boundary bounda
 # if it has one
 local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
 local -a parts tags push_flags session
-local opens_with create_it="create one with /pr, then run gship again"
+local opens_with create_it="create one with the pr skill, then run gship again"
 integer unsigned=0 fixups=0 mergeable=0 ahead behind rc i
 [[ $mode == act ]] || verdict=run detail=''
 
@@ -159,7 +159,9 @@ case $step-$mode in
   pr-*)
     program=$(_ai_program 2>/dev/null)
     case $program in
-      claude) opens_with=/pr session=(claude /pr) ;;
+      # The skill comes from the jtr plugin. claude runs most plugin skills by their
+      # bare name too, but a bare /pr needs the command file the agents Tool copies
+      claude) opens_with=/jtr:pr session=(claude /jtr:pr) ;;
       # copilot has a /pr command of its own, which works on a pull request that
       # there is, so its prompt names the skill in words
       copilot)

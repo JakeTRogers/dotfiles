@@ -307,7 +307,7 @@ _gship_plan "of a branch that was never pushed" \
 '  🔏 Sign and fold  gresign: 1 unsigned commit after origin/main
   ⏭️ Bump           not a commitizen repo
   🚀 Push           to origin/feat, once the steps above have changed HEAD
-  🔴 Pull request   no pull request for feat: create one with /pr, then run gship again
+  🔴 Pull request   no pull request for feat: create one with the pr skill, then run gship again
   🧪 Checks         not reached
   🔀 Merge          not reached
   🏷️ Tag            not reached'
@@ -572,7 +572,7 @@ expect "gship --dry-run names the agent that would open the pull request, and pr
   ⏭️ Sign and fold  all signed
   ⏭️ Bump           the branch already has a bump commit ($(git -C "$gship_w" rev-parse --short HEAD))
   ⏭️ Push           origin/feat has HEAD
-  📝 Pull request   none yet: claude opens it with /pr
+  📝 Pull request   none yet: claude opens it with /jtr:pr
   🧪 Checks         the checks of the new pull request, if any appear within a minute
   🔀 Merge          gh pr merge -d -s, if GitHub then says it can merge
   🏷️ Tag            czt: the version the merge brings in, after you press Enter
@@ -596,7 +596,7 @@ expect "gship has claude open a missing pull request, and goes on to its checks 
 "⏭️ Sign and fold: all signed
 ⏭️ Bump: not a commitizen repo
 ⏭️ Push: origin/feat has HEAD
-📝 Pull request: none yet: claude opens it with /pr
+📝 Pull request: none yet: claude opens it with /jtr:pr
 📝 Pull request: #7 https://github.com/o/r/pull/7
 🧪 Checks: waiting up to a minute for the checks of ${gship_head[1,7]} to appear
 🧪 Checks: gh pr checks --watch: 2 checks
@@ -604,8 +604,8 @@ expect "gship has claude open a missing pull request, and goes on to its checks 
 ⏭️ Tag: not a commitizen repo
 ✅ Shipped feat
 status 0" "$(_gship_lines "$gship_out")"
-expect "gship gives claude /pr in the terminal, and waits for the checks of a pull request it opened without a push" \
-"claude [/pr] in a terminal
+expect "gship gives claude /jtr:pr in the terminal, and waits for the checks of a pull request it opened without a push" \
+"claude [/jtr:pr] in a terminal
 sleep 5
 sleep 5
 gh pr checks --watch --fail-fast
@@ -622,7 +622,7 @@ _gship_session "$gship_opens"
 print -r -- '✓ lint' > "$gship_gh/checks"
 gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
 expect "gship waits for the checks that the new pull request starts, though the branch has one of a push" \
-"claude [/pr] in a terminal
+"claude [/jtr:pr] in a terminal
 sleep 5
 sleep 5
 gh pr checks --watch --fail-fast
@@ -673,16 +673,16 @@ _gship_after_session() {  # _gship_after_session <label> <what the run stops for
   gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
   expect "gship stops before the checks when the session $1" "🔴 gship: $2"$'\nstatus 1' \
     "$(_gship_lines "$gship_out" | tail -n 2)"
-  expect "gship runs nothing after a session that $1" 'claude [/pr] in a terminal' "$(_gship_log)"
+  expect "gship runs nothing after a session that $1" 'claude [/jtr:pr] in a terminal' "$(_gship_log)"
 }
 integer gship_stops=0
 _gship_after_session "leaves no pull request" \
-  'claude left no open pull request for feat: create one with /pr, then run gship again' :
+  'claude left no open pull request for feat: create one with the pr skill, then run gship again' :
 _gship_after_session "leaves a closed pull request" \
-  'claude left no open pull request for feat: create one with /pr, then run gship again' \
+  'claude left no open pull request for feat: create one with the pr skill, then run gship again' \
   "$gship_opens" 'sed -i s/OPEN/CLOSED/ "$GSHIP_GH/pr"'
 _gship_after_session "fails" \
-  'claude left no open pull request for feat: create one with /pr, then run gship again' 'exit 1'
+  'claude left no open pull request for feat: create one with the pr skill, then run gship again' 'exit 1'
 _gship_after_session "makes a commit" \
   'HEAD has moved during the claude session, so the pull request may lack a commit: run gship again' \
   "$gship_opens" 'git commit -q --allow-empty -m "fix: more"'
@@ -707,7 +707,7 @@ _gship_session "$gship_opens"
 expect "gship stops before the checks when a tracked file was changed before the session" \
   $'🔴 gship: tracked files have uncommitted changes after the claude session: commit or stash them, then run gship again\nstatus 1' \
   "$(_gship_lines "$(NO_COLOR=1 _gship_terminal 'gship -s --yes')" | tail -n 2)"
-expect "gship runs nothing after a session that began with a changed tracked file" 'claude [/pr] in a terminal' "$(_gship_log)"
+expect "gship runs nothing after a session that began with a changed tracked file" 'claude [/jtr:pr] in a terminal' "$(_gship_log)"
 # A file that git does not track is no change that the merge could lose
 _gship_fixture session-untracked
 _gship_sign
@@ -728,14 +728,14 @@ _gship_session "$gship_opens"
 print -r -- '✓ lint' > "$gship_gh/checks"
 gship_head="$(git --git-dir="$gship_up" rev-parse feat)"
 expect "gship waits for the checks of the commit on origin when that is ahead of HEAD" \
-  "claude [/pr] in a terminal
+  "claude [/jtr:pr] in a terminal
 gh pr checks --watch --fail-fast
 gh pr merge -d -s --match-head-commit $gship_head" \
   "$(NO_COLOR=1 _gship_terminal 'gship -s --yes' >/dev/null; _gship_log)"
 
 # What starts no session, with a terminal too
 _gship_no_session() {  # _gship_no_session <label> <what the run stops for>
-  expect "gship stops at $1 and starts no session" "🔴 gship: $2: create one with /pr, then run gship again"$'\nstatus 1' \
+  expect "gship stops at $1 and starts no session" "🔴 gship: $2: create one with the pr skill, then run gship again"$'\nstatus 1' \
     "$(_gship_lines "$(NO_COLOR=1 _gship_terminal 'gship -s --yes')" | tail -n 2)$(_gship_log)"
 }
 _gship_fixture session-none
@@ -811,11 +811,11 @@ expect "gship neither rings nor waits without a version to tag" \
 # signed and pushed, and the run stops there
 _gship_fixture no-pr
 gship_out="$(_gship_run 'gship -s --yes')"
-expect "gship stops at a branch with no pull request and names /pr" \
+expect "gship stops at a branch with no pull request and names the pr skill" \
 '🔏 Sign and fold: gresign: 1 unsigned commit after origin/main
 ⏭️ Bump: not a commitizen repo
 🚀 Push: to origin/feat, a new branch
-🔴 gship: no pull request for feat: create one with /pr, then run gship again
+🔴 gship: no pull request for feat: create one with the pr skill, then run gship again
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship starts no session without a terminal, and merges nothing without a pull request" '' "$(_gship_log)"
 expect "gship --yes asks nothing" 0 "$(print -r -- "$gship_out" | grep -c 'Proceed?')"
@@ -826,18 +826,18 @@ expect "gship does not ask when its plan stops before any step runs" \
 '  ⏭️ Sign and fold  all signed
   ⏭️ Bump           not a commitizen repo
   ⏭️ Push           origin/feat has HEAD
-  🔴 Pull request   no pull request for feat: create one with /pr, then run gship again
+  🔴 Pull request   no pull request for feat: create one with the pr skill, then run gship again
   🧪 Checks         not reached
   🔀 Merge          not reached
   🏷️ Tag            not reached
 
-🔴 gship: no pull request for feat: create one with /pr, then run gship again
+🔴 gship: no pull request for feat: create one with the pr skill, then run gship again
 status 1' "$(print -r -- "$gship_out" | tail -n +3)"
 expect "gship changes nothing when its plan stops before any step runs" "$gship_before" "$(_gship_state)"
 # A pull request that is closed is not an open one
 _gship_pull_request state=CLOSED
 expect "gship stops at a closed pull request" \
-  $'🔴 gship: no open pull request for feat (#7 is closed): create one with /pr, then run gship again\nstatus 1' \
+  $'🔴 gship: no open pull request for feat (#7 is closed): create one with the pr skill, then run gship again\nstatus 1' \
   "$(_gship_lines "$(_gship_run 'gship -s --yes')")"
 
 # A check that fails: the run stops before the merge and names it

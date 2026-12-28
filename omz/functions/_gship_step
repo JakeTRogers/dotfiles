@@ -10,26 +10,33 @@
 # Usage:
 #   _gship_step "$step" plan || return 1   # verdict and detail, for the plan
 #   _gship_step "$step" run || return 1    # the same, right before it runs
-#   _gship_step "$step" act || return 1    # run it, after a verdict of run
+#   _gship_step "$step" act || return 1    # run it, after a verdict of run or update
+#   _gship_step pr ask                     # set update, after the plan's verdict of update
 #
 # Arguments:
 #   $1  The step: sign, bump, push, pr, checks, merge or tag
 #   $2  plan to read it for the plan, changing and waiting for nothing; run to
 #       read it right before it runs, when the checks and the merge wait for
-#       GitHub to catch up; or act to run it
+#       GitHub to catch up; act to run it; or ask, for the pull request only, to
+#       ask whether a session is to update its title and body
 # Inputs:
 #   The caller's current (the branch), method (-m, -s or -r), target (the words
 #   of _push_target), commitizen (1 in a commitizen repo), emojis and labels
-#   (those of each step, for its lines) and outcome: the verdict of each step as
-#   it was last read, or done once it ran. A step whose outcome is run is yet to
-#   run, which only the plan has of a step before this one.
+#   (those of each step, for its lines), default (the default branch) and
+#   outcome: the verdict of each step as it was last read, or done once it ran,
+#   but for an update of the pull request, which stays update. A step whose
+#   outcome is run is yet to run, which only the plan has of a step before this
+#   one.
 # Outputs:
 #   plan and run set verdict to run, skip or stop, or to open for a pull
-#   request, where nothing runs, and detail to what the step runs, why it is
-#   skipped or what the run stops for. Three things are kept for later: pr
-#   (_gship_pr), version_to_tag, the version that the merge will bring in,
-#   empty when it brings none, and untagged, the versions that the tag step
-#   tags, as "v1.0.0, v1.1.0". The caller declares them all.
+#   request, where nothing runs, or to update for one that a session brings up
+#   to date, and detail to what the step runs, why it is skipped or what the run
+#   stops for. Five things are kept for later: pr (_gship_pr), outgrown
+#   (_gship_outgrown), which the plan reads, update, yes or no for such a
+#   session, or empty when there is none to ask about, version_to_tag, the
+#   version that the merge will bring in, empty when it brings none, and
+#   untagged, the versions that the tag step tags, as "v1.0.0, v1.1.0". The
+#   caller declares them all.
 # Returns:
 #   0 with a verdict, or when the step ran; 1 when its state cannot be read or
 #   the step fails, with a failure line that names the caller
@@ -43,7 +50,7 @@ local out line program range scope counts head answer why failed boundary bounda
 # if it has one
 local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
 local -a parts tags push_flags session
-local opens_with create_it="create one with the pr skill, then run gship again"
+local skill create_it="create one with the pr skill, then run gship again"
 integer unsigned=0 fixups=0 mergeable=0 ahead behind rc i
 [[ $mode == act ]] || verdict=run detail=''
 
@@ -91,7 +98,7 @@ case $step-$mode in
     # cz bump counts from the newest version tag, and czbnt leaves none on the
     # bump commit, so after one bump it would find the same increment again
     while read -r line; do
-      [[ ${line#* } == bump:* ]] || continue
+      _is_bump "${line#* }" || continue
       verdict=skip detail="the branch already has a bump commit (${line%% *})"
       break
     done < <(git log --no-show-signature --format='%h %s' "$(git_find_branch_base)..HEAD")
@@ -154,30 +161,40 @@ case $step-$mode in
     fi
     ;;
 
-  # Nothing runs for an open pull request. For a branch that never had one, an
-  # agent opens it, in a session that needs the terminal.
+  # For a branch that never had a pull request, an agent opens it, in a session
+  # that needs the terminal. For an open one that the branch has outgrown, the
+  # same session updates it, unless the answer was no. Nothing runs for any other.
   pr-*)
     program=$(_ai_program 2>/dev/null)
     case $program in
       # The skill comes from the jtr plugin. claude runs most plugin skills by their
       # bare name too, but a bare /pr needs the command file the agents Tool copies
-      claude) opens_with=/jtr:pr session=(claude /jtr:pr) ;;
+      claude) skill=/jtr:pr ;;
       # copilot has a /pr command of its own, which works on a pull request that
       # there is, so its prompt names the skill in words
-      copilot)
-        opens_with="the pr skill"
-        session=(copilot -i "Open a pull request for the current branch with the pr skill. The branch is already pushed.")
-        ;;
+      copilot) skill="the pr skill" ;;
     esac
     # On to the arm of the mode
     ;|
   pr-(plan|run))
     _gship_pr || return 1
     case $pr[state] in
-      OPEN) verdict=open detail="#$pr[number] $pr[url]" ;;
+      OPEN)
+        verdict=open detail="#$pr[number] $pr[url]"
+        if [[ $mode == plan ]]; then
+          _gship_outgrown
+          [[ -n $outgrown ]] || return 0
+          detail+=", $outgrown"
+          [[ -t 0 && -t 1 && -n $program ]] && verdict=update
+        elif [[ $update == yes ]]; then
+          verdict=update detail+=", $outgrown: $program updates them with $skill"
+        elif [[ $update == no ]]; then
+          detail+=", title and body kept as they are"
+        fi
+        ;;
       '')
         if [[ -t 0 && -t 1 && -n $program ]]; then
-          detail="none yet: $program opens it with $opens_with"
+          detail="none yet: $program opens it with $skill"
         else
           verdict=stop detail="no pull request for $current: $create_it"
         fi
@@ -186,7 +203,21 @@ case $step-$mode in
     esac
     ;;
 
+  pr-ask)
+    pprint -n "Update the title and body of #$pr[number] with $program? [Y/n]:" "$fgYellow"
+    print -n ' '
+    read -r answer || { answer=no; echo }
+    update=no
+    [[ $answer == (|[Yy]|[Yy][Ee][Ss]) ]] && update=yes
+    ;;
+
   pr-act)
+    case $program-$verdict in
+      claude-run)     session=(claude /jtr:pr) ;;
+      claude-update)  session=(claude "/jtr:pr Pull request #$pr[number] of this branch is already open. Bring its title and body up to date.") ;;
+      copilot-run)    session=(copilot -i "Open a pull request for the current branch with the pr skill. The branch is already pushed.") ;;
+      copilot-update) session=(copilot -i "Pull request #$pr[number] of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.") ;;
+    esac
     head=$(git rev-parse HEAD)
     command "${session[@]}"
     # The merge deletes the branch here too, and with it a commit that was never

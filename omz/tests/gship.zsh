@@ -18,6 +18,12 @@
 #   watching     an sh script that it runs first
 #   failed       what gship's --jq prints for the failed checks
 #   error        what `pr view` fails with, whatever the pull request
+#   written      when the title and body were written, as created=<time>,
+#                edited=<time> and renamed=<time>, one per line
+#   pushes       what the branch was pushed to, as "<time> <commit>", newest
+#                first. Without these two, it had HEAD when they were written
+#   unread       which of those two requests fails: graphql or activity
+#   api          the log of `gh api`, which log leaves out
 # `pr merge` merges on origin as GitHub does, then switches to main, pulls and
 # deletes the branch, as gh does with -d. It refuses a --match-head-commit that
 # is not the branch's tip on origin.
@@ -45,7 +51,8 @@ print -r -- "t@t $(<"$gship_key.pub")" > "$gship_signers"
 
 cat > "$gship_bin/gh" <<'SH'
 #!/bin/sh
-echo "gh $*" >> "$GSHIP_GH/log"
+[ "$1" = api ] && log=api || log=log
+echo "gh $*" >> "$GSHIP_GH/$log"
 cmd="$1 $2"; shift 2
 tip() { git --git-dir="$GSHIP_UP" rev-parse --verify -q refs/heads/feat; }
 case "$cmd" in
@@ -90,6 +97,26 @@ case "$cmd" in
     echo '✓ Merged pull request #7'
     git checkout -q main && git pull -q --ff-only origin main && git branch -q -D feat
     echo '✓ Deleted branch feat' ;;
+  'api graphql'|'api repos/o/r/activity')
+    [ "$(cat "$GSHIP_GH/unread" 2>/dev/null)" != "${cmd##*[ /]}" ] || { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
+    asked=" $* " expr=
+    while [ $# -gt 0 ]; do
+      [ "$1" = --jq ] && expr=$2
+      shift
+    done
+    long_ago=2026-01-01T00:00:00Z
+    case "$cmd$asked" in
+      'api graphql '*' url=https://github.com/o/r/pull/7 '*)
+        { cat "$GSHIP_GH/written" 2>/dev/null || echo "created=$long_ago"; } | jq -Rn '
+          [inputs | split("=") | {(.[0]): .[1]}] | add
+          | {data: {resource: {createdAt: .created, lastEditedAt: .edited, headRefName: "feat",
+              headRepository: {nameWithOwner: "o/r"},
+              timelineItems: {nodes: [.renamed | values | {createdAt: .}]}}}}' ;;
+      'api repos/'*' --method GET '*' ref=refs/heads/feat '*)
+        { cat "$GSHIP_GH/pushes" 2>/dev/null || echo "$long_ago $(git rev-parse HEAD)"; } | jq -Rn '
+          [inputs | split(" ") | {ref: "refs/heads/feat", timestamp: .[0], after: .[1]}]' ;;
+      *) echo "stub: unexpected gh $cmd$asked" >&2; exit 1 ;;
+    esac | jq -r "$expr" ;;
   *)
     echo "stub: unexpected gh $cmd" >&2; exit 1 ;;
 esac
@@ -133,7 +160,7 @@ chmod +x "$gship_bin"/{gh,cz,sleep} "$gship_bin"/{both/claude,both/copilot,copil
 _gship_fixture() {
   gship_up="$sandbox/$1/up.git" gship_w="$sandbox/$1/w" gship_gh="$sandbox/$1/gh" gship_cz="$sandbox/$1/cz"
   mkdir -p "$gship_gh" "$gship_cz"
-  : > "$gship_gh/log"; : > "$gship_cz/log"
+  : > "$gship_gh/log"; : > "$gship_gh/api"; : > "$gship_cz/log"
   (
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
     set -e
@@ -748,6 +775,345 @@ _gship_pull_request state=CLOSED
 _gship_no_session "a closed pull request" 'no open pull request for feat (#7 is closed)'
 _gship_pull_request state=MERGED
 _gship_no_session "a merged pull request" 'no open pull request for feat (#7 is merged)'
+
+# --- The session that updates a pull request the branch has outgrown ----------
+_gship_pushed() {  # _gship_pushed <time> [<commit>]: feat was pushed then, to what origin has unless a commit is given
+  local commit=${2:-$(git --git-dir="$gship_up" rev-parse feat)}
+  print -rl -- "$1 $commit" ${(f)"$(cat -- "$gship_gh/pushes" 2>/dev/null)"} > "$gship_gh/pushes.new"
+  mv -f -- "$gship_gh/pushes.new" "$gship_gh/pushes"
+}
+# _gship_written_fixture <name> [cz]: feat is signed, pushed at 10:00 and has a
+# pull request made at 10:01, which can merge and has no checks
+_gship_written_fixture() {
+  _gship_fixture "$@"
+  _gship_sign
+  _gship_git push -q origin feat
+  _gship_pushed 2026-01-01T10:00:00Z
+  print created=2026-01-01T10:01:00Z > "$gship_gh/written"
+  _gship_pull_request
+}
+_gship_commit() {  # _gship_commit <git commit argument>...: a signed commit that adds a line to f
+  print more >> "$gship_w/f"
+  _gship_git commit -q -S -a "$@"
+}
+local gship_changed='changed since its title and body were written'
+# _gship_row <label> <what follows the link>: the pull request's row in the plan
+_gship_row() {
+  expect "gship's plan $1" "  📝 Pull request   #7 https://github.com/o/r/pull/7$2" \
+    "$(NO_COLOR=1 _gship_terminal 'gship -s --dry-run' | grep '^  📝')"
+}
+_gship_written_fixture outgrown
+_gship_row "says nothing of a branch that is as it was when its title and body were written" ''
+_gship_commit -m "fix: add more"
+_gship_row "shows that the branch changed since its title and body were written" ", $gship_changed"
+# Each of the three times counts, and only the newest of them
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T11:00:00Z
+_gship_row "shows a change that was pushed after its title and body were written" ", $gship_changed"
+print edited=2026-01-01T11:00:00Z >> "$gship_gh/written"
+_gship_row "says nothing of a change that was pushed before the body was edited" ''
+_gship_commit -m "fix: add yet more"
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T12:00:00Z
+_gship_row "shows a change that was pushed after the body was edited" ", $gship_changed"
+print renamed=2026-01-01T12:05:00Z >> "$gship_gh/written"
+_gship_row "says nothing of a change that was pushed before the title was edited" ''
+
+# What is no change: the signatures and dates that gresign writes, a fold and
+# the bump commit, also one that moved. A commit message is one, and an amend!
+# that is yet to fold rewords its target as the fold will.
+_gship_written_fixture reworded
+_gship_git commit -q --amend -S --date=2026-02-02T00:00:00Z --no-edit
+_gship_row "says nothing of a commit that only has a new signature and date" ''
+_gship_git commit -q --amend -S -m "fix: add two"
+_gship_row "shows a commit message that changed, with the same files" ", $gship_changed"
+
+_gship_written_fixture moved
+print -rl -- 2 1 > "$gship_w/f"
+_gship_git commit -q -S -a --amend --no-edit
+_gship_row "shows a line that is added at another place in its file" ", $gship_changed"
+
+_gship_written_fixture folded
+_gship_commit --fixup HEAD
+_gship_row "shows a fixup that changes a file" ", $gship_changed"
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_row "says nothing of a fixup that was there when its title and body were written" ''
+_gship_run 'gresign' >>"$setup_log" 2>&1
+expect "gresign folded the fixup" 1 "$(git -C "$gship_w" rev-list --count origin/main..HEAD)"
+_gship_row "says nothing of that fixup once it is folded" ''
+
+_gship_written_fixture amended
+_gship_git commit -q -S --allow-empty -m $'amend! feat: add two\n\nfix: add two\n\nCloses #5'
+_gship_row "shows an amend! that rewords a commit" ", $gship_changed"
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_row "says nothing of an amend! that was there when its title and body were written" ''
+_gship_run 'gresign' >>"$setup_log" 2>&1
+expect "gresign reworded the commit" $'fix: add two\n\nCloses #5' "$(git -C "$gship_w" log --format=%B origin/main..HEAD)"
+_gship_row "says nothing of that amend! once it is folded" ''
+_gship_git commit -q -S --allow-empty -m $'squash! fix: add two\n\nCloses #6'
+_gship_row "shows a squash! that adds to a commit's message" ", $gship_changed"
+_gship_git push -q --force origin feat
+_gship_pushed 2026-01-01T10:00:40Z
+GIT_EDITOR=true _gship_run 'gresign' >>"$setup_log" 2>&1
+expect "gresign added to the commit's message" $'fix: add two\n\nCloses #5\n\nCloses #6' \
+  "$(git -C "$gship_w" log --format=%B origin/main..HEAD)"
+_gship_row "says nothing of that squash! once it is folded" ''
+
+_gship_bump() {  # _gship_bump <version>: a bump commit, which writes .cz.yaml and CHANGELOG.md
+  sed -i "s/version: .*/version: $1/" "$gship_w/.cz.yaml"
+  print -r -- "## $1" >> "$gship_w/CHANGELOG.md"
+  _gship_git add .cz.yaml CHANGELOG.md
+  _gship_git commit -q -S -m "bump: version 1.0.0 → $1"
+}
+_gship_written_fixture bumped cz
+_gship_bump 1.1.0
+_gship_row "says nothing of a new bump commit" ''
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_git reset -q --hard HEAD~1
+_gship_row "says nothing of a bump commit that is gone" ''
+_gship_git reset -q --hard origin/main
+_gship_bump 2.0.0
+_gship_git cherry-pick -S origin/feat~1 >>"$setup_log" 2>&1
+_gship_row "says nothing of a bump commit that was made again at another place" ''
+_gship_commit -m "feat: add more"
+_gship_row "shows a change besides the bump commit" ", $gship_changed"
+
+# main moved on, and the branch with it
+_gship_main_moves() {  # _gship_main_moves <sh command>: what a commit on main does in the clone, then feat is rebased onto it
+  _gship_git checkout -q main
+  (cd -- "$gship_w" && sh -c "$1")
+  _gship_git add -A
+  _gship_git commit -q -m "feat: something else"
+  _gship_git push -q origin main
+  _gship_git checkout -q feat
+  _gship_git rebase -q --gpg-sign main
+}
+_gship_written_fixture rebased
+_gship_main_moves 'sed -i "1i zero" f; echo new > new'
+_gship_row "says nothing of a rebase onto a newer main" ''
+sed -i 's/^2/  2/' "$gship_w/f"
+_gship_git commit -q -S -a --amend --no-edit
+_gship_row "shows a line that is only indented differently" ", $gship_changed"
+print -rl -- zero 2 1 > "$gship_w/f"
+_gship_git commit -q -S -a --amend --no-edit
+_gship_row "shows a line that is added at another place after a rebase" ", $gship_changed"
+_gship_written_fixture rebased-taken
+print g > "$gship_w/g"
+_gship_git add g
+_gship_git commit -q -S --amend --no-edit
+_gship_git push -q --force origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_main_moves 'echo g > g'
+_gship_row "shows a rebase onto a main that has taken in a part of the change" ", $gship_changed"
+_gship_written_fixture rebased-conflict
+_gship_main_moves 'echo theirs >> f'
+print -rl -- 1 theirs 2 > "$gship_w/f"
+_gship_git add f
+GIT_EDITOR=true _gship_git rebase --continue
+_gship_row "shows a rebase that stopped on a conflict" ", $gship_changed"
+# main has released a version of its own, in the files that the bump commit writes
+_gship_written_fixture rebased-bump cz
+_gship_bump 1.1.0
+_gship_git push -q origin feat
+_gship_pushed 2026-01-01T10:00:30Z
+_gship_git reset -q --hard HEAD~1
+_gship_main_moves 'sed -i "s/version: .*/version: 1.0.1/" .cz.yaml; echo "## 1.0.1" > CHANGELOG.md'
+_gship_bump 1.1.0
+_gship_row "says nothing of a bump commit made again after a rebase onto a newer version" ''
+
+# The commit that GitHub had is one that this clone never saw, or lacks since a
+# force push: it comes from origin, and leaves no ref behind
+_gship_forget() {  # drop every commit that no ref of the clone has
+  _gship_git reflog expire --expire=now --all
+  _gship_git gc -q --prune=now
+}
+_gship_written_fixture replaced
+gship_head="$(git -C "$gship_w" rev-parse HEAD)"
+_gship_git commit -q --amend -S --date=2026-02-02T00:00:00Z --no-edit
+_gship_git push -q --force origin feat
+_gship_pushed 2026-01-01T11:00:00Z
+_gship_forget
+gship_before="$(_gship_state)"
+expect "the clone lacks the commit that GitHub had" 1 \
+  "$(git -C "$gship_w" cat-file -e "$gship_head" 2>/dev/null; print $?)"
+_gship_row "compares with a commit that only origin still has" ''
+expect "gship fetches that commit without a ref for it" "commit $gship_before" \
+  "$(git -C "$gship_w" cat-file -t "$gship_head" 2>&1) $(_gship_state)"
+
+# What cannot be read counts as a change
+local gship_unknown='could not check whether it changed since its title and body were written'
+_gship_written_fixture unread
+print graphql > "$gship_gh/unread"
+_gship_row "says that GitHub does not give the times" ", $gship_unknown"
+print activity > "$gship_gh/unread"
+_gship_row "says that GitHub does not give what was pushed" ", $gship_unknown"
+rm -f -- "$gship_gh/unread"
+print created=2026-01-01T09:00:00Z > "$gship_gh/written"
+_gship_row "says that GitHub knows of no push before the title and body were written" ", $gship_unknown"
+print edited=2026-01-01T12:00:00Z >> "$gship_gh/written"
+_gship_pushed 2026-01-01T11:00:00Z 0000000000000000000000000000000000000000
+_gship_row "leaves out the push that deleted the branch" ''
+_gship_pushed 2026-01-01T11:30:00Z 1234567890123456789012345678901234567890
+_gship_row "says that the commit GitHub had is not to be fetched" ", $gship_unknown"
+# A git without merge-tree --merge-base, as before 2.40
+_gship_written_fixture rebased-old-git
+print -r -- "#!/bin/sh
+case \"\$*\" in merge-tree*--merge-base*) echo 'error: unknown option' >&2; exit 129 ;; esac
+exec $commands[git] \"\$@\"" > "$gship_bin/git"
+chmod +x "$gship_bin/git"
+_gship_row "says nothing of an unchanged branch with an older git" ''
+_gship_main_moves 'echo new > new'
+_gship_row "says that an older git cannot compare a branch after a rebase" ", $gship_unknown"
+rm -f -- "$gship_bin/git"
+
+# --dry-run asks nothing. Enter means yes, and the session that follows the push
+# edits nothing here, which stops nothing.
+_gship_outgrown_fixture() {  # _gship_outgrown_fixture <name>: as _gship_written_fixture, then a commit that is not pushed
+  _gship_written_fixture "$1"
+  _gship_commit -m "fix: add more"
+}
+local gship_asks='Update the title and body of #7 with claude? [Y/n]:'
+local gship_update='[/jtr:pr Pull request #7 of this branch is already open. Bring its title and body up to date.]'
+_gship_outgrown_fixture update
+gship_before="$(_gship_state)"
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --dry-run')"
+expect "gship --dry-run asks nothing about a pull request that the branch has outgrown" \
+  $'  ⏭️ Tag            not a commitizen repo\n\n🔵 Dry run: nothing changed.\nstatus 0' \
+  "$(print -r -- "$gship_out" | tail -n 4)"
+expect "gship --dry-run starts no session for it and changes nothing" "$gship_before" "$(_gship_log; _gship_state)"
+_gship_pull_request @10 checks=2
+_gship_session 'git --git-dir="$GSHIP_UP" log -1 --format="origin has %s" feat >> "$GSHIP_GH/log"'
+print -r -- '✓ lint' > "$gship_gh/checks"
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'\n' 'Proceed?' $'y\n')"
+gship_head="$(git --git-dir="$gship_up" rev-parse main^2)"
+expect "gship asks after its plan whether to update the title and body, then whether to proceed" \
+  "  ⏭️ Tag            not a commitizen repo
+
+$gship_asks "$'\nProceed? [y/N]: y' "$(print -r -- "$gship_out" | grep -B 3 '^Proceed')"
+expect "gship has claude update the pull request, and goes on when the session edited nothing" \
+"⏭️ Sign and fold: all signed
+⏭️ Bump: not a commitizen repo
+🚀 Push: to origin/feat, 1 ahead
+📝 Pull request: #7 https://github.com/o/r/pull/7, $gship_changed: claude updates them with /jtr:pr
+📝 Pull request: #7 https://github.com/o/r/pull/7
+🧪 Checks: waiting up to a minute for the checks of ${gship_head[1,7]} to appear
+🧪 Checks: gh pr checks --watch: 2 checks
+🔀 Merge: gh pr merge -d -s
+⏭️ Tag: not a commitizen repo
+✅ Shipped feat
+status 0" "$(_gship_lines "$gship_out")"
+expect "gship runs the session after the push and before the checks" \
+"claude $gship_update in a terminal
+origin has fix: add more
+sleep 5
+sleep 5
+gh pr checks --watch --fail-fast
+gh pr merge -d -s --match-head-commit $gship_head" "$(_gship_log)"
+
+# The answers. In each run the branch is pushed already, and the one check comes
+# from no pull request event, so that a wait as for a new pull request would show
+# in the log.
+_gship_answer_fixture() {  # _gship_answer_fixture <name> [pull request field]...
+  _gship_outgrown_fixture "$1"
+  _gship_git push -q origin feat
+  _gship_pushed 2026-01-01T11:00:00Z
+  _gship_pull_request checks=1 from_pull_request=0 "${@:2}"
+  print -r -- '✓ lint' > "$gship_gh/checks"
+}
+_gship_merged_log() {  # what the log holds after a run to the merge that waited for no checks to appear
+  print -r -- "gh pr checks --watch --fail-fast
+gh pr merge -d -s --match-head-commit $(git --git-dir="$gship_up" rev-parse main^2)"
+}
+_gship_answer_fixture update-yes
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'y\n' 'Proceed?' $'y\n')"
+expect "gship starts one session at a yes, and waits for no new checks without a push" \
+  "claude $gship_update in a terminal"$'\n'"$(_gship_merged_log)" "$(_gship_log)"
+_gship_answer_fixture update-flag
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
+expect "gship --yes starts one session" \
+  "claude $gship_update in a terminal"$'\n'"$(_gship_merged_log)" "$(_gship_log)"
+expect "gship --yes asks nothing about the title and body" 0 "$(print -r -- "$gship_out" | grep -c -e '\[Y/n\]' -e 'Proceed')"
+_gship_answer_fixture update-no
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'n\n' 'Proceed?' $'y\n')"
+expect "gship goes on without a session at a no" "$(_gship_merged_log)" "$(_gship_log)"
+expect "gship says that it keeps the title and body after a no, and warns of nothing" \
+  $'📝 Pull request: #7 https://github.com/o/r/pull/7, title and body kept as they are\n0' \
+  "$(_gship_lines "$gship_out" | grep '^📝'; print -r -- "$gship_out" | grep -c '^⚠️')"
+_gship_answer_fixture update-declined
+gship_before="$(_gship_state)"
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'\n' 'Proceed?' $'\n')"
+expect "gship starts no session when the plan is declined, whose default stays no" \
+  $'⏭️ Aborted.\nstatus 1\n'"$gship_before" "$(print -r -- "$gship_out" | tail -n 2; _gship_log; _gship_state)"
+
+# A merge that waits for a review does not keep the session from running. With
+# nothing else to run, a no leaves the stop and no plan to confirm.
+_gship_answer_fixture update-review merge=BLOCKED review=REVIEW_REQUIRED checks=0
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'n\n')"
+expect "gship stops after a no when nothing else is left to run" \
+  $'🔴 gship: #7 waits for a review: run gship again once it is approved\nstatus 1' \
+  "$(print -r -- "$gship_out" | sed '1,/\[Y\/n\]/d')"
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'\n' 'Proceed?' $'y\n')"
+expect "gship asks again in the next run, and starts the session of a pull request that waits for a review" \
+  "🔴 gship: #7 waits for a review: run gship again once it is approved
+status 1
+claude $gship_update in a terminal" "$(print -r -- "$gship_out" | tail -n 2; _gship_log)"
+
+# With GitHub's history unread, the question is the same
+_gship_answer_fixture update-unread
+print activity > "$gship_gh/unread"
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' "$gship_asks" $'\n' 'Proceed?' $'y\n')"
+expect "gship asks and starts the session when it could not check for changes" \
+  "📝 Pull request: #7 https://github.com/o/r/pull/7, $gship_unknown: claude updates them with /jtr:pr
+claude $gship_update in a terminal" \
+  "$(_gship_lines "$gship_out" | grep -m 1 '^📝'; _gship_log | head -n 1)"
+
+_gship_answer_fixture update-copilot
+gship_agents=copilot
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' 'Update the title and body of #7 with copilot? [Y/n]:' $'\n' 'Proceed?' $'y\n')"
+expect "gship asks copilot for the pr skill in words to update the pull request" \
+  $'copilot [-i] [Pull request #7 of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.] in a terminal\n'"$(_gship_merged_log)" \
+  "$(_gship_log)"
+
+# With nobody to ask, or nobody to have the session
+local gship_warning='⚠️ The title and body of #7 may be out of date: update them with the pr skill'
+_gship_answer_fixture update-no-agent
+gship_agents=none
+gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s' 'Proceed?' $'y\n')"
+gship_agents=both
+expect "gship warns and goes on with neither claude nor copilot" \
+  "$gship_warning"$'\nstatus 0\n'"$(_gship_merged_log)" \
+  "$(print -r -- "$gship_out" | grep '^⚠️'; print -r -- "$gship_out" | tail -n 1; _gship_log)"
+_gship_answer_fixture update-no-terminal
+gship_out="$(_gship_run 'print y | gship -s')"
+expect "gship warns and goes on without a terminal" \
+  "$gship_warning"$'\nstatus 0\n'"$(_gship_merged_log)" \
+  "$(print -r -- "$gship_out" | grep '^⚠️'; print -r -- "$gship_out" | tail -n 1; _gship_log)"
+_gship_answer_fixture update-no-terminal-review merge=BLOCKED review=REVIEW_REQUIRED checks=0
+expect "gship warns without a terminal too when nothing is left to run" \
+  "$gship_warning"$'\n🔴 gship: #7 waits for a review: run gship again once it is approved\nstatus 1' \
+  "$(_gship_run 'gship -s' | tail -n 3)"
+
+# What stops the run after a session that opened a pull request stops it here too
+_gship_after_update() {  # _gship_after_update <label> <what the run stops for> <what the session does>...
+  _gship_answer_fixture "update-stop-$(( ++gship_stops ))"
+  _gship_session "${@:3}"
+  gship_out="$(NO_COLOR=1 _gship_terminal 'gship -s --yes')"
+  expect "gship stops before the checks when an update session $1" \
+    "🔴 gship: $2"$'\nstatus 1\n'"claude $gship_update in a terminal" \
+    "$(_gship_lines "$gship_out" | tail -n 2; _gship_log)"
+}
+_gship_after_update "makes a commit" \
+  'HEAD has moved during the claude session, so the pull request may lack a commit: run gship again' \
+  'git commit -q --allow-empty -m "fix: more"'
+_gship_after_update "changes a tracked file" \
+  'tracked files have uncommitted changes after the claude session: commit or stash them, then run gship again' \
+  'echo more >> f'
+_gship_after_update "closes the pull request" \
+  'claude left no open pull request for feat: create one with the pr skill, then run gship again' \
+  'sed -i s/OPEN/CLOSED/ "$GSHIP_GH/pr"'
 
 # --- The wait before the tag ------------------------------------------------
 _gship_untagged_pull_request() {  # _gship_untagged_pull_request <name>: one whose merge brings in v1.1.0

@@ -360,6 +360,12 @@ _leak_diff() {  # $1 = snippet
 _fixture_git() {  # git as in a fixture's setup: no ambient config, output to its log
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git "$@" >>"$setup_log" 2>&1
 }
+_upstreams() {  # _upstreams <repo> <branch>...: the upstream of each branch, or "none", space separated
+  local b
+  for b in "${@:2}"; do
+    print -r -- "${$(git -C "$1" for-each-ref --format='%(upstream)' "refs/heads/$b"):-none}"
+  done | paste -sd ' '
+}
 _fixture_identity() {  # _fixture_identity <repo>: commit there as t, unsigned
   _fixture_git -C "$1" config user.email t@t
   _fixture_git -C "$1" config user.name t

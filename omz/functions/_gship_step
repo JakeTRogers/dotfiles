@@ -159,6 +159,7 @@ case $step-$mode in
     # every push to a branch of another name.
     push_flags=(--force-with-lease --force-if-includes)
     [[ $current == "$target[2]" ]] || push_flags[2]=--no-force-if-includes
+    [[ $target[5] == set ]] && push_flags+=(--set-upstream)
     if ! git push "${push_flags[@]}" "$target[1]" "refs/heads/${current}:refs/heads/$target[2]"; then
       pprint "🔴 $caller: the push to $to failed, so nothing was merged" "$fgRed" >&2
       return 1

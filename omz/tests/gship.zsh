@@ -1811,6 +1811,40 @@ _gship_stops "a rule blocks" \
 _gship_stops "GitHub says nothing of" 'has no answer from GitHub yet on whether it can merge: run gship again' merge=UNKNOWN
 expect "gship merged none of them" 0 "$(grep -c '^gh pr merge' "$gship_gh/log")"
 
+# --- The upstream -----------------------------------------------------------
+# The merge deletes the branch, so each of these runs stops at a check that fails
+_gship_fixture upstream
+_gship_pull_request checks=1
+: > "$gship_gh/checks"
+print 1 > "$gship_gh/checks_rc"
+# _gship_tracks <label> <push line> <upstream>: gship -s --yes prints that line
+# for its push step, and feat has that upstream afterwards
+_gship_tracks() {
+  gship_out="$(_gship_run 'gship -s --yes')"
+  expect "gship $1" "$2"$'\n'"$3" "$(_gship_lines "$gship_out" | grep ' Push: '; _upstreams "$gship_w" feat)"
+}
+gship_out="$(_gship_run 'gship -s --dry-run')"
+expect "gship --dry-run leaves a branch without an upstream" none "$(_upstreams "$gship_w" feat)"
+_gship_tracks "has a branch without an upstream track the branch it was pushed to" \
+  '🚀 Push: to origin/feat, a new branch' refs/remotes/origin/feat
+_gship_git branch -q --unset-upstream feat
+_gship_tracks "sets no upstream when it skips the push" '⏭️ Push: origin/feat has HEAD' none
+_gship_git branch -q --set-upstream-to=origin/main feat
+_gship_add "feat: three"
+_gship_tracks "has a branch whose upstream is a trunk branch track the branch it was pushed to" \
+  '🚀 Push: to origin/feat, 1 ahead' refs/remotes/origin/feat
+_gship_git branch -q --set-upstream-to=main feat
+_gship_add "feat: four"
+_gship_tracks "leaves a local upstream as it was" '🚀 Push: to origin/feat, 1 ahead' refs/heads/main
+# The stand-in for gh knows only of feat, so this run stops before the checks
+_gship_git push -q origin feat:feat-pr
+_gship_git branch -q --set-upstream-to=origin/feat-pr feat
+_gship_add "feat: five"
+_gship_tracks "leaves an upstream on origin that is not a trunk branch as it was" \
+  '🚀 Push: to origin/feat-pr, 1 ahead' refs/remotes/origin/feat-pr
+expect "gship reports no new upstream for a branch that has one to push to" 0 \
+  "$(print -r -- "$gship_out" | grep -c 'set up to track')"
+
 # --- Failures ---------------------------------------------------------------
 # Origin has a commit on feat that this clone never fetched, so git refuses to
 # replace the branch there
@@ -1825,6 +1859,7 @@ _gship_git push -q origin feat
   print theirs > theirs; git add -A; git commit -qm "feat: theirs"
   git push -q origin feat
 ) >>"$setup_log" 2>&1 || _fixture_failed "gship refused"
+_gship_git branch -q --set-upstream-to=origin/main feat
 _gship_pull_request
 gship_out="$(_gship_run 'gship -s --yes')"
 expect "gship stops at a push that origin refuses" \
@@ -1835,6 +1870,7 @@ expect "gship stops at a push that origin refuses" \
 status 1' "$(_gship_lines "$gship_out")"
 expect "gship leaves the commit on origin that it never fetched, and merges nothing" \
   "feat: theirs 0" "$(git --git-dir="$gship_up" log -1 --format=%s feat) $(grep -c '^gh pr merge' "$gship_gh/log")"
+expect "gship leaves the upstream as it was when the push is refused" refs/remotes/origin/main "$(_upstreams "$gship_w" feat)"
 
 # gh fails for another reason than a branch without a pull request
 _gship_fixture gh-error

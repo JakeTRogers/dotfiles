@@ -1,0 +1,20 @@
+#######################################
+# _gship_ask - ask a question that Enter answers with yes, for gship
+#
+# Usage:
+#   _gship_ask "Go on to the merge?" || return 1
+#
+# Arguments:
+#   $1  The question, without the answers to choose from
+# Outputs:
+#   The question, with [Y/n] behind it
+# Returns:
+#   0 for Enter, y or yes; 1 for any other answer, and at the end of the input
+#######################################
+
+emulate -L zsh
+local answer
+pprint -n "$1 [Y/n]:" "$fgYellow"
+print -n ' '
+read -r answer || { answer=no; echo }
+[[ $answer == (|[Yy]|[Yy][Ee][Ss]) ]]

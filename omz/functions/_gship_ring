@@ -1,0 +1,20 @@
+#######################################
+# _gship_ring - call somebody back to the terminal before gship asks for an answer
+#
+# For a question that comes after a step that can take long: an Enter typed
+# during that step is no answer to it.
+#
+# Usage:
+#   _gship_ring    # then the question
+#
+# Outputs:
+#   Drops the keys typed so far, and rings the bell on the terminal, also where
+#   the output goes to a pipe
+# Returns:
+#   0 normally, 1 without a terminal to ring
+#######################################
+
+emulate -L zsh
+local key
+while read -t 0 -s -k 1 key; do :; done
+print -n '\a' > /dev/tty

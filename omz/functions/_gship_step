@@ -18,11 +18,12 @@
 #   $2  plan to read it for the plan, changing and waiting for nothing; run to
 #       read it right before it runs, when the checks and the merge wait for
 #       GitHub to catch up; act to run it; or ask, for the pull request only, to
-#       ask whether a session is to update its title and body
+#       ask whether a session is to update its title and body, a yes with --yes
 # Inputs:
 #   The caller's current (the branch), method (-m, -s or -r), target (the words
 #   of _push_target), commitizen (1 in a commitizen repo), emojis and labels
-#   (those of each step, for its lines), default (the default branch) and
+#   (those of each step, for its lines), default (the default branch), assume_yes
+#   (1 with --yes), dim and reset (what dims a line, or empty without color) and
 #   outcome: the verdict of each step as it was last read, or done once it ran,
 #   but for an update of the pull request, which stays update. A step whose
 #   outcome is run is yet to run, which only the plan has of a step before this
@@ -38,20 +39,21 @@
 #   brings none, and untagged, the versions that the tag step tags, as "v1.0.0,
 #   v1.1.0". The caller declares them all.
 # Returns:
-#   0 with a verdict, or when the step ran; 1 when its state cannot be read or
-#   the step fails, with a failure line that names the caller
+#   0 with a verdict, or when the step ran; 1 when its state cannot be read,
+#   the step fails or a session is due that lacks a program, with a failure line
+#   that names the caller, or after a no to going on once a session has ended
 #######################################
 
 emulate -L zsh
 local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
 local step=$1 mode=$2
-local out line program scope counts head answer why failed boundary boundary_name signature sha version
+local out line program scope counts head why failed boundary boundary_name signature sha version
 # Where the branch is pushed, and its commit there as this checkout knows it,
 # if it has one
 local to="$target[1]/$target[2]" tip=$(git rev-parse --verify --quiet "$target[3]")
-local -a parts tags push_flags session
-local skill create_it="create one with the pr skill, then run gship again"
-integer unsigned=0 fixups=0 rewritten=0 mergeable=0 increment ahead behind rc i
+local -a parts tags push_flags session statuses
+local skill prompt told stop_at create_it="create one with the pr skill, then run gship again"
+integer unsigned=0 fixups=0 rewritten=0 mergeable=0 opened=0 pushed=0 shown=0 increment ahead behind rc i
 [[ $mode == act ]] || verdict=run detail=''
 
 case $step-$mode in
@@ -159,15 +161,17 @@ case $step-$mode in
     # every push to a branch of another name.
     push_flags=(--force-with-lease --force-if-includes)
     [[ $current == "$target[2]" ]] || push_flags[2]=--no-force-if-includes
+    [[ $target[5] == set ]] && push_flags+=(--set-upstream)
     if ! git push "${push_flags[@]}" "$target[1]" "refs/heads/${current}:refs/heads/$target[2]"; then
       pprint "🔴 $caller: the push to $to failed, so nothing was merged" "$fgRed" >&2
       return 1
     fi
     ;;
 
-  # For a branch that never had a pull request, an agent opens it, in a session
-  # that needs the terminal. For an open one that the branch has outgrown, the
-  # same session updates it, unless the answer was no. Nothing runs for any other.
+  # For a branch that never had a pull request, an agent opens it, in a one-shot
+  # session. For an open one that the branch has outgrown, such a session updates
+  # it, unless the answer was no. Nothing runs for any other. A session starts
+  # only in a terminal, where somebody can answer the question after it.
   pr-*)
     program=$(_ai_program 2>/dev/null)
     case $program in
@@ -198,6 +202,10 @@ case $step-$mode in
         ;;
       '')
         if [[ -t 0 && -t 1 && -n $program ]]; then
+          # What claude prints is read through jq, which can be an Exclusion of
+          # the machine. The plan and the question before an update find that
+          # out while nothing is pushed.
+          [[ $program != claude ]] || _require jq || return 1
           detail="none yet: $program opens it with $skill"
         else
           verdict=stop detail="no pull request for $current: $create_it"
@@ -208,32 +216,67 @@ case $step-$mode in
     ;;
 
   pr-ask)
-    pprint -n "Update the title and body of #$pr[number] with $program? [Y/n]:" "$fgYellow"
-    print -n ' '
-    read -r answer || { answer=no; echo }
     update=no
-    [[ $answer == (|[Yy]|[Yy][Ee][Ss]) ]] && update=yes
+    if (( assume_yes )) || _gship_ask "Update the title and body of #$pr[number] with $program?"; then
+      update=yes
+      [[ $program != claude ]] || _require jq || return 1
+    fi
     ;;
 
   pr-act)
-    # Without a model and an effort, the session would start with those of the
-    # user's settings. haiku is claude's name for the latest Haiku. copilot has
-    # none, so its version is that of _ai_ask and ccm.
-    case $program in
-      claude)  session=(claude --model haiku --effort xhigh) ;;
-      copilot) session=(copilot --model claude-haiku-5.5 --reasoning-effort xhigh -i) ;;
+    case $verdict in
+      run)    prompt="Open a pull request for the current branch" stop_at=open ;;
+      update) prompt="Pull request #$pr[number] of the current branch is already open. Bring its title and body up to date" stop_at="up to date" ;;
     esac
-    case $program-$verdict in
-      claude-run)     session+=(/jtr:pr) ;;
-      claude-update)  session+=("/jtr:pr Pull request #$pr[number] of this branch is already open. Bring its title and body up to date.") ;;
-      copilot-run)    session+=("Open a pull request for the current branch with the pr skill. The branch is already pushed.") ;;
-      copilot-update) session+=("Pull request #$pr[number] of the current branch is already open. Bring its title and body up to date with the pr skill. The branch is already pushed.") ;;
+    # A repository can ask its agents to wait for the merge, which waits for
+    # this session to end
+    told="The branch is already pushed. gship, the script that started you, waits for the checks and merges the pull request. Stop once the pull request is $stop_at, and leave out whatever this repository asks for after that, such as waiting for the merge."
+    # One-shot, so that the session ends by itself. There is nobody to ask for an
+    # approval, so the program's own judge decides on each command, and what it
+    # does not approve is refused. The deny rules name what is gship's to do, and
+    # the wait for the merge. Without a model and an effort, the session would
+    # start with those of the user's settings. haiku is claude's name for the
+    # latest Haiku. copilot has none, so its version is that of _ai_ask and ccm.
+    case $program in
+      claude)
+        # --disallowedTools takes every word after it
+        session=(claude -p "$skill $prompt. $told" --model haiku --effort xhigh
+          --permission-mode auto --permission-prompts none --output-format stream-json --verbose
+          --disallowedTools "Bash(gh event *)" "Bash(gh pr merge *)" "Bash(git push *)" "Bash(git commit *)" Monitor)
+        ;;
+      copilot)
+        # Its rules know a gh command by its first subcommand only, so one for
+        # gh pr merge matches nothing, and one for gh pr denies gh pr create.
+        # The merge is left to the prompt and the judge.
+        session=(copilot -p "$prompt with $skill. $told" --model claude-haiku-5.5 --reasoning-effort xhigh --assisted-approval --no-ask-user
+          "--deny-tool=shell(gh event)" "--deny-tool=shell(git push)" "--deny-tool=shell(git commit)")
+        ;;
     esac
     head=$(git rev-parse HEAD)
-    command "${session[@]}"
+    if [[ $program == claude ]]; then
+      # A line for each tool it uses, then its closing answer or what it failed
+      # with. jq fails for an answer that claude marks as an error, whose own
+      # status need not say so.
+      command "${session[@]}" < /dev/null | jq -Rr --arg dim "$dim" --arg reset "$reset" '
+        fromjson? | objects
+        | if .type == "result" then
+            "\n\(.result // (.errors // [] | join("\n")))\n", (select(.is_error == true) | "" | halt_error(1))
+          else (.message.content[])? | select(.type == "tool_use")
+            | (.input.description | strings) // .name | gsub("[[:cntrl:]]+"; " ") | "\($dim)  · \(.)\($reset)"
+          end'
+      statuses=("${pipestatus[@]}")
+    else
+      command "${session[@]}" < /dev/null
+      statuses=($?)
+    fi
+    # Ctrl-C ends the session, or jq, but an interactive shell goes on here, and
+    # with --yes nothing would ask before the merge
+    if (( ${statuses[(Ie)130]} )); then
+      pprint "🔴 $caller: the $program session was interrupted, so nothing was merged: run gship again to go on" "$fgRed" >&2
+      return 1
+    fi
     # The merge deletes the branch here too, and with it a commit that was never
-    # pushed, so the next run signs and pushes what the session made. Its status
-    # says nothing of the pull request.
+    # pushed, so the next run signs and pushes what the session made.
     if [[ $(git symbolic-ref --quiet HEAD) != "refs/heads/$current" || $(git rev-parse HEAD) != "$head" ]]; then
       pprint "🔴 $caller: HEAD has moved during the $program session, so the pull request may lack a commit: run gship again" "$fgRed" >&2
       return 1
@@ -247,50 +290,75 @@ case $step-$mode in
       pprint "🔴 $caller: $program left no open pull request for $current: $create_it" "$fgRed" >&2
       return 1
     fi
+    (( assume_yes )) || _gship_ring
     pprint "$emojis[$step] $labels[$step]: #$pr[number] $pr[url]" "$fgBlue"
+    # A session that failed, as at a usage limit, can leave an open pull request
+    # that is half done, or one that it was to update as it was
+    if [[ -n ${statuses:#0} ]]; then
+      if (( assume_yes )); then
+        pprint "🔴 $caller: the $program session failed, so nothing was merged: check #$pr[number], then run gship again" "$fgRed" >&2
+        return 1
+      fi
+      pprint "⚠️ The $program session failed: check #$pr[number] before you go on." "$fgYellow"
+    fi
+    if (( ! assume_yes )) && ! _gship_ask "Go on to the checks and the merge?"; then
+      pprint "⏭️ Stopped before the checks: #$pr[number] stays open. Run gship again to go on." "$fgYellow"
+      return 1
+    fi
     ;;
 
   checks-(plan|run))
-    # A pull request that this run opened has no checks at first either
-    case $outcome[pr]-$outcome[push] in
-      run-*)
-        detail="the checks of the new pull request, if any appear within a minute"
-        return 0
-        ;;
-      *-run)
-        detail="the checks of the pushed commit, if any appear within a minute"
-        return 0
-        ;;
-      done-*|*-done)
-        # GitHub reports no checks for a short time after a push, and the old
-        # head's until it has the new one. No sign of them after a minute means
-        # the pull request has none. A branch that was pushed before this run
-        # opened its pull request can have the checks of that push, finished
-        # even, before those that the pull request starts: wait for one of them,
-        # and after the minute go on with the checks there are.
-        head=${tip:-$(git rev-parse HEAD)}
-        for (( i = 0; i <= 12; i++ )); do
-          (( i )) && sleep 5
-          _gship_pr || return 1
-          if [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )); then
-            [[ $outcome[pr] == done ]] || break
-            [[ $(gh pr checks --json event \
-              --jq 'any(.event | IN("pull_request", "pull_request_target"))' 2>/dev/null) == true ]] && break
-          fi
-          (( i )) || pprint "$emojis[$step] $labels[$step]: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
-        done
-        if [[ $pr[head] != "$head" ]]; then
-          verdict=stop detail="GitHub does not show ${head[1,7]}, the commit on $to, as the head of #$pr[number] yet: run gship again"
-          return 0
-        fi
-        if (( ! ${pr[checks]:-0} )); then
-          verdict=skip detail="no checks appeared within a minute"
-          return 0
-        fi
-        ;;
+    # GitHub reports no checks for a short time after a pull request is opened
+    # or its branch pushed, and the old head's until it has the new one
+    [[ $outcome[pr] == (run|done) ]] && opened=1
+    [[ $outcome[push] == (run|done) ]] && pushed=1
+    if [[ $outcome[pr] != run && $outcome[push] != run ]]; then
       # The plan has the pull request as the step above read it
-      *) [[ $mode == plan ]] || _gship_pr || return 1 ;;
-    esac
+      [[ $mode == plan ]] || _gship_pr || return 1
+      head=${tip:-$(git rev-parse HEAD)}
+      [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )) && shown=1
+      # A run just before this one can have done either and then stopped, as at a
+      # no after the session, so GitHub's times count too: a minute, in which
+      # the checks have to appear, and a half more for clocks that differ. So
+      # does a push whose time GitHub does not give, since a wait for nothing is
+      # better than a merge without the checks.
+      (( ${pr[age]:-0} < 90 )) && opened=1
+      if (( ! opened && ! pushed && ! shown )); then
+        [[ $(gh api "repos/$pr[repo]/activity" --hostname "${${pr[url]#*://}%%/*}" --method GET \
+          -f ref="refs/heads/$pr[branch]" -F per_page=100 \
+          --jq "map(select(.after == \"$head\"))[0].timestamp | now - fromdateiso8601 >= 90" 2>/dev/null) == true ]] || pushed=1
+      fi
+    fi
+    if [[ $mode == plan ]] && (( ! shown && (opened || pushed) )); then
+      detail="the checks of the pushed commit, if any appear within a minute"
+      (( opened )) && detail="the checks of the new pull request, if any appear within a minute"
+      return 0
+    elif [[ $mode == run ]] && (( opened || pushed )); then
+      # No sign of them after a minute means the pull request has none. A branch
+      # that was pushed before its pull request was opened can have the checks of
+      # that push, finished even, before those that the pull request starts: wait
+      # for one of them, and after the minute go on with the checks there are.
+      for (( i = 0; i <= 12; i++ )); do
+        if (( i )); then
+          sleep 5
+          _gship_pr || return 1
+        fi
+        if [[ $pr[head] == "$head" ]] && (( ${pr[checks]:-0} )); then
+          (( opened )) || break
+          [[ $(gh pr checks --json event \
+            --jq 'any(.event | IN("pull_request", "pull_request_target"))' 2>/dev/null) == true ]] && break
+        fi
+        (( i )) || pprint "$emojis[$step] $labels[$step]: waiting up to a minute for the checks of ${head[1,7]} to appear" "$fgBlue"
+      done
+      if [[ $pr[head] != "$head" ]]; then
+        verdict=stop detail="GitHub does not show ${head[1,7]}, the commit on $to, as the head of #$pr[number] yet: run gship again"
+        return 0
+      fi
+      if (( ! ${pr[checks]:-0} )); then
+        verdict=skip detail="no checks appeared within a minute"
+        return 0
+      fi
+    fi
     if (( ${pr[checks]:-0} )); then
       detail="gh pr checks --watch: $pr[checks] check$( (( pr[checks] == 1 )) || print -n s)"
     else
@@ -402,15 +470,12 @@ case $step-$mode in
     # a short time only, so somebody has to be there first. --yes answers for
     # the plan, not for that. Without a terminal there is nobody to wait for.
     if [[ -t 0 ]]; then
-      # An Enter typed during the steps before is no answer to this
-      while read -t 0 -s -k 1 answer; do :; done
-      # On the terminal, also where the output goes to a pipe
-      print -n '\a' > /dev/tty
+      _gship_ring
       pprint "$emojis[$step] Merged, and waiting for a tag: $untagged. Ctrl-C leaves it untagged, and czt tags it later." "$fgBlue"
       pprint -n "Press Enter to sign the tag and push it:" "$fgYellow"
       print -n ' '
       # Without an Enter, as at the end of the input, nothing is tagged
-      read -r answer || { rc=1; echo }
+      read -r line || { rc=1; echo }
     fi
     # --yes: the plan was confirmed, and this is a step of it
     if (( rc )) || ! git_tag_semver --yes; then

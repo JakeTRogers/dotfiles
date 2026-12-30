@@ -1,3 +1,13 @@
+## v9.4.0 (2026-12-29)
+
+### Feature
+
+- **omz**: have gship run the pull request agent one-shot
+
+### Fix
+
+- **omz**: have gship and gpushstack set the upstream they push to
+
 ## v9.3.0 (2026-12-28)
 
 ### Feature

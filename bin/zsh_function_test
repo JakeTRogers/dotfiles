@@ -157,7 +157,7 @@ for fn in "${targets[@]}"; do
   grep -q 'local.*\bMATCH\b' -- "$fn" || fail "${name} uses =~ without 'local MATCH MBEGIN MEND'"
 done
 
-# _push_target prints four words with a space between them, and git allows
+# _push_target prints five words with a space between them, and git allows
 # shell syntax (&, ;, |, quotes) in a branch name. Split with (z), as the shell
 # parses a line, feat/a&b comes back as feat/a, and gpushstack pushed it over
 # that branch. Every caller must split on the space, with (s: :).

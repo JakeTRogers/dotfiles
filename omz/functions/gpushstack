@@ -24,6 +24,8 @@ The stack is the local branches whose tips lie between the Branch base and HEAD,
 
 ⚠ Each branch is pushed with --force-with-lease --force-if-includes, to its upstream, or to the same-named branch on origin when it has none (a local branch or a trunk branch as upstream does not count, so a branch created from origin/main is never pushed to main). Git refuses a push when origin holds a commit you have not fetched, or one you fetched but never integrated, so a colleague's work is not overwritten silently. --force-if-includes cannot check a branch pushed to a differently named branch; only --force-with-lease protects that push.
 
+The push sets the upstream: a branch with none, or with a trunk branch as upstream, tracks the branch it was pushed to afterwards. Any other upstream stays, also a local branch, such as the branch below in the stack or a worktree's Start branch. A branch that is up to date is not pushed, so its upstream stays too.
+
 The branches are listed, bottom first, with what each push would do, and you are asked before anything is pushed. The counts come from your last fetch; gpushstack does not fetch. A push that git refuses stops the run, so the branches above it are not pushed. Pull requests are not retargeted: GitHub retargets a dependent pull request when the branch under it is merged and deleted.
 
 Refuses on the default branch or another trunk branch, with a detached HEAD, and in the middle of a rebase.
@@ -43,7 +45,7 @@ EOF
 fi
 
 local arg response branch current def_branch base remote remote_branch tracking_tip counts action
-local -a candidates tagged stack target stack_remote stack_remote_branch stack_action pending push_flags
+local -a candidates tagged stack target stack_remote stack_remote_branch stack_action to_track pending push_flags
 integer ahead behind commits i width_branch=0 width_remote=0
 local dry_run=0
 local assume_yes=0
@@ -130,6 +132,7 @@ for branch in "${stack[@]}"; do
   remote=$target[1]
   remote_branch=$target[2]
   tracking_tip=$(git rev-parse --verify --quiet "$target[3]")
+  [[ $target[5] == set ]] && to_track+=("$branch")
 
   if [[ -z $tracking_tip ]]; then
     action="new branch"
@@ -198,6 +201,7 @@ for (( i = 1; i <= ${#stack}; i++ )); do
   # push.useForceIfIncludes would turn it on for those pushes too
   push_flags=(--force-with-lease --force-if-includes)
   [[ $branch == "${stack_remote_branch[i]}" ]] || push_flags[2]=--no-force-if-includes
+  (( ${to_track[(Ie)$branch]} )) && push_flags+=(--set-upstream)
   if git push "${push_flags[@]}" "${stack_remote[i]}" "refs/heads/${branch}:refs/heads/${stack_remote_branch[i]}"; then
     pprint "  ✅ ${branch}" "$fgGreen"
   else

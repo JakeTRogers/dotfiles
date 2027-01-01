@@ -358,7 +358,7 @@ touch "${work}/offline"
 new_unrecorded 2.1.0 "${home}/.local/bin/getRelease"
 configure_again
 rm -f -- "${work}/offline"
-if grep '^⚠️ ' "${work}/out" | grep -qF 'could not record itself in its history'; then
+if grep '^⚠️ ' "${work}/out" | grep -F 'could not record itself in its history' > /dev/null; then
   check_installed 'getRelease warns and goes on with an unrecorded getRelease when the Install step fails' 'getRelease 2.1.0 (linux/amd64)'
 else
   fail "getRelease did not warn that it could not record itself: exit status ${status}: $(cat "${work}/out")"

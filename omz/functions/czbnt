@@ -6,7 +6,7 @@
 # Outputs:
 #   Runs `cz bump`, then deletes the semver tag it left on HEAD
 # Returns:
-#   1 if cz is not installed, otherwise the status of `cz bump` or the tag removal
+#   1 if cz is not installed or freshness cannot be established, otherwise the status of `cz bump` or the tag removal
 #######################################
 
 emulate -L zsh
@@ -20,12 +20,19 @@ Run cz bump, then delete the semver tag it left on HEAD, so the bump commit can 
 
 Every argument is passed to cz bump: cz bump --help lists them, such as --increment PATCH.
 
+With any remotes, czbnt first fetches origin's live default branch, not your upstream. If strictly behind, it asks before fast-forwarding just the current branch. It must be attached and clean, with no untracked files or Git operation in progress. ⚠ --yes accepts this even without a terminal, on any eligible branch including maintenance branches.
+
+To catch up manually, run git merge --ff-only origin/main when clean, or git rebase origin/main if diverged, substituting the reported branch, then rerun. For an intentionally independent release use plain cz bump.
+
 Options:
+  --dry-run   Fetch and check, but never fast-forward or delete tags
+  --yes       Accept a safe fast-forward and answer yes to cz
   -h, --help  Show this help
 EOF
   return 0
 fi
 
-_require cz || return 1
-
-cz bump "$@" && git_delete_head_semver_tags
+local mode=ask
+(( ${argv[(Ie)--yes]} )) && mode=yes
+(( ${argv[(Ie)--dry-run]} )) && mode=dry-run
+_bump_without_tag "$mode" "$@"

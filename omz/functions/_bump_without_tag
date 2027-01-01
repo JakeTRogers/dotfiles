@@ -1,0 +1,14 @@
+#######################################
+# _bump_without_tag - run czbnt with a freshness policy independent of Commitizen's --yes
+# Arguments:
+#   $1  ask, yes, dry-run or recheck
+#   Remaining arguments go to cz bump.
+#######################################
+
+emulate -L zsh
+local mode=$1
+shift
+_require cz || return 1
+_bump_fresh "$mode" || return 1
+cz bump "$@" || return $?
+[[ $mode == dry-run ]] || git_delete_head_semver_tags

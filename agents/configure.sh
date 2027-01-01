@@ -37,7 +37,7 @@ for target in "${targets[@]}"; do
       continue
     fi
     rm -- "${target}"
-  elif [ -e "${target}" ] && ! head -n 1 "${target}" | grep -qF -- "${marker}"; then
+  elif [ -e "${target}" ] && ! head -n 1 "${target}" | grep -F -- "${marker}" > /dev/null; then
     echo "⚠️ ${target} exists and was not written by this repo; leaving it alone"
     continue
   fi

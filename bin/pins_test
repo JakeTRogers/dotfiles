@@ -305,7 +305,7 @@ write_pins() {
     "plain ${plain} ${plain_pin}" \
     "rewritten https://github.com/fixture/rewritten.git ${rewritten_pin}" > "${root}/beta/pins"
   rm -rf "${work}/root.before"
-  cp -r "${root}" "${work}/root.before"
+  cp -R "${root}" "${work}/root.before"
 }
 
 # run_pins ARGS: run the pin tool on the fixture pin files; its output goes

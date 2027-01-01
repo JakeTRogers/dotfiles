@@ -27,7 +27,7 @@ check_gnupg() {
     fail "${name}: ~/.gnupg/gpg-agent.conf is not a link to this repo's: $(ls -la "${gnupg_dir}")"
   elif [ -z "${warning}" ] && grep -q '⚠️' "${work}/out"; then
     fail "${name}: warned: $(cat "${work}/out")"
-  elif [ -n "${warning}" ] && ! grep '^⚠️ ' "${work}/out" | grep -qF -- "${warning}"; then
+  elif [ -n "${warning}" ] && ! grep '^⚠️ ' "${work}/out" | grep -F -- "${warning}" > /dev/null; then
     fail "${name}: no ⚠️ line holds '${warning}': $(cat "${work}/out")"
   else
     pass "${name}"

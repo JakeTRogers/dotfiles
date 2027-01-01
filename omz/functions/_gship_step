@@ -22,7 +22,8 @@
 # Inputs:
 #   The caller's current (the branch), method (-m, -s or -r), target (the words
 #   of _push_target), commitizen (1 in a commitizen repo), emojis and labels
-#   (those of each step, for its lines), default (the default branch), assume_yes
+#   (those of each step, for its lines), bump_ref and bump_tip (the live
+#   default branch and its fetched commit, for Commitizen), assume_yes
 #   (1 with --yes), dim and reset (what dims a line, or empty without color) and
 #   outcome: the verdict of each step as it was last read, or done once it ran,
 #   but for an update of the pull request, which stays update. A step whose
@@ -61,12 +62,13 @@ case $step-$mode in
     # gresign --dry-run decides whether the run may start, also with nothing
     # left to sign: what does not fold stops it, and so does a merge commit.
     # The real run reports for itself, but not before a bump commit is dropped.
-    if { [[ $mode == plan ]] || (( ${#rebump} )); } && ! out=$(gresign --dry-run 2>&1); then
+    if { [[ $mode == plan ]] || (( ${#rebump} )); } && ! out=$(gresign --dry-run ${bump_ref:+"$bump_ref"} 2>&1); then
       print -r -- "$out" >&2
       pprint "🔴 $caller: gresign --dry-run failed, so the branch cannot be signed as it is; nothing changed" "$fgRed" >&2
       return 1
     fi
-    _rewrite_boundary || return 1
+    _rewrite_boundary "$bump_tip" || return 1
+    (( commitizen )) && boundary_name=$bump_ref
     scope="after $boundary_name"
     [[ -n $boundary_name ]] || scope="in the whole history"
     (( ! commitizen )) || _gship_rebump read "$boundary" "$scope" || return 1
@@ -91,12 +93,13 @@ case $step-$mode in
     fi
     ;;
   sign-act)
+    (( ! commitizen )) || _bump_fresh recheck || return 1
     # Before gresign, which then signs what the drop leaves unsigned
     if (( ${#rebump} )); then
       _gship_rebump drop ${=rebump[commits]} || return 1
       rebump=()
     fi
-    if ! gresign; then
+    if ! gresign ${bump_tip:+"$bump_tip"}; then
       pprint "🔴 $caller: gresign failed, so nothing was pushed or merged" "$fgRed" >&2
       return 1
     fi
@@ -120,7 +123,7 @@ case $step-$mode in
       _is_bump "${line#* }" || continue
       verdict=skip detail="the branch already has a bump commit (${line%% *})"
       break
-    done < <(git log --no-show-signature --format='%h %s' "$(git_find_branch_base)..HEAD")
+    done < <(git log --no-show-signature --format='%h %s' "$bump_tip..HEAD")
     if [[ $verdict == run ]]; then
       _gship_version || return 1
       if (( ! increment )); then
@@ -135,7 +138,7 @@ case $step-$mode in
     ;;
   bump-act)
     # The plan was confirmed, so cz asks nothing either
-    if ! czbnt --yes; then
+    if ! _bump_without_tag recheck --yes; then
       pprint "🔴 $caller: czbnt failed, so nothing was pushed or merged" "$fgRed" >&2
       return 1
     fi

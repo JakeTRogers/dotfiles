@@ -23,6 +23,7 @@
 #
 # Arguments:
 #   $1  Local branch name
+#   $2  Live default branch of origin, if already known
 # Outputs:
 #   Five words on one line, a space between them: the remote, the branch on
 #   it, the full name of its remote-tracking ref, which part of the rule
@@ -40,7 +41,9 @@ local branch=$1 remote merge remote_branch tracking_ref remote_default on_push=s
 remote=$(git config --get "branch.$branch.remote")
 merge=$(git config --get "branch.$branch.merge")
 remote_branch=${merge#refs/heads/}
-if [[ -n $remote && $remote != . ]]; then
+if [[ $remote == origin && -n $2 ]]; then
+  remote_default=$2
+elif [[ -n $remote && $remote != . ]]; then
   remote_default=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
   remote_default=${remote_default#"$remote"/}
 fi

@@ -1,0 +1,85 @@
+#######################################
+# _bump_fresh - require the history Commitizen inspects to include origin's live default branch
+# Arguments:
+#   ask, yes, dry-run or recheck; optionally the default ref and commit
+#   gship just fetched to detect Commitizen
+# Outputs:
+#   Sets the caller's bump_ref for gship's Rewrite boundary.
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local mode=$1 remotes remote=$2 tip=$3
+
+remotes=$(git remote) || return 1
+[[ -z $remotes && $caller == czbnt && $mode != recheck ]] && return 0
+[[ -n $tip ]] || _bump_origin || return 1
+if [[ $caller == gship ]]; then
+  if [[ $(git symbolic-ref --quiet --short HEAD) == "${remote#origin/}" ]]; then
+    pprint "🔴 $caller: ${remote#origin/} is the default branch; ship a feature branch" "$fgRed" >&2
+    return 1
+  fi
+  if [[ $mode == recheck && ( $remote != "$bump_ref" || $tip != "$bump_tip" ) ]]; then
+    pprint "🔴 $caller: $remote changed since planning; rerun gship before shipping" "$fgRed" >&2
+    return 1
+  fi
+  bump_ref=$remote bump_tip=$tip
+fi
+local current branch answer changes marker file base head counts
+if ! head=$(git rev-parse --verify HEAD) || ! base=$(git merge-base "$head" "$tip"); then
+  pprint "🔴 $caller: no reliable common ancestor with $remote; verify the remote and fetch complete history before rerunning" "$fgRed" >&2
+  return 1
+fi
+[[ $base == "$tip" ]] && return 0
+local recovery="Run git merge --ff-only ${(q)remote} when safe, then rerun $caller."
+if ! branch=$(git symbolic-ref --quiet HEAD); then
+  pprint "🔴 $caller: HEAD is detached and behind $remote; check out a branch and rerun" "$fgRed" >&2
+  return 1
+fi
+current=${branch#refs/heads/}
+if [[ $base != "$head" ]]; then
+  if [[ $(git rev-parse --is-shallow-repository) != false ]] ||
+     ! counts=$(git rev-list --left-right --count "$head...$tip"); then
+    pprint "🔴 $caller: cannot reliably compare with $remote; fetch complete history and rerun" "$fgRed" >&2
+    return 1
+  fi
+  pprint "🔴 $caller: $current is ${counts%%$'\t'*} ahead and ${counts#*$'\t'} behind $remote. Run git rebase ${(q)remote} manually, then rerun $caller." "$fgRed" >&2
+  return 1
+fi
+if [[ $mode == recheck ]]; then
+  pprint "🔴 $caller: $current is behind $remote; rerun gship to start with fresh history" "$fgRed" >&2
+  return 1
+fi
+if [[ $mode == dry-run ]]; then
+  pprint "🔴 $caller: $current is behind $remote; dry run cannot fast-forward. $recovery" "$fgRed" >&2
+  return 1
+fi
+if [[ $mode != yes ]]; then
+  if [[ ! -t 0 ]]; then
+    pprint "🔴 $caller: $current is behind $remote; no terminal for consent. $recovery" "$fgRed" >&2
+    return 1
+  fi
+  pprint -n "Fast-forward $current to $remote? [y/N]: " "$fgYellow"
+  if ! read -r answer || [[ $answer != ([Yy]|[Yy][Ee][Ss]) ]]; then
+    pprint "⏭️ Fast-forward declined. $recovery" "$fgYellow"
+    return 1
+  fi
+fi
+for marker in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_START; do
+  if ! file=$(git rev-parse --git-path "$marker") || [[ -e $file ]]; then
+    pprint "🔴 $caller: Git operation in progress ($marker); finish or abort it and rerun" "$fgRed" >&2
+    return 1
+  fi
+done
+if ! changes=$(git status --porcelain --untracked-files=all --ignore-submodules=none) || [[ -n $changes ]]; then
+  pprint "🔴 $caller: cannot fast-forward with uncommitted changes or untracked files; clean the working tree and index and rerun" "$fgRed" >&2
+  return 1
+fi
+if [[ $(git symbolic-ref --quiet HEAD) != "$branch" || $(git rev-parse --verify HEAD) != "$head" ]]; then
+  pprint "🔴 $caller: branch or HEAD changed before fast-forward; check out the intended branch and rerun $caller" "$fgRed" >&2
+  return 1
+fi
+if ! git merge --ff-only --no-autostash "$tip" || [[ $(git rev-parse HEAD) != "$tip" ]]; then
+  pprint "🔴 $caller: fast-forward failed. $recovery" "$fgRed" >&2
+  return 1
+fi

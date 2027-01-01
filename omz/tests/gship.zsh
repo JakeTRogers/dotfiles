@@ -66,6 +66,10 @@ cmd="$1 $2"; shift 2
 tip() { git --git-dir="$GSHIP_UP" rev-parse --verify -q refs/heads/feat; }
 case "$cmd" in
   'pr view')
+    if [ -f "$GSHIP_GH/advance" ]; then
+      git -C "$GSHIP_GH/other" push -q origin HEAD:stable || exit 1
+      rm "$GSHIP_GH/advance"
+    fi
     [ ! -f "$GSHIP_GH/error" ] || { cat "$GSHIP_GH/error" >&2; exit 1; }
     clock=$(cat "$GSHIP_GH/clock" 2>/dev/null || echo 0)
     for later in $(ls "$GSHIP_GH" | sed -n 's/^pr@\([0-9]*\)$/\1/p' | sort -n); do
@@ -261,7 +265,9 @@ _gship_run() {  # _gship_run <snippet>: its output, stderr included, then its st
 # _gship_terminal <snippet> [<text> <keys>]...: run it as _gship_run does, but on
 # a terminal, with colours. Each time the terminal shows a text, the state goes
 # to $gship_gh/state-before-keys, what was run so far to log-before-keys beside
-# it, and the keys are typed.
+# it, and the keys are typed. gship_before_reply simulates a concurrent git
+# command while the prompt waits.
+local -a gship_before_reply
 _gship_terminal() {
   local shown="$gship_gh/shown" keys="$gship_gh/keys" text typed i
   rm -f -- "$keys"
@@ -275,6 +281,9 @@ _gship_terminal() {
         sleep 0.05
       done
       (( i < 400 )) || exit 1
+      if (( ${#gship_before_reply} )); then
+        _gship_git "${gship_before_reply[@]}" || exit 1
+      fi
       _gship_state > "$gship_gh/state-before-keys"
       _gship_log > "$gship_gh/log-before-keys"
       print -rn -- "$typed"
@@ -288,7 +297,7 @@ _gship_terminal() {
   _name_styles < "$shown" | sed $'s/\a/<bell>/g'
 }
 _gship_state() {  # the branch, every ref here and on origin, and the changed files
-  git -C "$gship_w" symbolic-ref HEAD 2>&1
+  git -C "$gship_w" symbolic-ref --quiet HEAD || git -C "$gship_w" rev-parse HEAD
   git -C "$gship_w" for-each-ref --format='%(refname) %(objectname)'
   git --git-dir="$gship_up" for-each-ref --format='origin has %(refname) %(objectname)'
   git -C "$gship_w" status --porcelain
@@ -303,6 +312,143 @@ _gship_merged_log() {  # what the log holds after a run to the merge that waited
   print -r -- "gh pr checks --watch --fail-fast
 gh pr merge -d -s --match-head-commit $(git --git-dir="$gship_up" rev-parse main^2)"
 }
+
+# --- The history Commitizen sees, also in standalone czbnt -------------------
+# Leave origin/HEAD pointing at main in the clone, and advance only the live
+# default branch. No local branch, not even main, has the fix.
+_gship_behind() {
+  _gship_fixture "$1" cz
+  _gship_git reset -q --hard main
+  : > "$gship_cz/increment"
+  _fixture_git clone -q "$gship_up" "$gship_gh/other"
+  _fixture_identity "$gship_gh/other"
+  _fixture_git -C "$gship_gh/other" commit -q --allow-empty -m 'fix: dependency'
+  _fixture_git -C "$gship_gh/other" push -q origin HEAD:stable
+  _fixture_git --git-dir="$gship_up" symbolic-ref HEAD refs/heads/stable
+}
+_gship_behind fresh-czbnt
+gship_out="$(_gship_run 'czbnt --yes')"
+expect "czbnt --yes fast-forwards only feat to the live default and bumps its patch" \
+  $'status 0\nfeat none\nbump: version 1.0.0 → 1.0.1\nfix: dependency' \
+  "${gship_out##*$'\n'}
+$(git -C "$gship_w" branch --show-current) $(_upstreams "$gship_w" feat)
+$(git -C "$gship_w" log --format=%s main..HEAD)"
+
+_gship_release_state() {
+  git -C "$gship_w" rev-parse HEAD main
+  git -C "$gship_w" status --porcelain --untracked-files=all
+  git -C "$gship_w" diff HEAD
+  git -C "$gship_w" tag
+  git --git-dir="$gship_up" for-each-ref --format='%(refname) %(objectname)'
+}
+_gship_blocked() {  # command, reason, optional terminal reply
+  local before="$(_gship_release_state)" out
+  if (( $# == 3 )); then
+    out="$(_gship_terminal "$1" 'Fast-forward feat' "$3")"
+  else
+    out="$(_gship_run "$1")"
+  fi
+  [[ $out == *"$2"*'status 1' && $out != *'🚢 Ship'* ]] || fail "$1 expected $2, got $out"
+  expect "$1 ($2) leaves history and files alone and calls neither gh nor cz" \
+    "$before" "$(_gship_release_state)$(_gship_calls)"
+}
+_gship_behind unsafe
+_gship_git push -qu origin feat
+_gship_blocked czbnt 'git merge --ff-only origin/stable'
+_gship_blocked czbnt 'declined' $'n\n'
+_gship_blocked 'czbnt --yes --dry-run' 'dry run'
+print new > "$gship_w/extra"
+_gship_git config status.showUntrackedFiles no
+_gship_blocked 'czbnt --yes' 'untracked'
+_gship_git add extra
+_gship_blocked 'czbnt --yes' 'uncommitted'
+_gship_git reset -q --hard
+_gship_git bisect start
+_gship_blocked 'czbnt --yes' 'in progress'
+_gship_git bisect reset
+_gship_git checkout -q --detach
+_gship_blocked 'czbnt --yes' 'detached'
+_gship_git checkout -q feat
+gship_out="$(_gship_terminal 'czbnt' 'Fast-forward feat' $'yes\n')"
+expect "czbnt accepts interactive consent despite an up-to-date feature upstream and keeps it" \
+  'bump: version 1.0.0 → 1.0.1 refs/remotes/origin/feat' \
+  "$(git -C "$gship_w" log -1 --format=%s) $(_upstreams "$gship_w" feat)"
+
+_gship_behind fresh-ship
+# Only stable still uses Commitizen. The clone's origin/HEAD names main.
+_gship_git checkout -q main
+_gship_git rm -q .cz.yaml
+_gship_git commit -qm 'build: drop Commitizen on main'
+_gship_git push -q origin main
+_gship_git checkout -q feat
+_gship_blocked 'gship -m --dry-run --yes' 'dry run'
+_gship_blocked 'gship -m' 'declined' $'n\n'
+gship_out="$(_gship_terminal 'gship -m' 'Fast-forward feat' $'y\n' 'Proceed?' $'n\n')"
+expect "gship replans after consent, leaving the fetched patch outside the signing scope" \
+  $'  ⏭️ Sign and fold  all signed\n  📈 Bump           czbnt: v1.0.1\nfix: dependency none' \
+  "$(print -r -- "$gship_out" | sed 's/<[^>]*>//g' | grep -E '^  .* (Sign and fold|Bump) ')
+$(git -C "$gship_w" log -1 --format=%s) $(_upstreams "$gship_w" feat)"
+
+_gship_behind diverged
+_gship_git commit -q --allow-empty -m 'feat: local'
+_gship_blocked 'gship -m --yes' 'feat is 1 ahead and 1 behind origin/stable'
+_gship_blocked 'czbnt --yes' 'git rebase origin/stable'
+_gship_git checkout -q --orphan unrelated
+_gship_git commit -qm 'feat: unrelated'
+_gship_blocked 'czbnt --yes' 'common ancestor'
+_gship_git remote set-url origin "$gship_gh/missing"
+expect "help stays offline with an unreachable origin" $'status 0\nstatus 0' \
+  "$(_gship_run 'czbnt --yes --help' | tail -1; _gship_run 'gship -m --help' | tail -1)"
+_gship_blocked 'czbnt --yes' 'cannot discover'
+_gship_blocked 'gship -m --yes' 'cannot discover'
+_gship_git remote rename origin elsewhere
+_gship_blocked 'czbnt --yes' 'missing origin'
+_gship_blocked 'gship -m --yes' 'missing origin'
+
+_gship_behind fresh-noop
+_gship_git reset -q --hard main
+_fixture_git --git-dir="$gship_up" symbolic-ref HEAD refs/heads/main
+expect "gship reports a genuine no-op at the latest tag" '  ⏭️ Bump           cz bump finds no increment' \
+  "$(_gship_run 'gship -m --dry-run' | grep ' Bump ')"
+_gship_git commit -q --allow-empty -m 'docs: explain'
+expect "czbnt preserves Commitizen's no-increment status when ahead" 'status 21' \
+  "$(_gship_run 'czbnt --yes' | tail -1)"
+
+_gship_behind fresh-terminal
+gship_out="$(_gship_terminal 'czbnt --yes')"
+expect "explicit --yes also accepts the initial fast-forward in a terminal" \
+  'bump: version 1.0.0 → 1.0.1' "$(git -C "$gship_w" log -1 --format=%s)"
+
+_gship_consent_race() {
+  _gship_behind "consent-$1"
+  local -a gship_before_reply=("${@:2}")
+  local out="$(_gship_terminal 'czbnt' 'Fast-forward feat' $'y\n')"
+  [[ $out == *'rerun czbnt'*'status 1' ]] || fail "expected refusal after $1, got $out"
+  expect "czbnt leaves the checkout alone after $1 while awaiting consent" \
+    "$(<"$gship_gh/state-before-keys")" "$(_gship_state)$(_gship_calls)"
+}
+_gship_consent_race switch checkout -qb other
+_gship_consent_race detach checkout -q --detach
+_gship_consent_race move reset -q --hard origin/stable
+
+_gship_race() {
+  _fixture_git -C "$gship_gh/other" commit -q --allow-empty -m 'fix: late'
+  : > "$gship_gh/advance"
+  : > "$gship_cz/log"
+  local before="$(git -C "$gship_w" rev-parse HEAD)" out
+  out="$(_gship_run 'gship -m --yes')"
+  [[ $out == *'rerun gship'*'status 1' ]] || fail "expected stale plan refusal, got $out"
+  expect "gship --yes stops before $1 if origin moves during planning" \
+    "$before" "$(git -C "$gship_w" rev-parse HEAD)$(git -C "$gship_w" status --porcelain)$(_gship_log)$(grep '^cz bump --yes$' "$gship_cz/log")"
+}
+_gship_behind race-bump
+_gship_git fetch -q origin stable
+_gship_git reset -q --hard origin/stable
+_gship_race bump
+_gship_behind race-rebump
+_gship_env _isolated 'czbnt --yes' >>"$setup_log" 2>&1
+_gship_git commit -q --allow-empty -m 'fix: local'
+_gship_race rebump
 
 # --- The merge method -------------------------------------------------------
 _gship_fixture method

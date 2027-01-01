@@ -1,0 +1,25 @@
+#######################################
+# _bump_origin - fetch origin's live default branch for Commitizen
+# Outputs:
+#   Sets the caller's remote and tip to the tracking ref and fetched commit.
+#######################################
+
+emulate -L zsh
+local caller=${${(@)funcstack[2,-1]:#[_(]*}[1]:-$0}
+local refs branch
+
+if ! git remote get-url origin &>/dev/null; then
+  pprint "🔴 $caller: missing origin; configure it with git remote add origin <url> and rerun" "$fgRed" >&2
+  return 1
+fi
+if ! refs=$(git ls-remote --symref origin HEAD) || [[ $refs != 'ref: refs/heads/'*$'\tHEAD\n'* ]]; then
+  pprint "🔴 $caller: cannot discover origin's default branch; check git ls-remote --symref origin HEAD and rerun" "$fgRed" >&2
+  return 1
+fi
+branch=${${refs%%$'\t'*}#ref: refs/heads/}
+remote=origin/$branch
+if ! git fetch --quiet --no-tags --refmap= origin "+refs/heads/${branch}:refs/remotes/$remote" ||
+   ! tip=$(git rev-parse --verify 'FETCH_HEAD^{commit}'); then
+  pprint "🔴 $caller: could not fetch $remote; check access with git fetch origin and rerun" "$fgRed" >&2
+  return 1
+fi

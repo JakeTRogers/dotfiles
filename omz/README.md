@@ -205,6 +205,29 @@ The tests of the functions and the rest of this configuration, which `bin/zsh_fu
 runs through `tests/harness.zsh`. [Tests](CONVENTIONS.md#tests) says what a test file holds.
 Nothing here is installed.
 
+## Before a Commitizen bump
+
+`czbnt` and `gship` fetch **origin's live default branch** before deciding what to bump.
+`gship` checks that fetched commit for Commitizen and skips the freshness check in repos
+without it. A feature branch can be up to date with its upstream and still lack the fixes
+that call for a release. With no remotes, `czbnt` works locally.
+
+- If the current branch already contains the fetched tip, both commands continue normally.
+- If strictly behind, they ask before fast-forwarding just the current branch. Answer `y` or
+  `yes` in a terminal. The branch must be attached and the index and working tree clean,
+  with no untracked files or Git operation in progress. **`--yes` accepts this even without
+  a terminal on any eligible branch, including a maintenance branch**, before `gship`
+  shows its plan. If the branch or `HEAD` changes while the prompt waits, check out the
+  intended branch and rerun. The fast-forward changes neither the upstream nor a separate local trunk.
+- If the histories diverged, review the counts and rebase manually. For example, with
+  `origin/main` as the reported default, run `git rebase origin/main`, or
+  `git merge --ff-only origin/main` if just behind, then rerun the command.
+
+`--help` stays offline. `--dry-run` fetches but stops rather than offering an update or
+showing a stale plan. `gship` checks again before rewriting history or bumping. If origin
+has moved, rerun it; even `--yes` cannot advance the branch at that point. For releases
+intentionally independent of the default branch, use plain `cz bump`.
+
 ## Sharp Edges
 
 A few commands are deliberately powerful — know what they do before running them:

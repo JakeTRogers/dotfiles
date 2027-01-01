@@ -24,6 +24,10 @@ if [[ $1 == "--help" || $1 == "-h" ]]; then
 Usage: gship (-m | -s | -r) [--dry-run] [--yes]
 Ship the current branch: take it through signing, its pull request, opened if it has none, and that pull request's checks and merge, to its version tag. It reads the state of the repository and of GitHub, prints the plan with a row for each step, asks before it goes on, then runs the steps in that order and stops at the first one that fails.
 
+When origin exists, gship fetches its live default branch to check for Commitizen before planning. In a Commitizen repo, if strictly behind, it asks before fast-forwarding only the current branch, which must be clean, with no untracked files or Git operation in progress. ⚠ --yes accepts this even without a terminal, on any eligible branch including maintenance branches. --dry-run fetches but stops instead of updating. A change detected before rewriting or bumping requires a rerun, even with --yes.
+
+To catch up manually, run git merge --ff-only origin/main when clean, or git rebase origin/main if diverged, substituting the reported branch, then rerun. For an intentionally independent release use plain cz bump.
+
 Each step runs, is skipped with its reason, or stops the run:
   Sign and fold  gresign, when commits after the Rewrite boundary are unsigned or there are fixups. Nothing runs unless gresign --dry-run succeeds first, also when there is nothing to sign: a fixup that does not fold stops the run before it starts, and so does a merge commit on the branch. A bump commit that the next step has to redo is dropped first, with its fixups and without a signature, so that gresign signs what comes after it once.
   Bump           czbnt, in a commitizen repo (as git_tag_semver detects one), when cz bump --dry-run finds an increment and the branch has no bump commit after its Branch base. gship keeps the bump commit the last one, so that its version and changelog cover every commit: one that other commits follow, once the fixups are folded, is dropped and made again, and so is more than one. The run stops before it starts when a later commit conflicts without the old bump commit, when that or a fixup of it changes what cz bump does not write again, such as a file of the code, when it had a higher version than the commits call for, as czbnt --increment gives it, or when the new version has a tag here already, as cz bump leaves one without czbnt. The plan shows the version.
@@ -57,7 +61,7 @@ EOF
 fi
 
 local arg flag method current default step verdict detail stop_reason response config version_to_tag untagged outgrown update
-local emoji row dim reset
+local emoji row dim reset remote tip bump_ref bump_tip freshness=ask
 local -a steps=(sign bump push pr checks merge tag) target rows
 local -A labels=(sign "Sign and fold" bump Bump push Push pr "Pull request" checks Checks merge Merge tag Tag)
 local -A emojis=(sign 🔏 bump 📈 push 🚀 pr 📝 checks 🧪 merge 🔀 tag 🏷️)
@@ -109,18 +113,19 @@ if [[ -z $current ]]; then
   pprint "🔴 gship: HEAD is detached; check out the branch to ship first" "$fgRed" >&2
   return 1
 fi
-# origin/main, or main where origin has none, or nothing
-default=$(git_find_branch_base -n)
+# Without origin, non-Commitizen branches can still ship to their upstream.
+if git remote get-url origin &>/dev/null; then
+  _bump_origin || return 1
+  default=$remote
+else
+  default=$(git_find_branch_base -n)
+fi
 if [[ $current == "${default#origin/}" ]]; then
   pprint "🔴 gship: $current is the default branch; ship a feature branch" "$fgRed" >&2
   return 1
 fi
 if _is_trunk_branch "$current"; then
   pprint "🔴 gship: $current is a trunk branch; ship a feature branch" "$fgRed" >&2
-  return 1
-fi
-if ! target=(${(s: :)"$(_push_target "$current")"}); then
-  pprint "🔴 gship: $current has no upstream and there is no remote named origin to push it to" "$fgRed" >&2
   return 1
 fi
 # cz bump commits with -a, and the commit it made would be pushed and merged.
@@ -132,19 +137,27 @@ fi
 # A commitizen repo as git_tag_semver detects one, which has to tag what the
 # bump writes: by the config on the default branch, the YAML ones first, then
 # those that it refuses, then pyproject.toml. Keep the two in step.
-if [[ -n $default ]]; then
-  for config in .cz.yaml cz.yaml .cz.toml cz.toml .cz.json cz.json; do
-    git cat-file -e "$default:$config" 2>/dev/null || continue
-    if [[ $config != *.yaml ]]; then
-      pprint "🔴 gship: $config is the commitizen config here, which git_tag_semver cannot read to tag the version: only .cz.yaml, cz.yaml and pyproject.toml are read" "$fgRed" >&2
-      return 1
-    fi
-    commitizen=1
-    break
-  done
-  if (( ! commitizen )) && git show "$default:pyproject.toml" 2>/dev/null | grep -q '^\[tool\.commitizen\]'; then
-    commitizen=1
+default=${tip:-${default:-HEAD}}
+for config in .cz.yaml cz.yaml .cz.toml cz.toml .cz.json cz.json; do
+  git cat-file -e "$default:$config" 2>/dev/null || continue
+  if [[ $config != *.yaml ]]; then
+    pprint "🔴 gship: $config is the commitizen config here, which git_tag_semver cannot read to tag the version: only .cz.yaml, cz.yaml and pyproject.toml are read" "$fgRed" >&2
+    return 1
   fi
+  commitizen=1
+  break
+done
+if (( ! commitizen )) && git show "$default:pyproject.toml" 2>/dev/null | grep -q '^\[tool\.commitizen\]'; then
+  commitizen=1
+fi
+if (( commitizen )); then
+  (( assume_yes )) && freshness=yes
+  (( dry_run )) && freshness=dry-run
+  _bump_fresh "$freshness" "$remote" "$tip" || return 1
+fi
+if ! target=(${(s: :)"$(_push_target "$current" "${remote#origin/}")"}); then
+  pprint "🔴 gship: $current has no upstream and there is no remote named origin to push it to" "$fgRed" >&2
+  return 1
 fi
 
 # --- The plan ---------------------------------------------------------------

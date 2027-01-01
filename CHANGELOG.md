@@ -1,3 +1,10 @@
+## v9.4.1 (2027-01-01)
+
+### Fix
+
+- **installer**: avoid grep races under pipefail and use portable cp -R
+- **omz**: check origin's default branch before deciding a bump
+
 ## v9.4.0 (2026-12-29)
 
 ### Feature

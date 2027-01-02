@@ -1,3 +1,9 @@
+## v9.5.0 (2027-01-01)
+
+### Feature
+
+- **omz**: land a worktree as its own branch with gwtland -b
+
 ## v9.4.1 (2027-01-01)
 
 ### Fix

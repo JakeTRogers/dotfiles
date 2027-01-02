@@ -1,0 +1,75 @@
+#######################################
+# _gwtland_branch - Check a landing as a branch of its own
+# Arguments: current branch, name to keep
+# Sets the caller's default and onto (default name and remote ref), and
+# fork_point, the last commit to leave out of the rebase.
+#######################################
+
+emulate -L zsh
+local upstream shared unpublished remote_base
+if ! git remote get-url origin >/dev/null; then
+  pprint "🔴 gwtland: -b needs origin; add it with git remote add origin <url> and fetch it first" "$fgRed" >&2
+  return 1
+fi
+if ! onto=$(git symbolic-ref refs/remotes/origin/HEAD) || [[ $onto != refs/remotes/origin/* ]]; then
+  pprint "🔴 gwtland: -b needs origin/HEAD; run git fetch origin and git remote set-head origin --auto" "$fgRed" >&2
+  return 1
+fi
+default=${onto#refs/remotes/origin/}
+# Limit writes even with a custom fetch refspec, including on a dry run.
+if ! git fetch --no-tags --no-write-fetch-head --refmap= --prune origin '+refs/heads/*:refs/remotes/origin/*' ||
+    ! git rev-parse --verify "$onto^{commit}" >/dev/null; then
+  pprint "🔴 gwtland: could not fetch origin/$default; check git fetch origin and git remote set-head origin --auto, then retry" "$fgRed" >&2
+  return 1
+fi
+upstream=$(git for-each-ref --format='%(upstream)' "refs/heads/$1")
+if [[ -z $upstream ]]; then
+  pprint "🔴 gwtland: $1 has no upstream; if it started from $default, run git branch --set-upstream-to=${(q-)default}, then retry" "$fgRed" >&2
+  return 1
+elif [[ $upstream != "refs/heads/$default" && $upstream != "$onto" ]]; then
+  pprint "🔴 gwtland: $1 did not start from $default; use plain gwtland or name its local start branch with gwtland <start branch>" "$fgRed" >&2
+  return 1
+fi
+if [[ $2 == "$default" || $1 == "$default" ]]; then
+  pprint "🔴 gwtland: $default is the default branch; use gwtland ${(q-)default} to land on it, not -b" "$fgRed" >&2
+  return 1
+fi
+if [[ $2 != "$1" ]]; then
+  if [[ $(git check-ref-format --branch "$2") != "$2" ]]; then
+    pprint "🔴 gwtland: $2 is invalid; choose another name or run gwtland -b to keep $1" "$fgRed" >&2
+    return 1
+  fi
+  # Git cannot store both a ref and a directory of refs under the same name.
+  local refs ref
+  refs=$(git for-each-ref --format='%(refname)' refs/heads refs/remotes/origin) || return 1
+  for ref in ${(f)refs}; do
+    ref=${ref#refs/(heads|remotes/origin)/}
+    if [[ $ref == "$2" || $ref == "$2/"* || $2 == "$ref/"* ]]; then
+      pprint "🔴 gwtland: $2 conflicts with $ref locally or on origin; choose another name or run gwtland -b to keep $1" "$fgRed" >&2
+      return 1
+    fi
+  done
+fi
+# A rewritten commit is only in the reflog. Check for unpublished work in
+# the history still shared with the local branch, not at that old fork.
+if git show-ref --verify --quiet "refs/heads/$default"; then
+  if shared=$(git merge-base "refs/heads/$default" HEAD); then
+    unpublished=$(git log --oneline "$shared" "^$onto") || return 1
+    if [[ -n $unpublished ]]; then
+      pprint "🔴 gwtland: $1 contains commits of $default missing from origin/$default; publish them or rebase off them first:" "$fgRed" >&2
+      print -ru2 -- "$unpublished"
+      return 1
+    fi
+  fi
+  fork_point=$(git merge-base --fork-point "refs/heads/$default" HEAD)
+fi
+if ! remote_base=$(git merge-base "$onto" HEAD); then
+  pprint "🔴 gwtland: $1 and origin/$default share no history; check the upstream before retrying" "$fgRed" >&2
+  return 1
+fi
+# On a retry the previous rebase may already have brought in commits
+# newer than local main. Do not replay those against a newer fetch.
+if [[ -z $fork_point ]] || git merge-base --is-ancestor "$fork_point" "$remote_base"; then
+  fork_point=$remote_base
+fi
+return 0

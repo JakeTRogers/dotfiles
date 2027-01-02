@@ -107,8 +107,12 @@ The newest commit that history rewriting leaves alone: the Branch base on a feat
 _Avoid_: scope boundary, gcfuh scope boundary, branch base (when the newest tag is meant)
 
 **Start branch**:
-The local branch that a worktree's branch was created from, and that landing the worktree puts its commits on. Unlike the **Branch base**, it is a branch, not a commit, and need not be the default branch.
+The local branch that a worktree's branch was created from. Unlike the **Branch base**, it is a branch, not a commit, and need not be the default branch.
 _Avoid_: base branch, parent branch, target branch
+
+**Land**:
+Finishing a linked worktree by putting its branch's commits on the **Start branch** or keeping them as a branch of their own, then removing the worktree.
+_Avoid_: ship, merge
 
 **Fixup**:
 A commit that corrects an earlier commit on the same branch, its target, and names that target in a subject that starts with fixup!, amend! or squash!. It stays a commit of its own until it is folded.

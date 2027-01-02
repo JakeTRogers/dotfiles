@@ -1,3 +1,4 @@
+# covers: omz/completions/_gwtland omz/scripts/gwtland
 # gwtland: land a linked worktree's branch for real. _gwl_fixture builds a
 # main checkout m on main (C1) and a worktree m/.worktrees/wt on branch wt,
 # created with --track main as the worktree hooks do, holding W1 and a fixup!
@@ -338,11 +339,45 @@ _gwl_origin_head() {  # have origin/HEAD in $gwl name main, as in a clone
 }
 _gwl_default_fixture() {  # a fresh fixture whose origin/HEAD names main
   _gwl_fixture
+  _fixture_git clone -q --single-branch "$gwl" "$gwl/origin"
+  _fixture_identity "$gwl/origin"
+  _fixture_git -C "$gwl" remote add origin "$gwl/origin"
   _gwl_origin_head
 }
+_gwl_default_fixture
+_gwl_commit "$gwl/origin" f C2
+_fixture_git -C "$gwl" config commit.gpgsign true
+_fixture_git -C "$gwl" config gpg.program false
+gwl_out="$(_gwl_run 'gwtland -b; print -r -- "rc=$? pwd=$PWD"')"
+expect "gwtland -b folds on freshly fetched main and switches without advancing local main or tracking it" \
+  "rc=0 pwd=$gwl W1|C2|C1 C1 wt  branch" \
+  "${gwl_out##*$'\n'} $(_gwl_log wt) $(_gwl_log main) $(git -C "$gwl" branch --show-current) $(git -C "$gwl" for-each-ref --format='%(upstream)' refs/heads/wt)$(_gwl_kept)"
+expect "gwtland -b reminds the maintainer to sign" 1 "$(print -r -- "$gwl_out" | grep -c 'unsigned.*gresign')"
+
 _gwl_commands() {  # the commands that the refusal in $gwl_out gives, one per line
   print -r -- "$gwl_out" | sed -n 's/^    //p'
 }
+_gwl_default_fixture
+_fixture_git -C "$gwl/origin" branch wt
+gwl_out="$(_gwl_run 'gwtland')"
+gwl_out="$(PATH="$repo/omz/scripts:$PATH" _gwl_run "command $(_gwl_commands | head -n 1)")"; gwl_rc=$?
+expect "the first suggestion works on PATH even when origin has wt and names where to continue" \
+  "0 wt $gwl" "$gwl_rc $(git -C "$gwl" branch --show-current) ${gwl_out##*continue from }"
+
+_gwl_complete() {
+  GWL_COMPLETION="$repo/omz/completions/_gwtland" GWL_FLAG="$1" _gwl_run '
+    source "$GWL_COMPLETION"
+    words=(gwtland $GWL_FLAG "")
+    _arguments() { print -rl -- "$@" }
+    _gwtland'
+}
+_gwl_default_fixture
+gwl_out="$(_gwl_complete)"
+expect "completion offers both forms of -b and normally a start branch" 3 \
+  "$(print -r -- "$gwl_out" | grep -cE '[)](-b|--branch)\[|:start branch:')"
+expect "completion offers no start branch after either flag" 0 \
+  "$({ _gwl_complete -b; _gwl_complete --branch; } | grep -c ':start branch:')"
+
 _gwl_default_fixture
 _gwl_commit "$gwl" f C2
 gwl_main="$(git -C "$gwl" rev-parse main)" gwl_tip="$(git -C "$gwl_wt" rev-parse HEAD)"
@@ -351,7 +386,7 @@ expect "gwtland refuses the default branch when only the upstream names it" 1 "$
 expect "gwtland names the default branch it refuses, and says that nothing changed" 1 \
   "$(print -r -- "$gwl_out" | grep -c '^🔴 gwtland: main, .* is the default branch, .*; nothing changed$')"
 expect "gwtland gives a new branch first, and the default branch last" \
-  'git branch <new branch> main|gwtland <new branch>|gwtland main' "$(_gwl_commands | paste -sd '|')"
+  'gwtland -b|gwtland -b <new branch>|gwtland main' "$(_gwl_commands | paste -sd '|')"
 expect "gwtland gives the default branch only with its condition" 1 \
   "$(print -r -- "$gwl_out" | tail -n 2 | head -n 1 | grep -c '^  Only when the commits are meant to go straight onto main')"
 expect "gwtland refuses the default branch on stderr" '' "$(_gwl_run 'gwtland 2>/dev/null')"
@@ -372,12 +407,10 @@ expect "gwtland lands on an upstream with a trunk name that is not the default b
   "0 W1|C1 $gwl_main  " "$gwl_rc $(_gwl_log develop) $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
 
 # The commands the refusal gives are there to be run as printed, so these checks
-# run them, with only the placeholder filled in: the first way makes a new
-# branch from the default branch, whatever the main worktree has checked out,
-# and lands there
-_gwl_first_way() {  # follow the first way of gwtland's refusal; then "rc=<status> pwd=<directory>"
+# run them, with only the placeholder filled in.
+_gwl_first_way() {
   gwl_out="$(_gwl_run 'gwtland')"
-  _gwl_run "${"$(_gwl_commands | head -n 2)"//<new branch>/feat/x}"'; print -r -- "rc=$? pwd=$PWD"' | tail -n 1
+  _gwl_run "${"$(_gwl_commands | sed -n '2p')"//<new branch>/feat/x}"'; print -r -- "rc=$? pwd=$PWD"' | tail -n 1
 }
 local gwl_checked_out
 for gwl_checked_out in main other; do
@@ -388,6 +421,8 @@ for gwl_checked_out in main other; do
   fi
   gwl_main="$(git -C "$gwl" rev-parse main)"
   gwl_out="$(_gwl_first_way)"
+  expect "gwtland -b switches only from main (on $gwl_checked_out)" \
+    "${gwl_checked_out/main/feat/x}" "$(git -C "$gwl" branch --show-current)"
   expect "gwtland's first way on from the default branch lands on a new branch, with $gwl_checked_out checked out in the main worktree" \
     "rc=0 pwd=$gwl W1|C1  " "$gwl_out $(_gwl_log feat/x) $(_gwl_kept)"
   expect "gwtland's first way on from the default branch leaves that where it was, with $gwl_checked_out checked out in the main worktree" \
@@ -415,6 +450,7 @@ _gwl_fixture
 _fixture_git clone -q --bare "$gwl" "$gwl.git"
 gwl="$gwl.git" gwl_wt="$gwl/.worktrees/wt"
 _fixture_identity "$gwl"
+_fixture_git -C "$gwl" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 _gwl_origin_head
 _fixture_git -C "$gwl" worktree add -q "$gwl_wt" wt
 _fixture_git -C "$gwl_wt" branch -q --set-upstream-to=main
@@ -422,6 +458,132 @@ gwl_main="$(git -C "$gwl" rev-parse main)"
 gwl_out="$(_gwl_first_way)"
 expect "gwtland's first way on from the default branch lands on a new branch from a bare main repository" \
   "rc=0 pwd=$gwl W1|C1 $gwl_main  " "$gwl_out $(_gwl_log feat/x) $(git -C "$gwl" rev-parse main) $(_gwl_kept)"
+
+_gwl_default_fixture
+_gwl_commit "$gwl/origin" f C2
+gwl_tip="$(git -C "$gwl" rev-parse wt)"
+gwl_out="$(_gwl_run 'gwtland -b --dry-run topic')"; gwl_rc=$?
+expect "gwtland -b --dry-run fetches, plans the rebase, fold, rename and switch but changes neither branch" \
+  "0 4 C2|C1 C1 $gwl_tip dir branch main" \
+  "$gwl_rc $(print -r -- "$gwl_out" | grep -cE 'rebase wt .*onto origin/main|fold 1 fixup|rename wt to topic|git switch --no-overwrite-ignore topic') $(_gwl_log origin/main) $(_gwl_log main) $(git -C "$gwl" rev-parse wt) $(_gwl_kept) $(git -C "$gwl" branch --show-current)"
+print mine >> "$gwl/f"
+gwl_out="$(_gwl_run 'gwtland -b -n')"
+expect "gwtland -b -n plans to stay on a dirty checkout" 1 "$(print -r -- "$gwl_out" | grep -c 'not switch')"
+
+local gwl_case
+_gwl_refuses() {
+  local before="$(git -C "$gwl" rev-parse main wt | paste -sd ' ')"
+  gwl_out="$(_gwl_run "gwtland -b $1")"; gwl_rc=$?
+  expect "gwtland -b refuses $2 before rebasing or removing anything, with advice" \
+    "1 yes $before dir branch " \
+    "$gwl_rc $([[ $gwl_out == *"$3"* ]] && print yes) $(git -C "$gwl" rev-parse main wt | paste -sd ' ') $(_gwl_kept) $(_gwl_paused)"
+}
+_gwl_default_fixture
+_fixture_git -C "$gwl" branch local-topic
+_fixture_git -C "$gwl/origin" branch remote-topic
+_gwl_refuses main 'the default name' 'gwtland main'
+_gwl_refuses local-topic 'a local name' 'another name'
+_gwl_refuses remote-topic 'a name just fetched' 'another name'
+_gwl_refuses bad..name 'an invalid name' 'another name'
+_fixture_git -C "$gwl_wt" branch -q --set-upstream-to=local-topic
+_gwl_refuses '' 'a different start branch' 'plain gwtland'
+_fixture_git -C "$gwl_wt" branch --unset-upstream
+_gwl_refuses '' 'no upstream' 'git branch --set-upstream-to=main'
+_fixture_git -C "$gwl_wt" branch -q --set-upstream-to=main
+_fixture_git -C "$gwl" remote set-url origin "$gwl/missing"
+_gwl_refuses '' 'a failed fetch' 'does not appear to be a git repository'
+_fixture_git -C "$gwl" remote set-url origin "$gwl/origin"
+_fixture_git -C "$gwl" remote set-head origin -d
+_gwl_refuses '' 'no origin/HEAD' 'git remote set-head origin'
+_fixture_git -C "$gwl" remote remove origin
+_gwl_refuses '' 'no origin' 'git remote add origin'
+
+_gwl_default_fixture
+_fixture_git -C "$gwl" branch feature/one
+_fixture_git -C "$gwl/origin" branch project/one
+for gwl_case in main/topic feature project project/one/topic; do
+  _gwl_refuses "--dry-run $gwl_case" "a ref conflict at $gwl_case in the plan" 'another name'
+  _gwl_refuses "$gwl_case" "a ref conflict at $gwl_case" 'another name'
+done
+
+_gwl_default_fixture
+_fixture_git -C "$gwl_wt" bisect start --no-checkout
+_gwl_refuses topic 'a bisect in the linked worktree' 'git bisect reset'
+
+_gwl_lost_fixture
+_fixture_git clone -q --single-branch "$gwl" "$gwl/origin"
+_fixture_identity "$gwl/origin"
+_gwl_commit "$gwl/origin" f C2
+_fixture_git -C "$gwl" remote add origin "$gwl/origin"
+_gwl_origin_head
+_gwl_refuses topic 'a fold that changes files' 'then run gwtland -b topic again'
+expect "gwtland -b undoes both the rebase onto C2 and the loss of h" 'C1 W2' \
+  "$(cat "$gwl_wt/f") $(cat "$gwl_wt/h")"
+
+_gwl_default_fixture
+_gwl_commit "$gwl" b B2
+print -r -- "B2 fixed" > "$gwl/b"
+_fixture_git -C "$gwl" commit -qam "fixup! B2"
+_fixture_git -C "$gwl_wt" reset -q --hard main
+_gwl_commit "$gwl_wt" e E
+_gwl_refuses topic 'inherited unpublished commits' 'fixup! B2'
+GIT_SEQUENCE_EDITOR=: _fixture_git -C "$gwl" rebase --interactive --autosquash main~2
+_fixture_git -C "$gwl/origin" pull -q --ff-only origin main
+gwl_out="$(_gwl_run 'gwtland -b wt')"; gwl_rc=$?
+expect "gwtland -b replays only E when main has folded and published B2" \
+  '0 E|B2|C1 B2 fixed' "$gwl_rc $(_gwl_log wt) $(git -C "$gwl" show wt:b)"
+
+_gwl_default_fixture
+_gwl_commit "$gwl" b B2
+_fixture_git -C "$gwl_wt" reset -q --hard main
+_gwl_commit "$gwl_wt" e E
+_fixture_git -C "$gwl" reset -q --hard main~1
+gwl_out="$(_gwl_run 'gwtland -b --dry-run')"; gwl_rc=$?
+expect "gwtland -b plans to replay E even though main only lost B2" '0 1' \
+  "$gwl_rc $(print -r -- "$gwl_out" | grep -c '^  rebase wt (1 commit) onto origin/main')"
+gwl_out="$(_gwl_run 'gwtland -b')"; gwl_rc=$?
+expect "gwtland -b does not bring back the dropped B2" '0 E|C1' "$gwl_rc $(_gwl_log wt)"
+
+_gwl_default_fixture
+_fixture_git -C "$gwl_wt" reset -q --hard HEAD~1
+_fixture_git -C "$gwl_wt" branch -q --set-upstream-to=origin/main
+gwl_out="$(_gwl_run 'gwtland')"
+expect "plain gwtland suggests -b for origin/main too" 'gwtland -b' "$(_gwl_commands | head -n 1)"
+print C2 >> "$gwl/origin/f"
+_fixture_git -C "$gwl/origin" add f
+_gwl_commit "$gwl/origin" w C2
+gwl_out="$(_gwl_run 'gwtland -b feature/topic')"; gwl_rc=$?
+expect "gwtland -b keeps a conflict in place and names the command to retry" '1 yes dir branch 1' \
+  "$gwl_rc $(_gwl_paused) $(_gwl_kept) $(print -r -- "$gwl_out" | grep -c 'rebase --continue.*gwtland -b feature/topic')"
+print resolved > "$gwl_wt/w"
+_fixture_git -C "$gwl_wt" add w
+GIT_EDITOR=: _fixture_git -C "$gwl_wt" rebase --continue
+_gwl_commit "$gwl/origin" f C3
+gwl_out="$(_gwl_run 'gwtland -b feature/topic')"; gwl_rc=$?
+expect "gwtland -b retries from the later remote base without replaying C2, and clears the remote upstream" \
+  '0 W1|C3|C2|C1 C1 resolved ' \
+  "$gwl_rc $(_gwl_log feature/topic) $(_gwl_log main) $(cat "$gwl/w") $(git -C "$gwl" for-each-ref --format='%(upstream)' refs/heads/feature/topic)"
+
+for gwl_case in dirty bisect untracked ignored other; do
+  _gwl_default_fixture
+  case $gwl_case in
+    dirty) print mine >> "$gwl/f" ;;
+    bisect) _fixture_git -C "$gwl" bisect start --no-checkout ;;
+    untracked) print mine > "$gwl/w" ;;
+    ignored)
+      print /w >> "$gwl/.git/info/exclude"
+      print mine > "$gwl/w"
+      ;;
+    other) _fixture_git -C "$gwl" switch -qc other ;;
+  esac
+  gwl_main="$(git -C "$gwl" symbolic-ref HEAD)"
+  gwl_out="$(_gwl_run 'gwtland --branch topic')"; gwl_rc=$?
+  expect "gwtland -b succeeds but leaves the main worktree alone and gives the switch command ($gwl_case)" \
+    "0 $gwl_main 1 W1|C1" "$gwl_rc $(git -C "$gwl" symbolic-ref HEAD) $(print -r -- "$gwl_out" | grep -c 'git switch --no-overwrite-ignore topic') $(_gwl_log topic)"
+  if [[ $gwl_case == ignored ]]; then
+    expect "gwtland -b preserves an ignored file in the way" mine "$(cat "$gwl/w")"
+  fi
+done
 
 # A rebase that conflicts stops, and is left in progress for the caller
 _gwl_fixture

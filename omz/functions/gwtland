@@ -1,6 +1,8 @@
 #######################################
-# gwtland - Land a linked worktree's branch on the branch it started from, then remove the worktree
+# gwtland - Land a linked worktree on its start branch or as a branch of its own, then remove the worktree
 # Arguments:
+#   -b, --branch   Keep the branch on the fetched default branch; the
+#                  argument, if given, is its new name, not a start branch
 #   -n, --dry-run  Check everything and print the plan, then stop
 #   -h, --help     Show help
 #   Start branch (optional, defaults to the branch's upstream when that is a
@@ -18,9 +20,10 @@
 #   folding changes the files at the end of the branch, as a fixup does that
 #   restores what a commit after its target removed, the fold is undone and
 #   the files are named, before the fast-forward. When only the upstream names
-#   the default branch, it refuses, also with --dry-run. Each refusal or
-#   failure says what to do next and leaves the start branch as it was and the
-#   worktree in place.
+#   the default branch, it refuses, also with --dry-run, unless given -b.
+#   With -b, fetches origin even on a dry run, rebases and folds on its
+#   default branch without moving the local one, clears the upstream and
+#   keeps the branch. Switches to it in the main worktree if safe.
 # Returns:
 #   0 once the branch has landed and the worktree is gone, 1 otherwise, also
 #   when folding would have changed the files
@@ -30,7 +33,14 @@ emulate -L zsh
 if [[ $1 == "--help" || $1 == "-h" ]]; then
   _print_help <<'EOF'
 Usage: gwtland [--dry-run] [<start branch>]
-Land the branch of the linked worktree you are in on the branch it started from, the way the agent instructions land a worktree, then remove the worktree. Run it from anywhere inside the worktree.
+       gwtland [--dry-run] -b [<name>]
+Land the linked worktree you are in and remove it. Run from anywhere inside the worktree.
+
+With -b, keep the branch for a pull request, under its own name or a new name that does not conflict with a branch locally or on origin. Its upstream must be the default branch (as origin/HEAD names it), local or on origin. Fetch origin and rebase only the worktree's own commits onto the fetched default branch, even if it only lost commits. Then fold as in step 2 below. If folding changes the files, restore the branch to its tip before the rebase. Local main never moves. If the worktree includes unpublished commits of local main, list them and stop instead.
+
+Instead of steps 3 and 4, clear the upstream, cd to the main worktree and remove the linked one. Switch to the landed branch only from the default branch with no changes to tracked files and no Git operation in progress. If that is not possible, even in a bare repository or with ignored files in the way, the landing still succeeds and prints the git switch --no-overwrite-ignore command. If a rebase stops, finish it and repeat the same command, including -b and any name.
+
+Without -b, land on the start branch:
 
 1. Rebase the worktree's branch onto the tip of the start branch, unsigned (git -c commit.gpgsign=false rebase --fork-point --no-autosquash --no-update-refs), when the start branch has moved on. With --fork-point, the start branch's reflog says where the branch left it, and only the commits after that point are replayed: the old copies of commits that gresign has rewritten on the start branch since are left out, where they would conflict with the new ones. A commit removed from the start branch is left out the same way, from a worktree that started while it was there; but when the start branch has only lost commits and gained none, there is nothing to rebase, and the branch lands with them. When the reflog no longer has that point, every commit the start branch does not have is replayed. No other branch is moved, here or in step 2.
 2. Fold the fixup!, squash! and amend! commits whose target is one of the branch's own commits, in an unsigned autosquash rebase. One whose target has already landed is kept for gresign to fold. A squash! opens your editor; without a terminal, its message is added to its target's as it is. A branch on the tip of the start branch with nothing to fold is not rewritten.
@@ -41,17 +51,20 @@ The start branch is the argument, or else the branch's upstream when that is a l
 
 gwtland lands on the default branch, as origin/HEAD names it, only when that is given as the argument. A worktree added while it is checked out has it as its upstream, which does not say that the commits are meant to go straight onto it, so without an argument gwtland then refuses, also with --dry-run, and changes nothing. It gives the commands that land the commits on a new branch instead, made from the default branch. In a repository without origin/HEAD, as one without a remote, any upstream that is a local branch will do.
 
-Refuses, changing nothing, in the main worktree, with a detached HEAD, with uncommitted or untracked files, with a rebase, merge, cherry-pick or revert in progress, and in a locked worktree. A rebase that stops, on a conflict or on a fixup that undoes all of its target, is left in progress for you to finish; then run gwtland again. If the fast-forward fails, the worktree is kept and the message says why.
+Refuses, changing nothing, in the main worktree, with a detached HEAD, with uncommitted or untracked files, with a rebase, merge, cherry-pick, revert or bisect in progress, and in a locked worktree. A rebase that stops, on a conflict or on a fixup that undoes all of its target, is left in progress for you to finish; then run gwtland again. If the fast-forward fails, the worktree is kept and the message says why.
 
 Folding can change the files at the end of the branch even when every commit applies: a fixup that restores what a commit after its target removed folds in before that removal. gwtland then undoes the fold, names the files and stops before step 3, with the start branch, the worktree and the branch in place, and does the same when run again. Make that fixup an ordinary commit, with a subject that does not start with fixup!, squash! or amend!, then run gwtland again. To land the folded result on purpose, fold by hand with the rebase of step 2 (GIT_SEQUENCE_EDITOR=: git -c commit.gpgsign=false rebase --interactive --autosquash --empty=drop --no-update-refs <start branch>), which leaves no fixups to fold, then run gwtland again.
 
-The landed commits are unsigned: run gresign on the start branch before pushing it.
+The landed commits are unsigned: run gresign on the landed branch before pushing it.
 
 Options:
+  -b, --branch   Keep the branch on the fetched default branch. Even with --dry-run, update origin's remote-tracking refs
   -n, --dry-run  Check everything and print the plan, with how many fixups it would fold and keep, then stop. When the start branch has moved on, those numbers are an estimate: the rebase drops a commit whose changes are already on the start branch, and its fixups then stay for gresign
   -h, --help     Show this help
 
 Examples:
+  Keep the worktree's branch for a pull request, renamed to feature/topic
+    gwtland -b feature/topic
   Land a worktree branch that tracks its start branch
     gwtland
   Land it on main, whatever its upstream, also when main is the default branch
@@ -61,12 +74,14 @@ EOF
 fi
 
 local arg start upstream branch top main_wt start_wt dest line wt_path old_start rebase_merge finish_rebase fold_start fold_from fold_changed problem fork_point
-local -a wt_lines fold_fixups fold_pairs fold_unfolded
-integer dry_run=0 locked=0 behind ahead folded kept landed unsigned fold
+local -a wt_lines fold_fixups fold_pairs fold_unfolded rebase_args
+local onto default name operation original_tip retry=gwtland
+integer dry_run=0 as_branch=0 locked=0 behind ahead folded kept landed unsigned fold needs_rebase=0
 
 for arg in "$@"; do
   case "$arg" in
     -n|--dry-run) dry_run=1 ;;
+    -b|--branch)  as_branch=1 ;;
     # The guard above only sees $1, so catch --help in any other position too
     -h|--help)    gwtland --help; return 0 ;;
     -*)
@@ -110,27 +125,34 @@ if [[ ${top:A} == "${main_wt:A}" ]]; then
 fi
 
 rebase_merge=$(git rev-parse --git-path rebase-merge)
-finish_rebase='Resolve any conflicted files and git add them, then run GIT_EDITOR=true git -c commit.gpgsign=false rebase --continue until it finishes, then run gwtland again. To give up instead, run git rebase --abort.'
-if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
+(( as_branch )) && retry+=" -b${start:+ ${(q-)start}}"
+finish_rebase="Resolve any conflicted files and git add them, then run GIT_EDITOR=true git -c commit.gpgsign=false rebase --continue until it finishes, then run $retry again. To give up instead, run git rebase --abort."
+operation=$(_gwtland_operation "$top") || return 1
+if [[ $operation == rebase-* ]]; then
   pprint "🔴 gwtland: a rebase is in progress in $top, perhaps stopped on a fixup that conflicts or that undoes all of its target. $finish_rebase" "$fgRed" >&2
   return 1
 fi
-if git rev-parse --quiet --verify MERGE_HEAD >/dev/null; then
+if [[ $operation == MERGE_HEAD ]]; then
   pprint "🔴 gwtland: a merge is in progress in $top; finish it or run git merge --abort, then run gwtland again" "$fgRed" >&2
   return 1
 fi
-if git rev-parse --quiet --verify CHERRY_PICK_HEAD >/dev/null; then
+if [[ $operation == CHERRY_PICK_HEAD ]]; then
   pprint "🔴 gwtland: a cherry-pick is in progress in $top; finish it with git -c commit.gpgsign=false cherry-pick --continue, or run git cherry-pick --abort, then run gwtland again" "$fgRed" >&2
   return 1
 fi
-if git rev-parse --quiet --verify REVERT_HEAD >/dev/null; then
+if [[ $operation == REVERT_HEAD ]]; then
   pprint "🔴 gwtland: a revert is in progress in $top; finish it with git -c commit.gpgsign=false revert --continue, or run git revert --abort, then run gwtland again" "$fgRed" >&2
   return 1
 fi
 # A sequence of picks or reverts keeps its remaining commits here even after a
 # conflict is resolved with git commit, which removes the two refs above.
-if [[ -d $(git rev-parse --git-path sequencer) ]]; then
+if [[ $operation == sequencer ]]; then
   pprint "🔴 gwtland: a cherry-pick or revert of several commits is paused in $top with commits still to apply; finish it with git -c commit.gpgsign=false cherry-pick --continue (or revert --continue), or run git cherry-pick --abort (or revert --abort), then run gwtland again" "$fgRed" >&2
+  return 1
+fi
+
+if [[ $operation == BISECT_START ]]; then
+  pprint "🔴 gwtland: a bisect is in progress in $top; run git bisect reset when finished, then run $retry again" "$fgRed" >&2
   return 1
 fi
 
@@ -153,68 +175,108 @@ if (( locked )); then
 fi
 
 # --- The start branch ------------------------------------------------------
-if [[ -z $start ]]; then
+if (( as_branch )); then
+  name=${start:-$branch}
+  _gwtland_branch "$branch" "$name" || return 1
+  start=origin/$default
+elif [[ -z $start ]]; then
   upstream=$(git for-each-ref --format='%(upstream)' "refs/heads/$branch")
+  default=$(git symbolic-ref --quiet refs/remotes/origin/HEAD)
   if [[ -z $upstream ]]; then
     pprint "🔴 gwtland: $branch has no upstream, so its start branch is unknown; run gwtland <start branch>, or record it once with git branch --set-upstream-to=<start branch>" "$fgRed" >&2
     return 1
+  elif [[ $upstream == "$default" ]]; then
+    start=${default#refs/remotes/origin/}
   elif [[ $upstream != refs/heads/* ]]; then
     pprint "🔴 gwtland: $branch's upstream is ${upstream#refs/remotes/}, not a local branch; run gwtland <start branch> with the local branch it started from" "$fgRed" >&2
     return 1
+  else
+    start=${upstream#refs/heads/}
   fi
-  start=${upstream#refs/heads/}
-fi
-if ! git show-ref --verify --quiet "refs/heads/$start"; then
-  pprint "🔴 gwtland: $start is not a local branch; run gwtland <start branch> with the local branch $branch started from" "$fgRed" >&2
-  return 1
-fi
-if [[ $start == "$branch" ]]; then
-  pprint "🔴 gwtland: the start branch is $branch itself; run gwtland <start branch> with the branch it started from" "$fgRed" >&2
-  return 1
 fi
 # A worktree added while the default branch is checked out has it as its
 # upstream, so that alone does not say that the commits are meant to go
 # straight onto it. An agent reads this message, so the new branch comes first
 # and $start with its condition. The commands are there to be run as printed,
-# from this worktree: git branch checks nothing out, so unlike a switch in the
-# main worktree it also works when that one has uncommitted changes or is bare.
+# from this worktree, even when the main worktree is dirty or bare.
 # $upstream is empty when the start branch was given.
-if [[ -n $upstream && $(git symbolic-ref --quiet refs/remotes/origin/HEAD) == "refs/remotes/origin/$start" ]]; then
+if [[ -n $upstream && $default == "refs/remotes/origin/$start" ]]; then
   pprint "🔴 gwtland: $start, which $branch started from, is the default branch, as origin/HEAD names it, and gwtland lands there only when told to; nothing changed" "$fgRed" >&2
-  pprint "  To land on a new branch instead, make it from $start, then name it:" >&2
-  pprint "    git branch <new branch> ${(q-)start}" >&2
-  pprint "    gwtland <new branch>" >&2
+  pprint "  To keep $branch as a branch of its own on origin/$start, or give it another name:" >&2
+  pprint "    gwtland -b" >&2
+  pprint "    gwtland -b <new branch>" >&2
   pprint "  Only when the commits are meant to go straight onto $start, and not to get past this refusal:" >&2
   pprint "    gwtland ${(q-)start}" >&2
   return 1
 fi
 
-for line in "${wt_lines[@]}"; do
-  if [[ $line == 'worktree '* ]]; then
-    wt_path=${line#worktree }
-  elif [[ $line == "branch refs/heads/$start" ]]; then
-    start_wt=$wt_path
+if (( as_branch )); then
+  original_tip=$(git rev-parse --verify HEAD) || return 1
+  rebase_args=(--onto "$onto" "$fork_point")
+else
+  onto=refs/heads/$start
+  if ! git show-ref --verify --quiet "$onto"; then
+    pprint "🔴 gwtland: $start is not a local branch; run gwtland <start branch> with the local branch $branch started from" "$fgRed" >&2
+    return 1
   fi
-done
-dest=${start_wt:-$main_wt}
-behind=$(git rev-list --count "HEAD..refs/heads/$start")
-# Where the rebase of step 1 replays the branch from, so that the counts below
-# match it; empty when there is no rebase or the reflog no longer has it
-(( behind )) && fork_point=$(git merge-base --fork-point "refs/heads/$start" HEAD)
-ahead=$(git rev-list --count HEAD "^refs/heads/$start" ${fork_point:+"^$fork_point"})
+  if [[ $start == "$branch" ]]; then
+    pprint "🔴 gwtland: the start branch is $branch itself; run gwtland <start branch> with the branch it started from" "$fgRed" >&2
+    return 1
+  fi
+  for line in "${wt_lines[@]}"; do
+    if [[ $line == 'worktree '* ]]; then
+      wt_path=${line#worktree }
+    elif [[ $line == "branch $onto" ]]; then
+      start_wt=$wt_path
+    fi
+  done
+  dest=${start_wt:-$main_wt}
+  rebase_args=(--fork-point "$onto")
+fi
+behind=$(git rev-list --count "HEAD..$onto")
+if (( behind )) || { (( as_branch )) && [[ $fork_point != $(git rev-parse "$onto") ]]; }; then
+  # The default branch may have moved back to an ancestor of the old fork.
+  needs_rebase=1
+fi
+(( behind && ! as_branch )) && fork_point=$(git merge-base --fork-point "$onto" HEAD)
+ahead=$(git rev-list --count HEAD "^$onto" ${fork_point:+"^$fork_point"})
 
 if (( dry_run )); then
-  _fold_fixups_plan --fork-point "$fork_point" "refs/heads/$start" || return 1
+  if (( as_branch )); then
+    _fold_fixups_plan "$fork_point" || return 1
+  else
+    _fold_fixups_plan --fork-point "$fork_point" "$onto" || return 1
+  fi
   folded=${#fold_pairs} kept=${#fold_unfolded}
-  pprint "🔵 gwtland: dry run, nothing changed. It would:" "$fgBlue"
-  if (( behind )); then
-    print -r -- "  rebase $branch ($ahead commit$( (( ahead == 1 )) || print -n s)) onto $start, which is $behind commit$( (( behind == 1 )) || print -n s) ahead, unsigned"
+  if (( as_branch )); then
+    pprint "🔵 gwtland: dry run, fetched origin only. It would:" "$fgBlue"
+  else
+    pprint "🔵 gwtland: dry run, nothing changed. It would:" "$fgBlue"
+  fi
+  if (( needs_rebase )); then
+    local progress="which has moved back"
+    (( behind )) && progress="which is $behind commit$( (( behind == 1 )) || print -n s) ahead"
+    print -r -- "  rebase $branch ($ahead commit$( (( ahead == 1 )) || print -n s)) onto $start, $progress, unsigned"
   elif (( ! folded )); then
     print -r -- "  keep $branch ($ahead commit$( (( ahead == 1 )) || print -n s)) as it is: it is already on the tip of $start"
   fi
   if (( folded + kept )); then
     # The rebase above is not rehearsed, and can drop a target as empty
-    print -r -- "  fold $folded fixup$( (( folded == 1 )) || print -n s) into $branch's own commits, unsigned, and keep $kept for gresign to fold$( (( behind && folded )) && print -n " (an estimate: the rebase drops a commit whose changes are already on $start, and its fixups then stay for gresign)")"
+    print -r -- "  fold $folded fixup$( (( folded == 1 )) || print -n s) into $branch's own commits, unsigned, and keep $kept for gresign to fold$( (( needs_rebase && folded )) && print -n " (an estimate: the rebase drops a commit whose changes are already on $start, and its fixups then stay for gresign)")"
+  fi
+  if (( as_branch )); then
+    if [[ $name == "$branch" ]]; then
+      print -r -- "  keep $branch under its own name"
+    else
+      print -r -- "  rename $branch to $name"
+    fi
+    print -r -- "  unset its upstream, cd to $main_wt and remove the worktree $top"
+    if _gwtland_can_switch "$main_wt" "$default"; then
+      print -r -- "  try git switch --no-overwrite-ignore ${(q-)name}"
+    else
+      print -r -- "  not switch; run git switch --no-overwrite-ignore ${(q-)name} when ready"
+    fi
+    return 0
   fi
   if [[ -n $start_wt ]]; then
     print -r -- "  fast-forward $start in $start_wt with git merge --ff-only $branch"
@@ -238,9 +300,9 @@ fi
 # empty, and git then folds its fixup into whatever commit comes before it,
 # even the start branch's own tip.
 # --no-update-refs keeps either rebase from moving any other branch.
-if (( behind )); then
+if (( needs_rebase )); then
   pprint "🔄 Rebasing $branch onto $start, unsigned..." "$fgBlue"
-  if ! git -c commit.gpgsign=false rebase --fork-point --no-autosquash --no-update-refs "refs/heads/$start"; then
+  if ! git -c commit.gpgsign=false rebase --no-autosquash --no-update-refs "${rebase_args[@]}"; then
     if [[ -d $rebase_merge || -d $(git rev-parse --git-path rebase-apply) ]]; then
       pprint "🔴 gwtland: the rebase of $branch onto $start stopped on a conflict, and is left in progress; $start is untouched. $finish_rebase" "$fgRed" >&2
     else
@@ -251,7 +313,7 @@ if (( behind )); then
 fi
 
 # --- 2. Fold the branch's own fixups ----------------------------------------
-_fold_fixups_plan "refs/heads/$start" || return 1
+_fold_fixups_plan "$onto" || return 1
 folded=${#fold_pairs}
 if (( folded )); then
   pprint "🔄 Folding $folded fixup$( (( folded == 1 )) || print -n s) into $branch's own commits, unsigned..." "$fgBlue"
@@ -260,7 +322,7 @@ if (( folded )); then
   # the files as it should, and only the fold is compared.
   () {
     [[ -t 0 && -t 1 ]] || local -x GIT_EDITOR=:
-    _fold_fixups_rebase --no-update-refs "refs/heads/$start"
+    _fold_fixups_rebase --no-update-refs "$onto"
   }
   fold=$?
   if (( fold == 1 )); then
@@ -283,15 +345,31 @@ if (( folded )); then
     3) problem="git could not compare the files before and after folding $branch's fixups (git says why above)" ;;
   esac
   if [[ -n $problem ]]; then
-    if git reset --quiet --keep "$fold_from"; then
+    # With -b a refusal must undo the rebase onto the fetched tip too.
+    local restore=${original_tip:-$fold_from}
+    if git reset --quiet --keep "$restore"; then
       pprint "🔴 gwtland: $problem, so the fold is undone and $start is untouched${fold_changed:+: $fold_changed}" "$fgRed" >&2
     else
       pprint "🔴 gwtland: $problem, and $start is untouched, but git could not undo the fold (git says why above)${fold_changed:+: $fold_changed}" "$fgRed" >&2
-      pprint "  Undo the fold before anything else, with git reset --keep $fold_from: run again as it is, gwtland would land the folded branch${fold_changed:+, with those files changed}." >&2
+      pprint "  Undo the fold before anything else, with git reset --keep $restore: run again as it is, gwtland would land the folded branch${fold_changed:+, with those files changed}." >&2
     fi
-    (( fold == 2 )) && pprint "  A fixup restores what a commit after its target removed, and folds in before that removal. Make that fixup an ordinary commit, with a subject that does not start with fixup!, squash! or amend! (for the last commit: git -c commit.gpgsign=false commit --amend -m <subject>), then run gwtland again." >&2
+    (( fold == 2 )) && pprint "  A fixup restores what a commit after its target removed, and folds in before that removal. Make that fixup an ordinary commit, with a subject that does not start with fixup!, squash! or amend! (for the last commit: git -c commit.gpgsign=false commit --amend -m <subject>), then run $retry again." >&2
     return 1
   fi
+fi
+
+if (( as_branch )); then
+  if [[ $name != "$branch" ]]; then
+    git branch -m -- "$name" || return 1
+  fi
+  git branch --unset-upstream || return 1
+  cd -- "$main_wt" && git worktree remove -- "$top" || return 1
+  pprint "✅ Landed $name on $start and removed $top. Now in $main_wt." "$fgGreen"
+  if ! _gwtland_can_switch "$main_wt" "$default" || ! git switch --no-overwrite-ignore -- "$name"; then
+    pprint "⏭️ To continue on the landed branch, run git switch --no-overwrite-ignore ${(q-)name}" "$fgYellow"
+  fi
+  pprint "⚠️ The commits are unsigned: the maintainer must run gresign before pushing $name." "$fgYellow"
+  return 0
 fi
 
 # --- 3. Fast-forward the start branch ---------------------------------------

@@ -1,0 +1,13 @@
+#######################################
+# _gwtland_can_switch - Is the main worktree on the default branch and idle?
+# Arguments: main worktree, default branch
+#######################################
+
+emulate -L zsh
+local operation changes
+[[ $(git -C "$1" rev-parse --is-bare-repository) == false &&
+   $(git -C "$1" symbolic-ref -q HEAD) == "refs/heads/$2" ]] || return 1
+operation=$(_gwtland_operation "$1") || return 1
+[[ -z $operation ]] || return 1
+changes=$(git -C "$1" status --porcelain --untracked-files=no --ignore-submodules=untracked) || return 1
+[[ -z $changes ]]
